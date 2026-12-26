@@ -28,11 +28,15 @@ interface TransferEntry {
   toMarkerIdx: number;
 }
 
-/** Solid-polyline colours per transfer severity (tight red, warn amber, ok slate). */
-const SEVERITY_COLORS: Record<ItineraryTransfer["severity"], string> = {
-  tight: "#dc2626",
-  warn: "#d97706",
-  ok: "#334155",
+type ResolvedTheme = ReturnType<typeof useResolvedTheme>;
+
+/** Line colours per severity (red, amber, slate), light enough to stand out on dark tiles. */
+const SEVERITY_COLORS: Record<
+  ResolvedTheme,
+  Record<ItineraryTransfer["severity"], string>
+> = {
+  light: { tight: "#dc2626", warn: "#d97706", ok: "#334155" },
+  dark: { tight: "#f87171", warn: "#fbbf24", ok: "#e2e8f0" },
 };
 
 const ST_GEORGE_CENTER: L.LatLngTuple = [43.6629, -79.3957];
@@ -66,6 +70,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
   // Mirror of the hovered index so an async route fetch that resolves *while*
   // a card is hovered can apply the current hover styling to the new polyline.
   const hoveredIndexRef = React.useRef<number | null>(null);
+  const themeRef = React.useRef(resolvedTheme);
 
   React.useEffect(() => {
     if (!containerRef.current || mapRef.current) {
@@ -146,18 +151,12 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
     const controller = new AbortController();
 
     itinerary.transfers.forEach((transfer, transferIndex) => {
-      const color = SEVERITY_COLORS[transfer.severity];
       const from: L.LatLngTuple = [transfer.from.coordinates.lat, transfer.from.coordinates.lng];
       const to: L.LatLngTuple = [transfer.to.coordinates.lat, transfer.to.coordinates.lng];
 
       // Immediate fallback: a dashed straight line while the real route loads (or
       // permanently, if the routing endpoint fails).
-      const fallback = L.polyline([from, to], {
-        color,
-        weight: 3,
-        opacity: 0.6,
-        dashArray: "6 8",
-      }).addTo(routeLayer);
+      const fallback = L.polyline([from, to], { dashArray: "6 8" }).addTo(routeLayer);
 
       // Markers collapse consecutive same-building stops and transfers are the
       // building changes between them, so transfer N always bridges marker N and
@@ -178,20 +177,15 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
 
           // Upgrade to the solid, real walking geometry.
           routeLayer.removeLayer(fallback);
-          const routeLine = L.polyline(route.coordinates as L.LatLngTuple[], {
-            color,
-            weight: 4,
-            opacity: 0.85,
-          }).addTo(routeLayer);
-          entry.routeLine = routeLine;
+          entry.routeLine = L.polyline(route.coordinates as L.LatLngTuple[]).addTo(routeLayer);
 
-          // A route that finishes loading *while* a card is hovered must respect
-          // the current hover state instead of the just-added default style.
+          // Styles the new line, including for a card that's already hovered.
           applyHoverStyles(
             hoveredIndexRef.current,
             transferEntriesRef.current,
             markerRefs.current,
             routeLayer,
+            themeRef.current,
           );
         })
         .catch(() => {
@@ -199,13 +193,13 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
         });
     });
 
-    // Apply whatever hover state is active at (re)build time (e.g. rebuild while
-    // a card stays hovered).
+    // Style the new lines for the current hover state and theme.
     applyHoverStyles(
       hoveredIndexRef.current,
       transferEntriesRef.current,
       markerRefs.current,
       routeLayer,
+      themeRef.current,
     );
 
     return () => {
@@ -213,11 +207,12 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
     };
   }, [itinerary]);
 
-  // Hover isolation — deliberately separate from the route-fetch effect so
-  // hovering never triggers a refetch or a layer rebuild. Restyles existing
+  // Hover isolation and theme colours: deliberately separate from the route-fetch
+  // effect so neither triggers a refetch or a layer rebuild. Restyles existing
   // polylines/markers imperatively.
   React.useEffect(() => {
     hoveredIndexRef.current = hoveredTransferIndex;
+    themeRef.current = resolvedTheme;
     const routeLayer = routeLayerRef.current;
 
     if (!routeLayer) {
@@ -229,88 +224,53 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
       transferEntriesRef.current,
       markerRefs.current,
       routeLayer,
+      resolvedTheme,
     );
-  }, [hoveredTransferIndex]);
+  }, [hoveredTransferIndex, resolvedTheme]);
 
   return <div ref={containerRef} className="h-full w-full bg-background" />;
 }
 
 /**
- * Imperatively restyles route polylines and markers to isolate a single hovered
- * transfer. When `hoveredIndex` is null everything is restored to its default
- * appearance. A transfer's active polyline is its `routeLine` once loaded, else
- * its dashed `fallbackLine`.
+ * Shows every transfer, or only the hovered one with its two endpoints. Each
+ * line's visibility is set on every call, because the pointer can go straight
+ * from one card to the next without passing through "nothing hovered".
  */
 function applyHoverStyles(
   hoveredIndex: number | null,
   entries: readonly TransferEntry[],
   markers: readonly L.Marker[],
   routeLayer: L.LayerGroup,
+  theme: ResolvedTheme,
 ): void {
-  if (hoveredIndex === null) {
-    // Restore every polyline and marker to its default appearance. Once a real
-    // route line exists it replaces the fallback, so only one of the two is on
-    // the map at a time.
-    entries.forEach((entry) => {
-      const color = SEVERITY_COLORS[entry.severity];
+  const hovered = hoveredIndex === null ? undefined : entries[hoveredIndex];
 
-      if (entry.routeLine) {
-        if (!routeLayer.hasLayer(entry.routeLine)) {
-          entry.routeLine.addTo(routeLayer);
-        }
-        entry.routeLine.setStyle({ color, weight: 4, opacity: 0.85 });
-        if (routeLayer.hasLayer(entry.fallbackLine)) {
-          routeLayer.removeLayer(entry.fallbackLine);
-        }
-      } else {
-        if (!routeLayer.hasLayer(entry.fallbackLine)) {
-          entry.fallbackLine.addTo(routeLayer);
-        }
-        entry.fallbackLine.setStyle({ color, weight: 3, opacity: 0.6 });
-      }
-    });
-    markers.forEach((marker) => marker.setOpacity(1));
-    return;
-  }
+  entries.forEach((entry) => {
+    // The real route replaces the dashed fallback once it has loaded.
+    const line = entry.routeLine ?? entry.fallbackLine;
+    const isHovered = entry === hovered;
 
-  const hovered = entries[hoveredIndex];
-
-  entries.forEach((entry, index) => {
-    const color = SEVERITY_COLORS[entry.severity];
-    const active = entry.routeLine ?? entry.fallbackLine;
-
-    if (index === hoveredIndex) {
-      // Emphasize the hovered transfer: heavier weight, full opacity, keep color.
-      const baseWeight = entry.routeLine ? 4 : 3;
-      active.setStyle({ color, weight: baseWeight + 2, opacity: 1 });
-    } else {
-      // Hide the non-hovered transfers' lines. Removing both the fallback and
-      // any loaded route keeps them fully out of view until hover ends.
-      if (routeLayer.hasLayer(entry.fallbackLine)) {
-        routeLayer.removeLayer(entry.fallbackLine);
-      }
-      if (entry.routeLine && routeLayer.hasLayer(entry.routeLine)) {
-        routeLayer.removeLayer(entry.routeLine);
-      }
+    if (entry.routeLine) {
+      routeLayer.removeLayer(entry.fallbackLine);
     }
+
+    if (hovered && !isHovered) {
+      routeLayer.removeLayer(line);
+      return;
+    }
+
+    routeLayer.addLayer(line);
+    line.setStyle({
+      color: SEVERITY_COLORS[theme][entry.severity],
+      weight: (entry.routeLine ? 4 : 3) + (isHovered ? 2 : 0),
+      opacity: isHovered ? 1 : entry.routeLine ? 0.85 : 0.6,
+    });
   });
 
-  // Re-add the hovered transfer's fallback if a non-hovered pass removed it (can
-  // happen when its route hasn't loaded yet and it shares nothing else).
-  if (hovered && !hovered.routeLine && !routeLayer.hasLayer(hovered.fallbackLine)) {
-    hovered.fallbackLine.addTo(routeLayer);
-    hovered.fallbackLine.setStyle({
-      color: SEVERITY_COLORS[hovered.severity],
-      weight: 5,
-      opacity: 1,
-    });
-  }
-
-  // Fade markers that are not the hovered transfer's endpoints.
   markers.forEach((marker, index) => {
-    const isEndpoint =
-      hovered != null && (index === hovered.fromMarkerIdx || index === hovered.toMarkerIdx);
-    marker.setOpacity(isEndpoint ? 1 : 0.3);
+    const isFaded =
+      hovered && index !== hovered.fromMarkerIdx && index !== hovered.toMarkerIdx;
+    marker.setOpacity(isFaded ? 0.3 : 1);
   });
 }
 
