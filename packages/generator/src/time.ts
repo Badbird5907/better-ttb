@@ -5,7 +5,7 @@ import type {
   Section,
   SectionCode,
 } from "@better-ttb/shared";
-import { isSectionFull } from "@better-ttb/shared";
+import { isSectionFull, parseSessionCode } from "@better-ttb/shared";
 
 import type { Coordinates, Term } from "./types";
 
@@ -106,6 +106,16 @@ export function repetitionsCanConflict(a: MeetingTime, b: MeetingTime): boolean 
     (first === "FIRST_AND_THIRD_WEEK" && second === "SECOND_AND_FOURTH_WEEK") ||
     (first === "SECOND_AND_FOURTH_WEEK" && second === "FIRST_AND_THIRD_WEEK")
   );
+}
+
+/** Full-year sections list each term's meetings separately, by session code. */
+export function meetingRunsInTerm(meeting: MeetingTime, term: Term): boolean {
+  try {
+    const session = parseSessionCode(meeting.sessionCode);
+    return session.term === "year" || session.term === term;
+  } catch {
+    return true;
+  }
 }
 
 export function isFullSection(section: Section): boolean {

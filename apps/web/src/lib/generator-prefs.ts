@@ -123,7 +123,7 @@ export function summarizeRule(rule: RuleConfig): string | null {
         : `${rule.windows.length} ${rule.windows.length === 1 ? "window" : "windows"}`;
     case "earliest-start":
     case "latest-end":
-      return millisofdayToHHMM(rule.millisofday);
+      return formatRuleTime(rule.millisofday);
     case "days-off":
       return rule.days && rule.days.length > 0
         ? labelsFor(DAY_OPTIONS, rule.days)
@@ -131,7 +131,7 @@ export function summarizeRule(rule: RuleConfig): string | null {
     case "compactness":
       return rule.preference;
     case "lunch-break":
-      return `${rule.minMinutes} min, ${millisofdayToHHMM(rule.startMillis)}-${millisofdayToHHMM(rule.endMillis)}`;
+      return `${rule.minMinutes} min, ${formatRuleTime(rule.startMillis)}-${formatRuleTime(rule.endMillis)}`;
     case "prefer-delivery":
       return labelsFor(DELIVERY_MODE_OPTIONS, rule.modes) || "none yet";
     case "prefer-instructor":
@@ -139,6 +139,15 @@ export function summarizeRule(rule: RuleConfig): string | null {
     case "avoid-full-sections":
     case "avoid-waitlist":
       return null;
+  }
+}
+
+/** Saved and imported rules aren't validated, so a bad time must not throw. */
+function formatRuleTime(millisofday: number): string {
+  try {
+    return millisofdayToHHMM(millisofday);
+  } catch {
+    return "not set";
   }
 }
 

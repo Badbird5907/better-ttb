@@ -137,6 +137,7 @@ export interface CandidateExtras {
     winter: DayNumber[];
   };
   earliestStart: number | null;
+  earliestStartByTerm: Record<Term, number | null>;
   latestEnd: number | null;
 }
 

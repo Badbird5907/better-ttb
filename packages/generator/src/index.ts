@@ -12,7 +12,7 @@ export type {
   TightTransfer,
   TimetableConflict,
 } from "./types";
-export { detectConflicts } from "./conflicts";
+export { detectConflicts, meetingsConflict } from "./conflicts";
 export { generate } from "./engine";
 export { walkMinutes, minutesToMillis } from "./time";
 

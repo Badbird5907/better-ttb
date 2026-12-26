@@ -230,17 +230,6 @@ function RuleParamControls({
     case "days-off":
       return (
         <div className="space-y-3">
-          <NumberSlider
-            label="Free days target"
-            value={rule.count ?? 1}
-            min={0}
-            max={4}
-            step={1}
-            suffix="days"
-            onChange={(value) => {
-              onChange(makeDaysOffRule(rule, [], value));
-            }}
-          />
           <div className="flex flex-wrap gap-1">
             {DAY_OPTIONS.map((day) => {
               const active = rule.days?.includes(day.value) ?? false;
@@ -251,6 +240,7 @@ function RuleParamControls({
                   type="button"
                   variant={active ? "secondary" : "outline"}
                   size="xs"
+                  aria-pressed={active}
                   onClick={() => {
                     const days = toggleValue(rule.days ?? [], day.value);
                     onChange(makeDaysOffRule(rule, days, rule.count ?? 1));
@@ -261,6 +251,18 @@ function RuleParamControls({
               );
             })}
           </div>
+          {/* Named days replace the count, so only one of them applies. */}
+          {!rule.days?.length && (
+            <NumberSlider
+              label="Or any free days"
+              value={rule.count ?? 1}
+              min={0}
+              max={4}
+              step={1}
+              suffix="days"
+              onChange={(value) => onChange(makeDaysOffRule(rule, [], value))}
+            />
+          )}
         </div>
       );
     case "compactness":

@@ -23,22 +23,32 @@ const THEME_LABELS: Record<Theme, string> = {
 };
 
 /** Settings and rarely used actions that would otherwise crowd the header. */
-export function MoreMenu({ onShare }: { onShare?: () => void }) {
+export function MoreMenu({
+  onShare,
+  sharing = false,
+  triggerRef,
+}: {
+  onShare?: () => void;
+  sharing?: boolean;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
+}) {
   const { theme, setTheme } = useTheme();
   const [coursesOpen, setCoursesOpen] = React.useState(false);
+  const ownTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const buttonRef = triggerRef ?? ownTriggerRef;
 
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-sm">
+          <Button ref={buttonRef} type="button" variant="ghost" size="icon-sm">
             <MoreHorizontal />
             <span className="sr-only">More</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           {onShare && (
-            <DropdownMenuItem className="md:hidden" onSelect={onShare}>
+            <DropdownMenuItem className="md:hidden" disabled={sharing} onSelect={onShare}>
               <Share2 />
               Share plan
             </DropdownMenuItem>
@@ -72,7 +82,11 @@ export function MoreMenu({ onShare }: { onShare?: () => void }) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <CompletedCoursesDialog open={coursesOpen} onOpenChange={setCoursesOpen} />
+      <CompletedCoursesDialog
+        open={coursesOpen}
+        onOpenChange={setCoursesOpen}
+        returnFocusRef={buttonRef}
+      />
     </>
   );
 }

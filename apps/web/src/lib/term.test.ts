@@ -17,6 +17,9 @@ describe("defaultTermForDate", () => {
     expect(defaultTermForDate(new Date("2026-08-01T12:00:00Z"))).toBe("fall");
     expect(defaultTermForDate(new Date("2026-12-08T12:00:00Z"))).toBe("fall");
     expect(defaultTermForDate(new Date("2026-12-09T12:00:00Z"))).toBe("winter");
+    // 11pm and midnight in Toronto.
+    expect(defaultTermForDate(new Date("2026-12-09T04:00:00Z"))).toBe("fall");
+    expect(defaultTermForDate(new Date("2026-12-09T05:00:00Z"))).toBe("winter");
     expect(defaultTermForDate(new Date("2027-02-01T12:00:00Z"))).toBe("winter");
   });
 });

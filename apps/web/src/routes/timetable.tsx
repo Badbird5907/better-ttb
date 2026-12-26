@@ -1500,8 +1500,8 @@ function sortCandidates(
         );
       case "earliest-start":
         return (
-          (left.extras.earliestStart ?? Number.MAX_SAFE_INTEGER) -
-            (right.extras.earliestStart ?? Number.MAX_SAFE_INTEGER) ||
+          (left.extras.earliestStartByTerm[term] ?? Number.MAX_SAFE_INTEGER) -
+            (right.extras.earliestStartByTerm[term] ?? Number.MAX_SAFE_INTEGER) ||
           right.score - left.score
         );
       case "days-on-campus":

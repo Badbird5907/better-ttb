@@ -1,4 +1,9 @@
-import { detectConflicts, type CandidateTimetable, type CourseInput } from "@better-ttb/generator";
+import {
+  detectConflicts,
+  meetingsConflict,
+  type CandidateTimetable,
+  type CourseInput,
+} from "@better-ttb/generator";
 import type {
   Course,
   DayNumber,
@@ -9,7 +14,6 @@ import type {
 } from "@better-ttb/shared";
 import {
   meetingLocationLabel,
-  meetingTimesOverlap,
   parseSessionCode,
   sectionAllowedByLinkage,
 } from "@better-ttb/shared";
@@ -475,7 +479,7 @@ export function sectionConflictsWithPlan(
       const otherMeetings = activeMeetingsForTerm(other.section, term);
 
       const overlaps = candidateMeetings.some((left) =>
-        otherMeetings.some((right) => meetingTimesOverlap(left, right)),
+        otherMeetings.some((right) => meetingsConflict(left, right)),
       );
 
       if (overlaps) {

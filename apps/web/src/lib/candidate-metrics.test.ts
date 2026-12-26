@@ -27,6 +27,7 @@ function candidate(overrides: Partial<CandidateTimetable> = {}): CandidateTimeta
       tightTransfers: [],
       daysOnCampus: { fall: [], winter: [] },
       earliestStart: null,
+      earliestStartByTerm: { fall: null, winter: null },
       latestEnd: null,
     },
     ...overrides,

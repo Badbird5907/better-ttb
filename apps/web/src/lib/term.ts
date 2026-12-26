@@ -24,11 +24,17 @@ export function isTerm(value: unknown): value is Term {
   return value === "fall" || value === "winter";
 }
 
+// Swedish dates are written YYYY-MM-DD, so they compare as strings.
+const TORONTO_DATE = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Toronto",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 /** The term worth planning on `date`: winter as soon as fall classes are over. */
 export function defaultTermForDate(date: Date): Term {
-  return date.toISOString().slice(0, 10) > TERM_DATE_BOUNDS.fall.end
-    ? "winter"
-    : "fall";
+  return TORONTO_DATE.format(date) > TERM_DATE_BOUNDS.fall.end ? "winter" : "fall";
 }
 
 /**

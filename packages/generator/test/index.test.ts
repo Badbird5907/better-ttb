@@ -234,6 +234,27 @@ describe("rule evaluation", () => {
     expect(tightWalk.candidates).toHaveLength(0);
   });
 
+  it("keeps a full-year section's fall and winter meetings apart", () => {
+    const year = course("MAT137Y1", "Y", [
+      section("LEC0101", "LEC", [
+        meeting(1, ms(10), ms(11), { buildingCode: "A", deliverySession: "20269" }),
+        meeting(1, ms(11), ms(12), { buildingCode: "B", deliverySession: "20271" }),
+      ]),
+    ]);
+
+    const result = generate([{ course: year }], {
+      rules: [],
+      buildings: { A: { lat: 43.66, lng: -79.39 }, B: { lat: 43.67, lng: -79.4 } },
+      walkSeconds: { "A|B": 6 * 60, "B|A": 6 * 60 },
+    });
+
+    expect(result.candidates[0]?.extras.walkMinutesByTerm).toEqual({ fall: 0, winter: 0 });
+    expect(result.candidates[0]?.extras.earliestStartByTerm).toEqual({
+      fall: ms(10),
+      winter: ms(11),
+    });
+  });
+
   it("reports walking separately for each term", () => {
     const year = course("MAT137Y1", "Y", [
       section("LEC0101", "LEC", [

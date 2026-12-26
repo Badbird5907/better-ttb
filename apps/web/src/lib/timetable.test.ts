@@ -262,6 +262,21 @@ describe("buildGeneratorCourseInputs", () => {
     expect(year?.excludedSections).toEqual(["LEC0101"]);
   });
 
+  it("keeps full-year sections that only meet on the other weeks", () => {
+    const { plan, coursesByKey } = setUp(null);
+    const repeat = (key: string, repetitionTime: MeetingTime["repetitionTime"]) => {
+      for (const meetingTime of coursesByKey.get(key)!.sections[0]!.meetingTimes) {
+        meetingTime.repetitionTime = repetitionTime;
+      }
+    };
+    repeat("CSC108H1:F", "FIRST_AND_THIRD_WEEK");
+    repeat("MAT137Y1:Y", "SECOND_AND_FOURTH_WEEK");
+
+    const [, year] = buildGeneratorCourseInputs(plan, coursesByKey, "winter");
+
+    expect(year?.excludedSections).toBeUndefined();
+  });
+
   it("never excludes a full-year section the user picked", () => {
     const { plan, coursesByKey } = setUp("LEC0101");
     const [, year] = buildGeneratorCourseInputs(plan, coursesByKey, "winter");

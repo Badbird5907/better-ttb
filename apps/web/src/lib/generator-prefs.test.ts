@@ -23,4 +23,10 @@ describe("summarizeRule", () => {
       "prefer-instructor": "none yet",
     });
   });
+
+  it("survives a saved time that isn't within a day", () => {
+    const rule = createDefaultRule("earliest-start");
+
+    expect(summarizeRule({ ...rule, millisofday: 86_400_000 } as typeof rule)).toBe("not set");
+  });
 });

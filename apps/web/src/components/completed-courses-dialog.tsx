@@ -1,3 +1,5 @@
+import type * as React from "react";
+
 import { CompletedCoursesManager } from "@/components/completed-courses/manager";
 import {
   Dialog,
@@ -15,13 +17,22 @@ import {
 export function CompletedCoursesDialog({
   open,
   onOpenChange,
+  returnFocusRef,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Focused on close: the dialog has no trigger of its own to go back to. */
+  returnFocusRef: React.RefObject<HTMLElement | null>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocusRef.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>My completed courses</DialogTitle>
           <DialogDescription>

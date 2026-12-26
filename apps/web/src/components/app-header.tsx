@@ -47,8 +47,14 @@ export function AppHeader() {
   const [shareUrl, setShareUrl] = React.useState("");
   const [shareError, setShareError] = React.useState<string | null>(null);
   const [sharing, setSharing] = React.useState(false);
+  const shareButtonRef = React.useRef<HTMLButtonElement>(null);
+  const moreButtonRef = React.useRef<HTMLButtonElement>(null);
 
   async function sharePlan() {
+    if (sharing) {
+      return;
+    }
+
     setSharing(true);
     setShareError(null);
 
@@ -93,6 +99,7 @@ export function AppHeader() {
         <PlanMenu />
         <TermSwitcher />
         <Button
+          ref={shareButtonRef}
           type="button"
           variant="outline"
           size="sm"
@@ -103,11 +110,24 @@ export function AppHeader() {
           <Share2 />
           <span className="sr-only lg:not-sr-only">Share</span>
         </Button>
-        <MoreMenu onShare={() => void sharePlan()} />
+        <MoreMenu
+          onShare={() => void sharePlan()}
+          sharing={sharing}
+          triggerRef={moreButtonRef}
+        />
       </HeaderBar>
 
       <Dialog open={shareOpen} onOpenChange={setShareOpen}>
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            // The Share button is hidden on mobile, where sharing is in the menu.
+            const button = shareButtonRef.current?.offsetParent
+              ? shareButtonRef.current
+              : moreButtonRef.current;
+            button?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Share plan</DialogTitle>
             <DialogDescription>

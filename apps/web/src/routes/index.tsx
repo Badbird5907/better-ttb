@@ -1087,18 +1087,28 @@ function PlanPanel({
   return (
     <aside className={cn("min-h-0 flex-col", className)}>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <h2 className="px-4 pt-5 text-sm font-semibold">{TERM_LABELS[term]} courses</h2>
-        {halfCourses.length > 0 ? (
-          renderCourses(halfCourses)
-        ) : (
-          <p className="px-4 py-3 text-sm text-muted-foreground">
+        {halfCourses.length > 0 && (
+          <>
+            <h2 className="px-4 pt-5 text-sm font-semibold">{TERM_LABELS[term]} courses</h2>
+            {renderCourses(halfCourses)}
+          </>
+        )}
+        {halfCourses.length === 0 && yearCourses.length === 0 && (
+          <p className="px-4 py-5 text-sm text-muted-foreground">
             Nothing pinned yet. Pin {termName} courses from the search results to
             choose their sections here.
           </p>
         )}
         {yearCourses.length > 0 && (
           <>
-            <h2 className="border-t px-4 pt-5 text-sm font-semibold">Full-year courses</h2>
+            <h2
+              className={cn(
+                "px-4 pt-5 text-sm font-semibold",
+                halfCourses.length > 0 && "border-t",
+              )}
+            >
+              Full-year courses
+            </h2>
             {renderCourses(yearCourses)}
           </>
         )}
