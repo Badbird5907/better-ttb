@@ -2,11 +2,19 @@ import type { CandidateTimetable } from "@better-ttb/generator";
 import { describe, expect, it } from "vitest";
 
 import {
-  candidateChips,
+  describeCandidate,
+  formatMinutes,
+  longestGapMinutes,
   scoreTone,
   waitlistedCount,
-  worstGapMinutes,
 } from "./candidate-metrics";
+import type { TimetableBlock } from "./timetable";
+
+const HOUR = 60 * 60 * 1000;
+
+function block(day: number, start: number, end: number): TimetableBlock {
+  return { day, startMillis: start * HOUR, endMillis: end * HOUR } as TimetableBlock;
+}
 
 function candidate(overrides: Partial<CandidateTimetable> = {}): CandidateTimetable {
   return {
@@ -15,9 +23,11 @@ function candidate(overrides: Partial<CandidateTimetable> = {}): CandidateTimeta
     metrics: [],
     extras: {
       totalWalkMinutesPerDay: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 },
+      walkMinutesByTerm: { fall: 0, winter: 0 },
       tightTransfers: [],
       daysOnCampus: { fall: [], winter: [] },
       earliestStart: null,
+      earliestStartByTerm: { fall: null, winter: null },
       latestEnd: null,
     },
     ...overrides,
@@ -35,21 +45,22 @@ describe("scoreTone", () => {
   });
 });
 
-describe("worstGapMinutes", () => {
-  it("parses the largest worst-gap value across metrics", () => {
-    const result = candidate({
-      metrics: [
-        { ruleId: "a", penalty: 0.2, detail: "1 gaps > 60min (worst 95min)" },
-        { ruleId: "b", penalty: 0.4, detail: "2 gaps > 30min (worst 130min)" },
-      ],
-    });
-
-    expect(worstGapMinutes(result)).toBe(130);
+describe("longestGapMinutes", () => {
+  it("finds the longest wait within a day, never across days", () => {
+    expect(
+      longestGapMinutes([block(2, 18, 19), block(1, 9, 10), block(1, 13, 14), block(1, 11, 12)]),
+    ).toBe(60);
   });
 
-  it("returns 0 when no gap detail is present", () => {
-    expect(worstGapMinutes(candidate({ metrics: [{ ruleId: "x", penalty: 0, detail: "0 gaps > 60min" }] }))).toBe(0);
-    expect(worstGapMinutes(candidate())).toBe(0);
+  it("ignores time already covered by a longer overlapping class", () => {
+    expect(longestGapMinutes([block(1, 9, 13), block(1, 10, 11), block(1, 14, 15)])).toBe(60);
+    expect(longestGapMinutes([])).toBe(0);
+  });
+});
+
+describe("formatMinutes", () => {
+  it("switches to hours from an hour up", () => {
+    expect([5.4, 60, 90, 480].map(formatMinutes)).toEqual(["5 min", "1 h", "1 h 30 min", "8 h"]);
   });
 });
 
@@ -65,29 +76,26 @@ describe("waitlistedCount", () => {
   });
 });
 
-describe("candidateChips", () => {
-  it("always returns exactly four chips in a stable order", () => {
-    const chips = candidateChips(
-      candidate({
-        score: 72,
-        metrics: [
-          { ruleId: "g", penalty: 0.1, detail: "1 gaps > 60min (worst 90min)" },
-          { ruleId: "w", penalty: 0.2, detail: "2 waitlisted sections" },
-        ],
-        extras: {
-          totalWalkMinutesPerDay: { 1: 5.4, 2: 0, 3: 2.1, 4: 0, 5: 0, 6: 0, 7: 0 },
-          tightTransfers: [],
-          daysOnCampus: { fall: [1, 3], winter: [2] },
-          earliestStart: null,
-          latestEnd: null,
-        },
-      }),
-    );
+describe("describeCandidate", () => {
+  const result = candidate({
+    metrics: [{ ruleId: "w", penalty: 0.2, detail: "2 waitlisted sections" }],
+    extras: {
+      ...candidate().extras,
+      walkMinutesByTerm: { fall: 30, winter: 7.5 },
+      daysOnCampus: { fall: [1, 3], winter: [2] },
+    },
+  });
 
-    expect(chips.map((chip) => chip.key)).toEqual(["walk", "campus", "gap", "waitlist"]);
-    expect(chips[0]?.value).toBe(8); // rounded 7.5
-    expect(chips[1]?.value).toBe(3); // 2 fall + 1 winter
-    expect(chips[2]?.value).toBe(90);
-    expect(chips[3]?.value).toBe(2);
+  it("only counts the given term", () => {
+    expect(describeCandidate(result, "winter", [block(2, 9, 10), block(2, 12, 13)])).toEqual([
+      "1 day on campus",
+      "8 min walking",
+      "longest gap 2 h",
+      "2 waitlisted",
+    ]);
+  });
+
+  it("leaves out figures with nothing to report", () => {
+    expect(describeCandidate(candidate(), "fall", [])).toEqual([]);
   });
 });

@@ -42,6 +42,7 @@ import {
   sectionConflictsWithPlan,
   type PlanSelectedSection,
 } from "@/lib/timetable";
+import { useCoursesByKey } from "@/lib/use-active-plan";
 import { cn } from "@/lib/utils";
 import type { Plan } from "@/stores/plan";
 import { useCatalogStore } from "@/stores/catalog";
@@ -114,10 +115,18 @@ export function CourseDetailSheet({
   onPin: (course: Course) => void;
   onUnpin: (course: Course) => void;
   onRefresh: (course: Course) => void;
+  /** Takes a bare course code, or a `code:sectionCode` key for one offering. */
   onOpenCourse?: (code: string) => void;
   graph?: RequisiteGraph | null;
 }) {
   const openedCourseKey = course ? courseKey(course) : null;
+  const coursesByKey = useCoursesByKey();
+  const otherOffering =
+    course && course.sectionCode !== "Y"
+      ? coursesByKey.get(
+          `${course.code}:${course.sectionCode === "F" ? "S" : "F"}`,
+        )
+      : undefined;
   const planSessionsKey = activePlan.sessions.join(",");
   const onRefreshRef = React.useRef(onRefresh);
   React.useEffect(() => {
@@ -151,7 +160,19 @@ export function CourseDetailSheet({
                   <div className="flex flex-wrap items-center gap-2">
                     <SheetTitle className="text-xl">{course.code}</SheetTitle>
                     <SectionBadge sectionCode={course.sectionCode} />
-                    <Badge variant="outline">{course.maxCredit.toFixed(1)} credit</Badge>
+                    <span className="text-sm text-muted-foreground">
+                      {course.maxCredit.toFixed(1)} credit
+                    </span>
+                    {otherOffering && onOpenCourse && (
+                      <button
+                        type="button"
+                        className="text-sm font-medium underline underline-offset-4"
+                        onClick={() => onOpenCourse(courseKey(otherOffering))}
+                      >
+                        Also offered in{" "}
+                        {otherOffering.sectionCode === "F" ? "fall" : "winter"}
+                      </button>
+                    )}
                   </div>
                   <SheetDescription className="text-base text-foreground">
                     {course.name}
@@ -738,7 +759,7 @@ export function SectionBadge({ sectionCode }: { sectionCode: SectionCode }) {
           "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300",
       )}
     >
-      {sectionCode}
+      {sectionCode === "F" ? "Fall" : sectionCode === "S" ? "Winter" : "Full year"}
     </Badge>
   );
 }

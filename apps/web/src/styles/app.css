@@ -103,3 +103,21 @@
 div.leaflet-container {
   background: var(--background) !important;
 }
+
+/* Map and graph zoom buttons ship white in both themes; match the app. */
+div.leaflet-container .leaflet-bar a,
+.react-flow__controls-button.react-flow__controls-button {
+  background: var(--background);
+  color: var(--foreground);
+  border-color: var(--border);
+  fill: currentColor;
+}
+
+div.leaflet-container .leaflet-bar a:hover,
+.react-flow__controls-button.react-flow__controls-button:hover {
+  background: var(--accent);
+}
+
+.react-flow__attribution.react-flow__attribution {
+  background: transparent;
+}

@@ -13,7 +13,6 @@ import type {
 import {
   ONLINE_LOCATION_LABEL,
   UNKNOWN_LOCATION_LABEL,
-  formatSessionLabel,
   isOnlineOnlySection,
   isSectionFull,
   meetingLocationLabel,
@@ -22,12 +21,11 @@ import {
   sortedMeetingTimes,
 } from "@better-ttb/shared";
 import {
+  ArrowRight,
   Check,
+  ChevronDown,
   ChevronsUpDown,
-  Filter,
-  Layers,
   Pin,
-  PinOff,
   RefreshCw,
   TriangleAlert,
   X,
@@ -50,10 +48,23 @@ import {
   searchCourses,
 } from "@/lib/search";
 import {
+  courseAppliesToTerm,
+  courseKey,
   detectLinkageViolationSectionKeys,
+  pinnedKey,
+  planSelectedFromTimetableSections,
   sectionConflictsWithPlan,
+  selectedSectionsFromPlan,
   type PlanSelectedSection,
+  type Term,
 } from "@/lib/timetable";
+import {
+  TERM_LABELS,
+  otherTerm,
+  resolveCourseKey as resolveCourseKeyForTerm,
+  splitResultsByTerm,
+} from "@/lib/term";
+import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
 import {
   getSectionAvailability,
   isSectionWaitlisted,
@@ -63,7 +74,6 @@ import {
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import {
   CourseDetailSheet,
-  SectionBadge,
   formatBreadth,
   formatBreadthShort,
   formatMeetingTime,
@@ -73,14 +83,13 @@ import { cn } from "@/lib/utils";
 import { useCatalogStore } from "@/stores/catalog";
 import {
   DEFAULT_PLAN_SESSIONS,
-  activePlanFromState,
   type PinnedCourse,
   type Plan,
   usePlanStore,
 } from "@/stores/plan";
+import { useTermStore } from "@/stores/term";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Command,
   CommandEmpty,
@@ -95,13 +104,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -121,10 +123,9 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
-const RESULT_ROW_HEIGHT = 124;
+const RESULT_ROW_HEIGHT = 64;
 const RESULT_OVERSCAN = 5;
 
-type Term = "fall" | "winter";
 type ArrayFilterKey =
   | "departments"
   | "levels"
@@ -143,17 +144,14 @@ function Home() {
   const levels = useCatalogStore((state) => state.levels);
   const loadCatalog = useCatalogStore((state) => state.loadCatalog);
   const refreshCatalogCourse = useCatalogStore((state) => state.refreshCourse);
-  const plans = usePlanStore((state) => state.plans);
-  const activePlanId = usePlanStore((state) => state.activePlanId);
   const setPlanSessions = usePlanStore((state) => state.setPlanSessions);
   const pinCourse = usePlanStore((state) => state.pin);
   const unpinCourse = usePlanStore((state) => state.unpin);
   const choose = usePlanStore((state) => state.choose);
   const clearChoice = usePlanStore((state) => state.clearChoice);
-  const activePlan = React.useMemo(
-    () => activePlanFromState({ plans, activePlanId }),
-    [activePlanId, plans],
-  );
+  const activePlan = useActivePlan();
+  const term = useTermStore((state) => state.term);
+  const setTerm = useTermStore((state) => state.setTerm);
   const [query, setQuery] = React.useState("");
   const debouncedQuery = useDebouncedValue(query, 100);
   const [filters, setFilters] =
@@ -173,70 +171,35 @@ function Home() {
     courseKey: string;
     message: string;
   } | null>(null);
-  const [referenceSessions, setReferenceSessions] = React.useState<string[][]>(
-    [],
-  );
-
   useCatalogForPlan(activePlan);
-
-  React.useEffect(() => {
-    let cancelled = false;
-
-    async function loadReferenceData() {
-      try {
-        const response = await fetch("/api/reference-data");
-
-        if (!response.ok) {
-          return;
-        }
-
-        const body = (await response.json()) as unknown;
-        const sessions = extractSessionOptions(body);
-
-        if (!cancelled) {
-          setReferenceSessions(sessions);
-        }
-      } catch {
-        if (!cancelled) {
-          setReferenceSessions([]);
-        }
-      }
-    }
-
-    void loadReferenceData();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const searchIndex = React.useMemo(
     () => (catalog ? createCourseSearch(catalog.courses) : null),
     [catalog],
   );
-  const coursesByKey = React.useMemo(() => {
-    const map = new Map<string, Course>();
-
-    catalog?.courses.forEach((course) => map.set(courseKey(course), course));
-
-    return map;
-  }, [catalog]);
+  const coursesByKey = useCoursesByKey();
   const graph = useRequisiteGraph(catalog?.courses);
   const resolveCourseKey = React.useCallback(
-    (value: string): string | null => resolveKey(value, coursesByKey),
-    [coursesByKey],
+    (value: string): string | null =>
+      resolveCourseKeyForTerm(value, coursesByKey, term),
+    [coursesByKey, term],
   );
-  const results = React.useMemo(
+  const matches = React.useMemo(
     () =>
       searchIndex
         ? searchCourses(searchIndex, debouncedQuery, filters)
         : ([] satisfies Course[]),
     [debouncedQuery, filters, searchIndex],
   );
+  const { inTerm: results, otherTermOnly } = React.useMemo(
+    () => splitResultsByTerm(matches, coursesByKey, term),
+    [coursesByKey, matches, term],
+  );
+  const narrowed = debouncedQuery.trim().length > 0 || hasActiveFilters(filters);
 
   React.useEffect(() => {
     setActiveIndex(0);
-  }, [debouncedQuery, filters]);
+  }, [debouncedQuery, filters, term]);
   const breadthOptions = React.useMemo(() => {
     const breadths = new Set<string>();
 
@@ -256,7 +219,10 @@ function Home() {
     ? coursesByKey.get(selectedCourseKey) ?? null
     : null;
   const planSelectedSections = React.useMemo(
-    () => collectPlanSelectedSections(activePlan, coursesByKey),
+    () =>
+      planSelectedFromTimetableSections(
+        selectedSectionsFromPlan(activePlan, coursesByKey),
+      ),
     [activePlan, coursesByKey],
   );
 
@@ -300,17 +266,6 @@ function Home() {
       void navigate({ search: {}, replace: true });
     }
   }, [selectedCourseKey, searchCourseParam, navigate]);
-  const sessionOptions = React.useMemo(
-    () =>
-      mergeSessionOptions([
-        catalog?.sessions,
-        activePlan.sessions,
-        DEFAULT_PLAN_SESSIONS,
-        ...referenceSessions,
-      ]),
-    [activePlan.sessions, catalog?.sessions, referenceSessions],
-  );
-
   async function refreshCourseData(course: Course) {
     const key = courseKey(course);
 
@@ -413,28 +368,10 @@ function Home() {
   return (
     <TooltipProvider>
       <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-        <AppHeader
-          brandIcon={Layers}
-          sessionSelector={
-            <Select
-              value={activePlan.sessions.join(",")}
-              onValueChange={(value) => setPlanSessions(value.split(","))}
-            >
-              <SelectTrigger className="hidden w-[210px] md:flex">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {sessionOptions.map((sessions) => (
-                  <SelectItem key={sessions.join(",")} value={sessions.join(",")}>
-                    {formatSessionsLabel(sessions)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          }
-        />
+        <AppHeader />
+        <h1 className="sr-only">Build your plan</h1>
 
-        <div className="border-t p-1 lg:hidden">
+        <div className="border-b p-1 lg:hidden">
           <Tabs
             value={mobileTab}
             onValueChange={(value) => setMobileTab(value as "search" | "pinned")}
@@ -445,19 +382,33 @@ function Home() {
               </TabsTrigger>
               <TabsTrigger value="pinned" className="flex-1">
                 Pinned
-                <Badge variant="secondary">{activePlan.pinned.length}</Badge>
+                <span className="font-normal tabular-nums text-muted-foreground">
+                  {
+                    activePlan.pinned.filter((pinned) =>
+                      courseAppliesToTerm(pinned.sectionCode, term),
+                    ).length
+                  }
+                </span>
               </TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
 
         {status === "empty" ? (
-          <CatalogEmptyState />
+          <CatalogEmptyState
+            // Plans saved with a session set we no longer publish have no
+            // catalog to load; this is their way back.
+            onUseDefaultSessions={
+              activePlan.sessions.join(",") === DEFAULT_PLAN_SESSIONS.join(",")
+                ? null
+                : () => setPlanSessions(DEFAULT_PLAN_SESSIONS)
+            }
+          />
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 border-t pb-16 md:pb-0 lg:grid-cols-[minmax(440px,1fr)_420px] xl:grid-cols-[minmax(560px,1fr)_460px]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 pb-16 md:pb-0 lg:grid-cols-[minmax(440px,1fr)_420px] xl:grid-cols-[minmax(560px,1fr)_460px]">
             <section
               className={cn(
-                "min-h-0 grid-rows-[auto_minmax(0,1fr)] border-r bg-muted/20 lg:grid",
+                "min-h-0 grid-rows-[auto_minmax(0,1fr)] lg:grid lg:border-r",
                 mobileTab === "search" ? "grid" : "hidden lg:grid",
               )}
             >
@@ -482,8 +433,10 @@ function Home() {
               <CourseResults
                 status={status}
                 error={error}
-                catalogTotal={catalog?.total ?? 0}
+                term={term}
                 results={results}
+                otherTermOnly={narrowed ? otherTermOnly : 0}
+                onShowOtherTerm={() => setTerm(otherTerm(term))}
                 activePlan={activePlan}
                 activeIndex={activeIndex}
                 onRetry={() => void loadCatalog(activePlan.sessions)}
@@ -507,12 +460,14 @@ function Home() {
 
             <PlanPanel
               plan={activePlan}
+              term={term}
               coursesByKey={coursesByKey}
               planSelectedSections={planSelectedSections}
               className={cn(mobileTab === "pinned" ? "flex" : "hidden lg:flex")}
               onChoose={choose}
               onClearChoice={clearChoice}
               onUnpin={unpinCourse}
+              onShowOtherTerm={() => setTerm(otherTerm(term))}
               onOpenCourse={(pinned) =>
                 setSelectedCourseKey(pinnedKey(pinned))
               }
@@ -601,21 +556,21 @@ function SearchPanel({
   const activeFilterCount = countActiveFilters(filters);
 
   return (
-    <div className="space-y-3 border-b bg-background p-4">
-      <Command className="h-11 rounded-md border shadow-xs">
+    <div className="space-y-2 px-4 pt-4 pb-2">
+      <Command className="h-10 rounded-md border [&_[data-slot=command-input-wrapper]]:h-full [&_[data-slot=command-input-wrapper]]:border-b-0">
         <CommandInput
           autoFocus
           data-course-search
           value={query}
           onValueChange={onQueryChange}
           onKeyDown={onSearchKeyDown}
-          placeholder="Search code, title, description"
-          className="h-11"
+          placeholder="Search by code, title or description"
+          className="h-10"
         />
       </Command>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterChip label="Departments" count={filters.departments.length}>
+      <div className="-mx-2 flex flex-wrap items-center">
+        <FilterChip label="Department" count={filters.departments.length}>
           <div className="max-h-80 space-y-1 overflow-y-auto">
             {departments.slice(0, 80).map((department) => (
               <CheckRow
@@ -652,18 +607,11 @@ function SearchPanel({
             filters.creditWeights.length
           }
         >
-          <FilterGroup title="Term">
-            {(["F", "S", "Y"] as const).map((sectionCode) => (
-              <CheckRow
-                key={sectionCode}
-                label={sectionCodeLabel(sectionCode)}
-                checked={filters.sectionCodes.includes(sectionCode)}
-                onCheckedChange={() =>
-                  onToggleArrayFilter("sectionCodes", sectionCode)
-                }
-              />
-            ))}
-          </FilterGroup>
+          <CheckRow
+            label="Full-year courses only"
+            checked={filters.sectionCodes.includes("Y")}
+            onCheckedChange={() => onToggleArrayFilter("sectionCodes", "Y")}
+          />
           <FilterGroup title="Delivery">
             {(Object.keys(DELIVERY_MODE_LABELS) as DeliveryMode[]).map((mode) => (
               <CheckRow
@@ -686,7 +634,7 @@ function SearchPanel({
           </FilterGroup>
         </FilterChip>
 
-        <FilterChip label="Requirements" count={filters.breadthCodes.length}>
+        <FilterChip label="Breadth" count={filters.breadthCodes.length}>
           <div className="grid grid-cols-2 gap-2">
             {breadthOptions.map((breadth) => (
               <CheckRow
@@ -747,8 +695,7 @@ function SearchPanel({
 
         {hasActiveFilters(filters) && (
           <Button type="button" variant="ghost" size="sm" onClick={onClearFilters}>
-            <X className="size-3.5" />
-            Clear {activeFilterCount}
+            Clear {activeFilterCount === 1 ? "filter" : "filters"}
           </Button>
         )}
       </div>
@@ -768,10 +715,15 @@ function FilterChip({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant={count > 0 ? "secondary" : "outline"} size="sm">
-          <Filter className="size-3.5" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={cn("gap-1 px-2", count === 0 && "text-muted-foreground")}
+        >
           {label}
-          {count > 0 && <Badge variant="outline">{count}</Badge>}
+          {count > 0 && <span className="tabular-nums">({count})</span>}
+          <ChevronDown className="size-3.5 opacity-60" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-3">
@@ -810,13 +762,16 @@ function CheckRow({
   return (
     <button
       type="button"
-      className={cn(
-        "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-sm hover:bg-accent",
-        checked && "bg-accent text-accent-foreground",
-      )}
+      role="checkbox"
+      aria-checked={checked}
+      className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
       onClick={onCheckedChange}
     >
-      <span className="truncate">{label}</span>
+      <Check
+        className={cn("size-3.5 shrink-0", !checked && "opacity-0")}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
       {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
     </button>
   );
@@ -842,8 +797,10 @@ function SwitchRow({
 function CourseResults({
   status,
   error,
-  catalogTotal,
+  term,
   results,
+  otherTermOnly,
+  onShowOtherTerm,
   activePlan,
   activeIndex,
   onRetry,
@@ -853,8 +810,11 @@ function CourseResults({
 }: {
   status: string;
   error: string | null;
-  catalogTotal: number;
+  term: Term;
   results: Course[];
+  /** Matching courses that can only be taken in the other term. */
+  otherTermOnly: number;
+  onShowOtherTerm: () => void;
   activePlan: Plan;
   activeIndex: number;
   onRetry: () => void;
@@ -868,8 +828,14 @@ function CourseResults({
     0,
     Math.floor(scrollTop / RESULT_ROW_HEIGHT) - RESULT_OVERSCAN,
   );
-  const visibleCount = 16 + RESULT_OVERSCAN * 2;
+  // Enough rows to fill a tall monitor.
+  const visibleCount = 28 + RESULT_OVERSCAN * 2;
   const visibleCourses = results.slice(startIndex, startIndex + visibleCount);
+
+  React.useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+    setScrollTop(0);
+  }, [term]);
 
   // Keep the keyboard-highlighted row within the scroll viewport.
   React.useEffect(() => {
@@ -889,6 +855,18 @@ function CourseResults({
     }
   }, [activeIndex, results.length]);
 
+  const termName = TERM_LABELS[term].toLowerCase();
+  const otherTermName = TERM_LABELS[otherTerm(term)].toLowerCase();
+  const otherTermLink = (
+    <button
+      type="button"
+      className="font-medium text-foreground underline underline-offset-4"
+      onClick={onShowOtherTerm}
+    >
+      {otherTermOnly.toLocaleString()} only offered in {otherTermName}
+    </button>
+  );
+
   if (status === "loading" || status === "idle") {
     return <CourseResultsSkeleton />;
   }
@@ -906,15 +884,17 @@ function CourseResults({
 
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="flex h-11 items-center justify-between border-b bg-background px-4 text-sm">
-        <span className="font-medium">{results.length.toLocaleString()} courses</span>
-        <span className="text-muted-foreground">
-          {catalogTotal.toLocaleString()} catalog entries
+      <div className="flex min-h-9 flex-wrap items-center gap-x-2 border-b px-4 pb-2 text-sm text-muted-foreground">
+        <span aria-live="polite">
+          {results.length.toLocaleString()} {termName}{" "}
+          {results.length === 1 ? "course" : "courses"}
         </span>
+        {results.length > 0 && otherTermOnly > 0 && otherTermLink}
       </div>
       {results.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-          No courses match the current search.
+        <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center text-sm text-muted-foreground">
+          <p>No {termName} courses match.</p>
+          {otherTermOnly > 0 && otherTermLink}
         </div>
       ) : (
         <div
@@ -975,74 +955,60 @@ function CourseResultRow({
   const breadths = getCourseBreadthCodes(course);
   const full = course.primaryFull || !hasAvailableSpace(course);
   const waitlistedCount = course.sections.filter(isSectionWaitlisted).length;
-  const waitlistedRatio =
-    course.sections.length > 0 ? waitlistedCount / course.sections.length : 0;
 
   return (
-    <div className="h-[124px] px-3 py-2">
+    <div
+      style={{ height: RESULT_ROW_HEIGHT }}
+      className={cn(
+        "flex items-center border-b pr-3 transition-colors hover:bg-accent/50",
+        active && "bg-accent/60",
+      )}
+    >
       <button
         type="button"
         onClick={onOpen}
         aria-current={active}
-        className={cn(
-          "grid h-full w-full grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-md border bg-background p-3 text-left shadow-xs transition-colors hover:border-ring/60 hover:bg-accent/40",
-          active && "border-ring ring-[3px] ring-ring/50 bg-accent/40",
-        )}
+        className="flex h-full min-w-0 flex-1 flex-col justify-center gap-1 pl-4 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
-        <div className="min-w-0 space-y-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="font-semibold">{course.code}</span>
-            <SectionBadge sectionCode={course.sectionCode} />
-            <span className="truncate text-sm text-muted-foreground">{course.department.code}</span>
-          </div>
-          <p className="truncate text-sm font-medium">{course.name}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline">{course.maxCredit.toFixed(1)} credit</Badge>
-            {breadths.slice(0, 3).map((breadth) => (
-              <Badge key={breadth} variant="secondary" title={formatBreadth(breadth)}>
-                {formatBreadthShort(breadth)}
-              </Badge>
-            ))}
-            {full && <Badge variant="destructive">Full</Badge>}
-            {waitlistedCount > 0 && (
-              <Badge
-                variant="outline"
-                className={cn(
-                  waitlistedRatio === 1
-                    ? "border-red-600/50 text-red-700 dark:text-red-400"
-                    : waitlistedRatio < 0.2
-                      ? "border-green-600/50 text-green-700 dark:text-green-400"
-                      : "border-amber-600/50 text-amber-700 dark:text-amber-400",
-                )}
-              >
-                Waitlist ({waitlistedCount})
-              </Badge>
-            )}
-          </div>
-        </div>
-        <Button
-          type="button"
-          variant={pinned ? "secondary" : "ghost"}
-          size="icon-sm"
-          onClick={(event) => {
-            event.stopPropagation();
-            if (pinned) {
-              onUnpin();
-            } else {
-              onPin();
-            }
-          }}
-        >
-          {pinned ? <PinOff /> : <Pin />}
-          <span className="sr-only">{pinned ? "Unpin course" : "Pin course"}</span>
-        </Button>
+        <span className="max-w-full truncate text-sm">
+          <span className="font-semibold">{course.code}</span>
+          <span className="ml-2">{course.name}</span>
+        </span>
+        <span className="flex max-w-full items-center gap-1.5 truncate text-xs text-muted-foreground">
+          <span>{course.maxCredit.toFixed(1)} credit</span>
+          {course.sectionCode === "Y" && <span>· Full year</span>}
+          {breadths.length > 0 && (
+            <span title={breadths.map(formatBreadth).join(", ")}>
+              · {breadths.map(formatBreadthShort).join(", ")}
+            </span>
+          )}
+          {full && <span className="font-medium text-destructive">· Full</span>}
+          {waitlistedCount > 0 && (
+            <span className="text-amber-700 dark:text-amber-400">
+              · {waitlistedCount} of {course.sections.length} sections waitlisted
+            </span>
+          )}
+        </span>
       </button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-pressed={pinned}
+        aria-label={`${pinned ? "Unpin" : "Pin"} ${course.code}`}
+        className={cn(!pinned && "text-muted-foreground")}
+        onClick={pinned ? onUnpin : onPin}
+      >
+        <Pin className={cn(pinned && "fill-current")} />
+        <span className="hidden sm:inline">{pinned ? "Pinned" : "Pin"}</span>
+      </Button>
     </div>
   );
 }
 
 function PlanPanel({
   plan,
+  term,
   coursesByKey,
   planSelectedSections,
   className,
@@ -1050,8 +1016,10 @@ function PlanPanel({
   onClearChoice,
   onUnpin,
   onOpenCourse,
+  onShowOtherTerm,
 }: {
   plan: Plan;
+  term: Term;
   coursesByKey: Map<string, Course>;
   planSelectedSections: readonly PlanSelectedSection[];
   className?: string;
@@ -1068,6 +1036,7 @@ function PlanPanel({
   ) => void;
   onUnpin: (courseCode: string, sectionCode: SectionCode) => void;
   onOpenCourse: (pinned: PinnedCourse) => void;
+  onShowOtherTerm: () => void;
 }) {
   const conflictKeys = React.useMemo(
     () => detectPlanConflictKeys(plan, coursesByKey),
@@ -1077,69 +1046,98 @@ function PlanPanel({
     () => detectLinkageViolationSectionKeys(planSelectedSections),
     [planSelectedSections],
   );
-  const credits = React.useMemo(
-    () => computeCreditTotals(plan, coursesByKey),
-    [coursesByKey, plan],
+  const other = otherTerm(term);
+  // Half-courses first; full-year ones run in both terms, so they sit in their
+  // own group at the end of either.
+  const halfCourses = plan.pinned.filter(
+    (pinned) =>
+      pinned.sectionCode !== "Y" && courseAppliesToTerm(pinned.sectionCode, term),
   );
-  const pinnedCourses = React.useMemo(
-    () => [...plan.pinned].sort(comparePinnedCoursesBySession),
-    [plan.pinned],
+  const yearCourses = plan.pinned.filter((pinned) => pinned.sectionCode === "Y");
+  const otherCourses = plan.pinned.filter(
+    (pinned) => !courseAppliesToTerm(pinned.sectionCode, term),
   );
+  const otherHasConflict = otherCourses.some((pinned) =>
+    [...conflictKeys].some((key) => key.startsWith(`${pinnedKey(pinned)}:`)),
+  );
+  const termName = TERM_LABELS[term].toLowerCase();
+
+  function renderCourses(courses: readonly PinnedCourse[]) {
+    return (
+      <ul className="divide-y">
+        {courses.map((pinned) => (
+          <PinnedCourseItem
+            key={pinnedKey(pinned)}
+            pinned={pinned}
+            course={coursesByKey.get(pinnedKey(pinned)) ?? null}
+            catalogLoaded={coursesByKey.size > 0}
+            conflictKeys={conflictKeys}
+            linkageViolationKeys={linkageViolationKeys}
+            planSelectedSections={planSelectedSections}
+            onChoose={onChoose}
+            onClearChoice={onClearChoice}
+            onUnpin={onUnpin}
+            onOpenCourse={onOpenCourse}
+          />
+        ))}
+      </ul>
+    );
+  }
 
   return (
-    <aside className={cn("min-h-0 flex-col bg-background", className)}>
-      <div className="space-y-3 border-b p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold">Pinned courses</h2>
-            <p className="text-xs text-muted-foreground">
-              {plan.pinned.length} selected for {plan.name}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 overflow-hidden rounded-md border text-center text-xs">
-            <div className="px-3 py-1.5">
-              <div className="font-semibold">{credits.fall.toFixed(1)}</div>
-              <div className="text-muted-foreground">Fall</div>
-            </div>
-            <div className="border-l px-3 py-1.5">
-              <div className="font-semibold">{credits.winter.toFixed(1)}</div>
-              <div className="text-muted-foreground">Winter</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {plan.pinned.length === 0 ? (
-          <div className="flex h-full items-center justify-center rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Pin courses from the search results to start choosing sections.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {pinnedCourses.map((pinned) => (
-              <PinnedCourseCard
-                key={pinnedKey(pinned)}
-                pinned={pinned}
-                course={coursesByKey.get(pinnedKey(pinned)) ?? null}
-                conflictKeys={conflictKeys}
-                linkageViolationKeys={linkageViolationKeys}
-                planSelectedSections={planSelectedSections}
-                onChoose={onChoose}
-                onClearChoice={onClearChoice}
-                onUnpin={onUnpin}
-                onOpenCourse={onOpenCourse}
-              />
-            ))}
-          </div>
+    <aside className={cn("min-h-0 flex-col", className)}>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {halfCourses.length > 0 && (
+          <>
+            <h2 className="px-4 pt-5 text-sm font-semibold">{TERM_LABELS[term]} courses</h2>
+            {renderCourses(halfCourses)}
+          </>
+        )}
+        {halfCourses.length === 0 && yearCourses.length === 0 && (
+          <p className="px-4 py-5 text-sm text-muted-foreground">
+            Nothing pinned yet. Pin {termName} courses from the search results to
+            choose their sections here.
+          </p>
+        )}
+        {yearCourses.length > 0 && (
+          <>
+            <h2
+              className={cn(
+                "px-4 pt-5 text-sm font-semibold",
+                halfCourses.length > 0 && "border-t",
+              )}
+            >
+              Full-year courses
+            </h2>
+            {renderCourses(yearCourses)}
+          </>
         )}
       </div>
+
+      {otherCourses.length > 0 && (
+        <button
+          type="button"
+          className="flex min-h-11 shrink-0 items-center gap-2 border-t px-4 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+          onClick={onShowOtherTerm}
+        >
+          <span className="flex-1">
+            {otherCourses.length} {TERM_LABELS[other].toLowerCase()}{" "}
+            {otherCourses.length === 1 ? "course" : "courses"}
+            {otherHasConflict && (
+              <span className="text-destructive"> · has a conflict</span>
+            )}
+          </span>
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </button>
+      )}
     </aside>
   );
 }
 
-function PinnedCourseCard({
+function PinnedCourseItem({
   pinned,
   course,
+  catalogLoaded,
   conflictKeys,
   linkageViolationKeys,
   planSelectedSections,
@@ -1150,6 +1148,7 @@ function PinnedCourseCard({
 }: {
   pinned: PinnedCourse;
   course: Course | null;
+  catalogLoaded: boolean;
   conflictKeys: Set<string>;
   linkageViolationKeys: Set<string>;
   planSelectedSections: readonly PlanSelectedSection[];
@@ -1201,48 +1200,41 @@ function PinnedCourseCard({
   }, [course, linkageViolationKeys, pinned]);
 
   return (
-    <Card className="gap-4 rounded-md py-4 shadow-xs">
-      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] gap-3 px-4">
+    <li className="space-y-2 px-4 py-4">
+      <div className="flex items-center gap-2">
         <button
           type="button"
-          className="min-w-0 space-y-1 text-left"
+          className="min-w-0 flex-1 truncate rounded-sm text-left text-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
           onClick={() => onOpenCourse(pinned)}
         >
-          <CardTitle className="flex items-center gap-2 truncate text-sm hover:underline">
-            <span className="truncate">
-              {pinned.courseCode}{" "}
-              <SectionBadge sectionCode={pinned.sectionCode} />
-            </span>
-            {hasInvalidSelection && (
-              <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                Invalid selection
-              </span>
-            )}
-          </CardTitle>
-          <p className="truncate text-xs text-muted-foreground">
-            {course?.name ?? "Not found in loaded catalog"}
-          </p>
+          <span className="font-semibold">{pinned.courseCode}</span>
+          <span className="ml-2 text-muted-foreground">
+            {course?.name ?? (catalogLoaded ? "Not in the current catalog" : null)}
+          </span>
         </button>
+        {hasInvalidSelection && course && (
+          <span className="shrink-0 text-xs text-amber-700 dark:text-amber-400">
+            Needs a change
+          </span>
+        )}
         <Button
           type="button"
           variant="ghost"
           size="icon-xs"
-          onClick={(event) => {
-            event.stopPropagation();
-            onUnpin(pinned.courseCode, pinned.sectionCode);
-          }}
+          className="-mr-1 text-muted-foreground"
+          onClick={() => onUnpin(pinned.courseCode, pinned.sectionCode)}
         >
           <X />
-          <span className="sr-only">Unpin</span>
+          <span className="sr-only">Unpin {pinned.courseCode}</span>
         </Button>
-      </CardHeader>
+      </div>
       {course && (
-        <CardContent className="space-y-3 px-4">
+        <div className="space-y-1.5">
           {missingChoices.length > 0 && (
-            <div className="rounded-md border border-amber-400/50 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-              No longer offered: {missingChoices.map(([method, name]) => `${method} ${name}`).join(", ")}.
-              Choose a replacement from the course sheet.
-            </div>
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              {missingChoices.map(([, name]) => name).join(", ")} is no longer
+              offered. Choose a replacement.
+            </p>
           )}
           {teachMethods.map((teachMethod) => {
             const selected = pinned.chosen[teachMethod] ?? null;
@@ -1276,20 +1268,13 @@ function PinnedCourseCard({
               : Boolean(selected);
 
             return (
-              <div key={teachMethod} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium">{teachMethod}</span>
-                  {hasConflict ? (
-                    <span className="text-destructive">Conflict</span>
-                  ) : (
-                    chosenInvalid && (
-                      <span className="text-muted-foreground">
-                        {selected && !selectedSection ? "Unavailable" : "Invalid"}
-                      </span>
-                    )
-                  )}
-                </div>
+              <div
+                key={teachMethod}
+                className="grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-2"
+              >
+                <span className="text-xs text-muted-foreground">{teachMethod}</span>
                 <SectionCombobox
+                  label={`${pinned.courseCode} ${teachMethod}`}
                   sections={sections}
                   value={selected}
                   hasConflict={hasConflict}
@@ -1329,13 +1314,14 @@ function PinnedCourseCard({
               </div>
             );
           })}
-        </CardContent>
+        </div>
       )}
-    </Card>
+    </li>
   );
 }
 
 function SectionCombobox({
+  label,
   sections,
   value,
   hasConflict,
@@ -1345,6 +1331,7 @@ function SectionCombobox({
   onChoose,
   onClear,
 }: {
+  label: string;
   sections: readonly Section[];
   value: string | null;
   hasConflict: boolean;
@@ -1367,27 +1354,24 @@ function SectionCombobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-label={`${label} section: ${selectedSection ? formatSectionOption(selectedSection) : value ?? "Auto"}${hasConflict ? ", conflicts" : ""}`}
           className={cn(
-            "h-auto min-h-9 w-full justify-between whitespace-normal py-2 text-left font-normal",
-            hasConflict &&
-              "border-destructive text-destructive ring-destructive/20",
-            // Grey/dashed invalid look, distinct from the red conflict styling;
-            // conflict wins if both apply.
+            "h-8 w-full justify-between gap-2 border-transparent text-left bg-muted/60 px-2.5 text-[13px] font-normal shadow-none dark:border-transparent dark:bg-muted/60",
+            hasConflict && "border-destructive dark:border-destructive",
+            // Dashed, distinct from the red conflict outline; conflict wins if
+            // both apply.
             !hasConflict &&
               invalid &&
-              "border-dashed border-muted-foreground/50 text-muted-foreground",
+              "border-dashed border-muted-foreground/60 dark:border-muted-foreground/60",
           )}
-          onClick={(event) => event.stopPropagation()}
         >
           <span className="min-w-0 flex-1 truncate">
             {selectedSection ? (
               <>
-                {formatSectionOption(selectedSection)}
-                {selectedSection.enrolmentInd && (
-                  <span className="ml-1.5 text-muted-foreground">
-                    · {selectedSection.enrolmentInd}
-                  </span>
-                )}
+                {selectedSection.name}
+                <span className="ml-2 text-muted-foreground">
+                  {formatSectionSummary(selectedSection)}
+                </span>
                 {isSectionWaitlisted(selectedSection) && (
                   <span className="ml-1.5 font-medium text-amber-700 dark:text-amber-400">
                     · WL
@@ -1400,16 +1384,20 @@ function SectionCombobox({
                 )}
               </>
             ) : (
-              value ? `${value} · unavailable` : "Auto — let generator choose"
+              <span className="text-muted-foreground">
+                {value ? `${value} · no longer offered` : "Auto"}
+              </span>
             )}
           </span>
-          <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+          {hasConflict && (
+            <span className="shrink-0 text-xs font-medium text-destructive">Conflict</span>
+          )}
+          <ChevronsUpDown className="size-3.5 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
         className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-0"
-        onClick={(event) => event.stopPropagation()}
       >
         <Command>
           <CommandInput placeholder="Filter sections..." />
@@ -1429,7 +1417,7 @@ function SectionCombobox({
                     value ? "opacity-0" : "opacity-100",
                   )}
                 />
-                Auto — let generator choose
+                Auto, let the generator choose
               </CommandItem>
               {sections.map((section) => {
                 const isSelected = value === section.name;
@@ -1507,15 +1495,30 @@ function SectionCombobox({
   );
 }
 
-function CatalogEmptyState() {
+function CatalogEmptyState({
+  onUseDefaultSessions,
+}: {
+  onUseDefaultSessions: (() => void) | null;
+}) {
   return (
-    <div className="flex flex-1 items-center justify-center border-t p-8">
-      <div className="max-w-md rounded-md border border-dashed p-8 text-center">
-        <h2 className="text-lg font-semibold">Catalog not scraped yet</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Run <span className="font-mono">POST /api/admin/scrape</span> to build the
-          cached catalog artifact.
+    <div className="flex flex-1 items-center justify-center p-8">
+      <div className="max-w-md space-y-2 text-center">
+        <h2 className="text-lg font-semibold">No courses to show yet</h2>
+        <p className="text-sm text-muted-foreground">
+          {onUseDefaultSessions
+            ? "This plan is set to sessions we don't have course data for. Switch it to the current school year to keep planning. Your pinned courses stay."
+            : "The course catalog hasn't been loaded on this server. Check back soon."}
         </p>
+        {onUseDefaultSessions && (
+          <Button type="button" className="mt-2" onClick={onUseDefaultSessions}>
+            Use the current school year
+          </Button>
+        )}
+        {import.meta.env.DEV && (
+          <p className="pt-2 text-xs text-muted-foreground">
+            Dev: run <code>POST /api/admin/scrape</code> to build the catalog.
+          </p>
+        )}
       </div>
     </div>
   );
@@ -1524,22 +1527,18 @@ function CatalogEmptyState() {
 function CourseResultsSkeleton() {
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="flex h-11 items-center justify-between border-b bg-background px-4">
-        <Skeleton className="h-4 w-24" />
+      <div className="flex min-h-9 items-center border-b px-4 pb-2">
         <Skeleton className="h-4 w-28" />
       </div>
-      <div className="space-y-2 overflow-hidden p-3">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <div key={index} className="rounded-md border bg-background p-3">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-4 w-8" />
-            </div>
-            <Skeleton className="mt-2 h-4 w-3/4" />
-            <div className="mt-2 flex gap-1.5">
-              <Skeleton className="h-5 w-16" />
-              <Skeleton className="h-5 w-12" />
-            </div>
+      <div className="overflow-hidden">
+        {Array.from({ length: 12 }).map((_, index) => (
+          <div
+            key={index}
+            style={{ height: RESULT_ROW_HEIGHT }}
+            className="flex flex-col justify-center gap-2 border-b px-4"
+          >
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-3 w-32" />
           </div>
         ))}
       </div>
@@ -1592,124 +1591,8 @@ function isCoursePinned(
   );
 }
 
-function courseKey(course: Course): string {
-  return `${course.code}:${course.sectionCode}`;
-}
-
-const SECTION_PREFERENCE: SectionCode[] = ["F", "S", "Y"];
-
-/**
- * Resolve a URL `course` param to a `coursesByKey` key.
- * Accepts `"CSC108H1"` (bare code) or `"CSC108H1:F"` (code + section).
- * For a bare code, pick the preferred offering (F > S > Y) present in the map.
- */
-function resolveKey(
-  value: string,
-  coursesByKey: Map<string, Course>,
-): string | null {
-  const [code, section] = value.split(":");
-
-  if (section) {
-    return coursesByKey.has(value) ? value : null;
-  }
-
-  for (const preference of SECTION_PREFERENCE) {
-    const candidate = `${code}:${preference}`;
-
-    if (coursesByKey.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
-
-function pinnedKey(pinned: PinnedCourse): string {
-  return `${pinned.courseCode}:${pinned.sectionCode}`;
-}
-
-function comparePinnedCoursesBySession(left: PinnedCourse, right: PinnedCourse): number {
-  return pinnedSessionRank(left.sectionCode) - pinnedSessionRank(right.sectionCode);
-}
-
-function pinnedSessionRank(sectionCode: SectionCode): number {
-  if (sectionCode === "F") {
-    return 0;
-  }
-
-  if (sectionCode === "S") {
-    return 1;
-  }
-
-  return 2;
-}
-
 function selectedConflictKey(pinned: PinnedCourse, section: Section): string {
   return `${pinnedKey(pinned)}:${section.teachMethod}:${section.name}`;
-}
-
-function formatSessionsLabel(sessions: string[]): string {
-  return sessions.map(formatSessionCode).join(" + ");
-}
-
-function formatSessionCode(session: string): string {
-  try {
-    return formatSessionLabel(session);
-  } catch {
-    return session;
-  }
-}
-
-function mergeSessionOptions(options: Array<string[] | undefined>): string[][] {
-  const seen = new Set<string>();
-  const merged: string[][] = [];
-
-  options.forEach((option) => {
-    if (!option || option.length === 0) {
-      return;
-    }
-
-    const normalized = option
-      .map((session) => session.trim())
-      .filter((session) => session.length > 0);
-    const key = normalized.join(",");
-
-    if (normalized.length > 0 && !seen.has(key)) {
-      seen.add(key);
-      merged.push(normalized);
-    }
-  });
-
-  return merged;
-}
-
-function extractSessionOptions(value: unknown): string[][] {
-  const sessions = new Set<string>();
-  collectSessionCodes(value, sessions);
-
-  return [...sessions]
-    .sort()
-    .map((session) => [session])
-    .filter((session) => session[0] !== undefined);
-}
-
-function collectSessionCodes(value: unknown, sessions: Set<string>): void {
-  if (typeof value === "string") {
-    if (/^\d{5}(?:-\d{5})?$/.test(value)) {
-      sessions.add(value);
-    }
-
-    return;
-  }
-
-  if (Array.isArray(value)) {
-    value.forEach((entry) => collectSessionCodes(entry, sessions));
-    return;
-  }
-
-  if (isRecord(value)) {
-    Object.values(value).forEach((entry) => collectSessionCodes(entry, sessions));
-  }
 }
 
 function countActiveFilters(filters: CourseSearchFilters): number {
@@ -1733,18 +1616,6 @@ function toggleValue<T>(values: readonly T[], value: T): T[] {
     : [...values, value];
 }
 
-function sectionCodeLabel(sectionCode: SectionCode): string {
-  if (sectionCode === "F") {
-    return "Fall";
-  }
-
-  if (sectionCode === "S") {
-    return "Winter";
-  }
-
-  return "Year";
-}
-
 function compareBreadthCodes(left: string, right: string): number {
   return breadthRank(left) - breadthRank(right);
 }
@@ -1754,7 +1625,8 @@ function breadthRank(value: string): number {
   return match?.[1] ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 
-function formatSectionOption(section: Section): string {
+/** Time, place and seats: everything about a section except its name. */
+function formatSectionSummary(section: Section): string {
   const firstMeeting = sortedMeetingTimes(section)[0];
   const meeting = firstMeeting ? formatMeetingTime(firstMeeting) : "TBA";
   const location = firstMeeting
@@ -1763,7 +1635,11 @@ function formatSectionOption(section: Section): string {
       ? ONLINE_LOCATION_LABEL
       : UNKNOWN_LOCATION_LABEL;
 
-  return `${section.name} · ${meeting} · ${location} · ${section.currentEnrolment}/${section.maxEnrolment}`;
+  return `${meeting} · ${location} · ${section.currentEnrolment}/${section.maxEnrolment}`;
+}
+
+function formatSectionOption(section: Section): string {
+  return `${section.name} · ${formatSectionSummary(section)}`;
 }
 
 function detectPlanConflictKeys(
@@ -1822,44 +1698,6 @@ function detectPlanConflictKeys(
   return conflictKeys;
 }
 
-function collectPlanSelectedSections(
-  plan: Plan,
-  coursesByKey: Map<string, Course>,
-): PlanSelectedSection[] {
-  return plan.pinned.flatMap((pinned) => {
-    const course = coursesByKey.get(pinnedKey(pinned));
-
-    if (!course) {
-      return [];
-    }
-
-    return Object.entries(pinned.chosen).flatMap(([teachMethod, sectionName]) => {
-      if (!sectionName) {
-        return [];
-      }
-
-      const section = course.sections.find(
-        (candidate) =>
-          candidate.teachMethod === teachMethod && candidate.name === sectionName,
-      );
-
-      if (!section) {
-        return [];
-      }
-
-      return [
-        {
-          courseKey: pinnedKey(pinned),
-          courseCode: pinned.courseCode,
-          sectionCode: pinned.sectionCode,
-          teachMethod: teachMethod as TeachMethod,
-          section,
-        },
-      ];
-    });
-  });
-}
-
 function sectionForTerm(section: Section, term: Term, key: string): Section {
   return {
     ...section,
@@ -1877,45 +1715,4 @@ function meetingAppliesToTerm(meeting: MeetingTime, term: Term): boolean {
   } catch {
     return true;
   }
-}
-
-function courseAppliesToTerm(sectionCode: SectionCode, term: Term): boolean {
-  return (
-    sectionCode === "Y" ||
-    (sectionCode === "F" && term === "fall") ||
-    (sectionCode === "S" && term === "winter")
-  );
-}
-
-function computeCreditTotals(
-  plan: Plan,
-  coursesByKey: Map<string, Course>,
-): { fall: number; winter: number } {
-  return plan.pinned.reduce(
-    (totals, pinned) => {
-      const course = coursesByKey.get(pinnedKey(pinned));
-
-      if (!course) {
-        return totals;
-      }
-
-      if (course.sectionCode === "F") {
-        return { ...totals, fall: totals.fall + course.maxCredit };
-      }
-
-      if (course.sectionCode === "S") {
-        return { ...totals, winter: totals.winter + course.maxCredit };
-      }
-
-      return {
-        fall: totals.fall + course.maxCredit / 2,
-        winter: totals.winter + course.maxCredit / 2,
-      };
-    },
-    { fall: 0, winter: 0 },
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

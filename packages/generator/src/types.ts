@@ -129,12 +129,15 @@ export interface TightTransfer {
 
 export interface CandidateExtras {
   totalWalkMinutesPerDay: Record<DayNumber, number>;
+  /** The same walking, split by term: a full-year course is walked to in both. */
+  walkMinutesByTerm: Record<Term, number>;
   tightTransfers: TightTransfer[];
   daysOnCampus: {
     fall: DayNumber[];
     winter: DayNumber[];
   };
   earliestStart: number | null;
+  earliestStartByTerm: Record<Term, number | null>;
   latestEnd: number | null;
 }
 

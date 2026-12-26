@@ -15,27 +15,16 @@ import type {
 import type {
   Course,
   DayNumber,
-  DeliveryMode,
   Section,
-  SectionCode,
   TeachMethod,
 } from "@better-ttb/shared";
-import { isSectionWaitlisted, millisofdayToHHMM } from "@better-ttb/shared";
+import { isSectionWaitlisted } from "@better-ttb/shared";
 import {
   Check,
   ChevronRight,
-  Download,
-  FileJson,
   Footprints,
-  Hand,
-  Layers,
-  MousePointerClick,
   Redo2,
-  RotateCcw,
-  Trash2,
-  TriangleAlert,
   Undo2,
-  Upload,
   Wand2,
   X,
 } from "lucide-react";
@@ -44,6 +33,8 @@ import * as React from "react";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { CourseDetailSheet } from "@/components/course/course-detail-sheet";
+import { RuleEditor } from "@/components/timetable/rule-editor";
+import { NoticeList, type Notice } from "@/components/timetable/notice-list";
 import { WeekGrid, walkConnectorTone } from "@/components/timetable/WeekGrid";
 import type { BlockedWindow } from "@/components/timetable/WeekGrid";
 import {
@@ -51,7 +42,7 @@ import {
   candidateKey,
 } from "@/components/timetable/GeneratePanelContent";
 import { BUILDING_INDEX } from "@/lib/buildings";
-import { daysWithClasses, hasTightTransfer } from "@/lib/itinerary";
+import { findTightTransferDay } from "@/lib/itinerary";
 import {
   buildAlternativeDraftBlocks,
   linkageImpact,
@@ -69,20 +60,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import {
   Drawer,
   DrawerContent,
@@ -90,9 +67,6 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -101,50 +75,38 @@ import {
 } from "@/components/ui/tooltip";
 import buildings from "@/data/buildings.json";
 import {
-  DAY_OPTIONS,
-  DELIVERY_MODE_OPTIONS,
-  RULE_DESCRIPTIONS,
-  RULE_KIND_ORDER,
-  RULE_LABELS,
   blockedWindowsFromRules,
-  createDefaultRule,
   ensureBlockedTimesRule,
-  minutesToMillis,
-  removeRuleById,
   toggleBlockedCell,
-  updateRuleById,
-  type RuleKind,
 } from "@/lib/generator-prefs";
-import { buildIcsCalendar } from "@/lib/ics";
-import { parsePlanJson } from "@/lib/plan-io";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
+import { TERMS, TERM_LABELS, otherTerm, resolveCourseKey } from "@/lib/term";
 import {
   applyCandidateSelections,
   activeMeetingsForTerm,
   buildGeneratorCourseInputs,
   buildTermBlocks,
-  computeCreditTotals,
+  courseAppliesToTerm,
   courseKey,
-  daysOnCampusCount,
   detectLinkageViolationSectionKeys,
   findPlanSelectionIssues,
   getActivePlanCourses,
   pinnedKey,
+  planForTerm,
   planSelectedFromTimetableSections,
   selectedSectionKey,
   selectedSectionsFromCandidate,
   selectedSectionsFromPlan,
-  totalWalkMinutes,
   type PlanSelectedSection,
   type SelectedTimetableSection,
   type Term,
   type TimetableBlock,
 } from "@/lib/timetable";
+import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
 import { cn } from "@/lib/utils";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
 import {
-  activePlanFromState,
   createDefaultGeneratorPrefs,
   selectCanRedo,
   selectCanUndo,
@@ -153,6 +115,7 @@ import {
   type Plan,
   usePlanStore,
 } from "@/stores/plan";
+import { useTermStore } from "@/stores/term";
 import type {
   GeneratorWorkerMessage,
   GeneratorWorkerRequest,
@@ -180,12 +143,6 @@ interface SlotPickerState {
   walkByName: Map<string, WalkFromPreviousBlock | null>;
 }
 
-const NO_ADD_RULE = "__add_rule__";
-const TERMS: Term[] = ["fall", "winter"];
-const TERM_LABELS: Record<Term, string> = {
-  fall: "Fall",
-  winter: "Winter",
-};
 const buildingCoordinates = Object.fromEntries(
   (buildings as BuildingRecord[]).map((building) => [
     building.code,
@@ -199,26 +156,22 @@ function TimetableRoute() {
   const catalog = useCatalogStore((state) => state.catalog);
   const catalogError = useCatalogStore((state) => state.error);
   const refreshCatalogCourse = useCatalogStore((state) => state.refreshCourse);
-  const plans = usePlanStore((state) => state.plans);
-  const activePlanId = usePlanStore((state) => state.activePlanId);
   const choose = usePlanStore((state) => state.choose);
   const chooseMany = usePlanStore((state) => state.chooseMany);
   const clearChoice = usePlanStore((state) => state.clearChoice);
   const pinCourse = usePlanStore((state) => state.pin);
   const unpinCourse = usePlanStore((state) => state.unpin);
-  const resetAllChoices = usePlanStore((state) => state.resetAllChoices);
+  const resetTermChoices = usePlanStore((state) => state.resetTermChoices);
   const undoSelections = usePlanStore((state) => state.undo);
   const redoSelections = usePlanStore((state) => state.redo);
   const hasUndoStep = usePlanStore(selectCanUndo);
   const hasRedoStep = usePlanStore(selectCanRedo);
-  const importPlan = usePlanStore((state) => state.importPlan);
   const updatePlanPrefs = usePlanStore((state) => state.updatePlanPrefs);
-  const activePlan = React.useMemo(
-    () => activePlanFromState({ plans, activePlanId }),
-    [activePlanId, plans],
-  );
+  const activePlan = useActivePlan();
+  const activePlanId = activePlan.id;
   const generatorPrefs = activePlan.prefs.generator ?? createDefaultGeneratorPrefs();
-  const [term, setTerm] = React.useState<Term>("fall");
+  const term = useTermStore((state) => state.term);
+  const setTerm = useTermStore((state) => state.setTerm);
   const [panelOpen, setPanelOpen] = React.useState(true);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [blockoutMode, setBlockoutMode] = React.useState(false);
@@ -236,7 +189,6 @@ function TimetableRoute() {
   const [previewCandidate, setPreviewCandidate] = React.useState<CandidateTimetable | null>(null);
   const [altTarget, setAltTarget] = React.useState<AltTarget | null>(null);
   const [slotPicker, setSlotPicker] = React.useState<SlotPickerState | null>(null);
-  const importInputRef = React.useRef<HTMLInputElement | null>(null);
   const workerRef = React.useRef<Worker | null>(null);
   useCatalogForPlan(activePlan);
 
@@ -248,7 +200,15 @@ function TimetableRoute() {
     [],
   );
 
+  // Generated options belong to one plan and one term, so switching either
+  // drops them along with any preview or half-finished section switch.
   React.useEffect(() => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setWorkerState("idle");
+    setWorkerError(null);
+    setGenerationResult(null);
+    setPreviewCandidate(null);
     setAltTarget(null);
     setSlotPicker(null);
   }, [activePlanId, term]);
@@ -288,28 +248,32 @@ function TimetableRoute() {
     { ignoreInputs: true },
   );
 
-  const coursesByKey = React.useMemo(() => {
-    const map = new Map<string, Course>();
-
-    catalog?.courses.forEach((course) => map.set(courseKey(course), course));
-    return map;
-  }, [catalog]);
+  const coursesByKey = useCoursesByKey();
   const graph = useRequisiteGraph(catalog?.courses);
-  const planSelectionIssues = React.useMemo(
-    () => findPlanSelectionIssues(activePlan, coursesByKey),
-    [activePlan, coursesByKey],
+  const termPlan = React.useMemo(
+    () => planForTerm(activePlan, term),
+    [activePlan, term],
   );
-  const activeCourses = React.useMemo(
-    () => getActivePlanCourses(activePlan, coursesByKey),
-    [activePlan, coursesByKey],
+  const termCourses = React.useMemo(
+    () => getActivePlanCourses(termPlan, coursesByKey),
+    [coursesByKey, termPlan],
   );
-  const visibleSelections = React.useMemo(
-    () =>
-      previewCandidate
-        ? selectedSectionsFromCandidate(activePlan, coursesByKey, previewCandidate)
-        : selectedSectionsFromPlan(activePlan, coursesByKey),
-    [activePlan, coursesByKey, previewCandidate],
-  );
+  const visibleSelections = React.useMemo(() => {
+    const planned = selectedSectionsFromPlan(activePlan, coursesByKey);
+
+    if (!previewCandidate) {
+      return planned;
+    }
+
+    // A candidate only covers this term; the other term's half-courses stay as
+    // planned so its conflicts are still judged against the whole plan.
+    return [
+      ...planned.filter(
+        (selected) => !courseAppliesToTerm(selected.course.sectionCode, term),
+      ),
+      ...selectedSectionsFromCandidate(termPlan, coursesByKey, previewCandidate),
+    ];
+  }, [activePlan, coursesByKey, previewCandidate, term, termPlan]);
   const disallowedSectionKeys = React.useMemo(
     () =>
       detectLinkageViolationSectionKeys(
@@ -330,19 +294,17 @@ function TimetableRoute() {
     }),
     [disallowedSectionKeys, previewCandidate, visibleSelections],
   );
-  const creditTotals = React.useMemo(
-    () => computeCreditTotals(activePlan, coursesByKey),
-    [activePlan, coursesByKey],
+  const tightTransferDay = React.useMemo(
+    () => findTightTransferDay(visibleSelections, BUILDING_INDEX, term),
+    [term, visibleSelections],
   );
-  const hasConflicts = TERMS.some((entry) =>
-    termData[entry].blocks.some((block) => block.conflict),
-  );
-  const hasDisallowed = TERMS.some((entry) =>
-    termData[entry].blocks.some((block) => block.disallowed),
-  );
-  const tightTransferLink = React.useMemo(
-    () => findTightTransferLink(visibleSelections),
-    [visibleSelections],
+  const missingSelectionCount = React.useMemo(
+    () =>
+      // Until the catalog arrives every pinned course looks missing.
+      coursesByKey.size > 0
+        ? findPlanSelectionIssues(termPlan, coursesByKey).length
+        : 0,
+    [coursesByKey, termPlan],
   );
   const selectedCourse = selectedCourseKey ? coursesByKey.get(selectedCourseKey) ?? null : null;
   const planSelectedSections = React.useMemo(
@@ -403,7 +365,7 @@ function TimetableRoute() {
     [generatorPrefs.rules],
   );
   const sortedCandidates = React.useMemo(
-    () => sortCandidates(generationResult?.candidates ?? [], generatorPrefs.sort),
+    () => sortCandidates(generationResult?.candidates ?? [], generatorPrefs.sort, term),
     [generationResult?.candidates, generatorPrefs.sort],
   );
   const previewKey = previewCandidate ? candidateKey(previewCandidate) : null;
@@ -460,11 +422,11 @@ function TimetableRoute() {
   }
 
   function runGenerator() {
-    const courses = buildGeneratorCourseInputs(activePlan, coursesByKey);
+    const courses = buildGeneratorCourseInputs(activePlan, coursesByKey, term);
 
     if (courses.length === 0) {
       setWorkerState("error");
-      setWorkerError("Pin at least one course before generating.");
+      setWorkerError(`Pin a ${TERM_LABELS[term].toLowerCase()} course before generating.`);
       setGenerationResult(null);
       return;
     }
@@ -497,6 +459,7 @@ function TimetableRoute() {
 
     posthog.capture("timetable_generated", {
       course_count: courses.length,
+      term,
       rule_count: request.config.rules.length,
     });
 
@@ -538,7 +501,7 @@ function TimetableRoute() {
 
     // One store update (one localStorage write) instead of one per selection,
     // so other tabs receive a single storage event rather than a burst.
-    chooseMany(applyCandidateSelections(activePlan, coursesByKey, previewCandidate));
+    chooseMany(applyCandidateSelections(termPlan, coursesByKey, previewCandidate));
     setPreviewCandidate(null);
   }
 
@@ -712,130 +675,90 @@ function TimetableRoute() {
     setSlotPicker(null);
   }
 
-  function exportPlanJson() {
-    posthog.capture("plan_exported_json", {
-      pinned_course_count: activePlan.pinned.length,
-    });
-    downloadText(
-      `${activePlan.name.replace(/\W+/g, "-").toLowerCase()}-plan.json`,
-      "application/json",
-      JSON.stringify(activePlan, null, 2),
-    );
-  }
+  const notices = buildNotices();
 
-  async function importPlanJson(file: File) {
-    const plan = parsePlanJson(await file.text());
+  function buildNotices(): Notice[] {
+    const list: Notice[] = [];
+    const other = otherTerm(term);
+    const hasConflict = (entry: Term) =>
+      termData[entry].blocks.some((block) => block.conflict);
+    const hasDisallowed = (entry: Term) =>
+      termData[entry].blocks.some((block) => block.disallowed);
 
-    if (!plan) {
-      window.alert("The selected file is not a valid better-ttb plan export.");
-      return;
+    if (catalogError) {
+      list.push({ key: "catalog", text: "Couldn't check for course updates, so seats and times may be out of date." });
     }
 
-    importPlan(plan, `${plan.name} Import`);
-    posthog.capture("plan_imported", {
-      pinned_course_count: plan.pinned.length,
-    });
-  }
+    if (status === "empty") {
+      list.push({ key: "empty", text: "Course data isn't available for this plan yet." });
+    }
 
-  function exportIcs() {
-    posthog.capture("plan_exported_ics", {
-      pinned_course_count: activePlan.pinned.length,
-    });
-    const selectedSections = selectedSectionsFromPlan(activePlan, coursesByKey);
-    const ics = buildIcsCalendar({
-      calendarName: activePlan.name,
-      selectedSections,
-    });
+    if (hasConflict(term)) {
+      list.push({
+        key: "conflict",
+        tone: "error",
+        text: "Some classes overlap. They're outlined in red.",
+      });
+    }
 
-    downloadText(
-      `${activePlan.name.replace(/\W+/g, "-").toLowerCase()}-timetable.ics`,
-      "text/calendar;charset=utf-8",
-      ics,
-    );
+    if (hasDisallowed(term)) {
+      list.push({
+        key: "linkage",
+        text: "Greyed classes have to be taken with a different lecture or tutorial.",
+      });
+    }
+
+    if (missingSelectionCount > 0) {
+      list.push({
+        key: "missing",
+        text: `${missingSelectionCount} ${
+          missingSelectionCount === 1 ? "section you picked is" : "sections you picked are"
+        } no longer offered. Choose a replacement in Build.`,
+      });
+    }
+
+    if (tightTransferDay !== null) {
+      list.push({
+        key: "walk",
+        text: "A walk between back-to-back classes won't fit in the break.",
+        action: (
+          <Link
+            to="/map"
+            search={{ day: tightTransferDay }}
+            className="font-medium underline underline-offset-4"
+          >
+            See the walk
+          </Link>
+        ),
+      });
+    }
+
+    if (hasConflict(other) || hasDisallowed(other)) {
+      list.push({
+        key: "other-term",
+        text: `${TERM_LABELS[other]} has sections that don't work together.`,
+        action: (
+          <button
+            type="button"
+            className="font-medium underline underline-offset-4"
+            onClick={() => setTerm(other)}
+          >
+            Go to {TERM_LABELS[other].toLowerCase()}
+          </button>
+        ),
+      });
+    }
+
+    return list;
   }
 
   return (
     <TooltipProvider>
       <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-        <AppHeader
-          brandIcon={Layers}
-          onActivePlanChange={() => setPreviewCandidate(null)}
-          actions={
-            <>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button type="button" variant="outline" size="icon-sm">
-                    <FileJson />
-                    <span className="sr-only">Plan import and export</span>
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-56 p-2">
-                  <div className="space-y-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="w-full justify-start"
-                      onClick={exportPlanJson}
-                    >
-                      <Download />
-                      Export JSON
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="w-full justify-start"
-                      onClick={() => importInputRef.current?.click()}
-                    >
-                      <Upload />
-                      Import JSON
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="w-full justify-start sm:hidden"
-                      onClick={exportIcs}
-                    >
-                      <Download />
-                      Export ICS
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="hidden sm:inline-flex"
-                onClick={exportIcs}
-              >
-                <Download />
-                ICS
-              </Button>
-            </>
-          }
-        />
-
-        <input
-          ref={importInputRef}
-          type="file"
-          accept="application/json"
-          className="hidden"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-
-            if (file) {
-              void importPlanJson(file);
-            }
-          }}
-        />
+        <AppHeader />
 
         <div
-          className="grid min-h-0 flex-1 grid-cols-1 border-t pb-16 md:pb-0 lg:grid-cols-[var(--tt-cols)]"
+          className="grid min-h-0 flex-1 grid-cols-1 pb-16 md:pb-0 lg:grid-cols-[var(--tt-cols)]"
           style={
             {
               "--tt-cols": panelOpen
@@ -844,78 +767,28 @@ function TimetableRoute() {
             } as React.CSSProperties
           }
         >
-          <section className="min-h-0 overflow-y-auto bg-muted/20 p-4">
+          <section className="min-h-0 overflow-y-auto p-4">
             <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-lg font-semibold">Timetable</h2>
-                  <p className="text-sm text-muted-foreground">
-                    {activeCourses.length} pinned courses · {visibleSelections.length} scheduled sections
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {tightTransferLink && (
-                    <Button asChild type="button" size="sm" variant="outline" className="border-destructive/50 text-destructive hover:text-destructive">
-                      <Link to="/map" search={tightTransferLink}>
-                        <TriangleAlert />
-                        Tight walk
-                      </Link>
-                    </Button>
-                  )}
-                  <UndoRedoButtons
-                    previewing={Boolean(previewCandidate)}
-                    canUndo={hasUndoStep}
-                    canRedo={hasRedoStep}
-                    onUndo={undoSelectionChange}
-                    onRedo={redoSelectionChange}
-                  />
-                  <Tabs value={term} onValueChange={(value) => setTerm(value as Term)}>
-                    <TabsList>
-                      <TabsTrigger value="fall">
-                        Fall
-                        <Badge variant="secondary">{creditTotals.fall.toFixed(1)}</Badge>
-                      </TabsTrigger>
-                      <TabsTrigger value="winter">
-                        Winter
-                        <Badge variant="secondary">{creditTotals.winter.toFixed(1)}</Badge>
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                </div>
+              <div className="flex items-center justify-between gap-3">
+                <h1 className="text-lg font-semibold">{TERM_LABELS[term]} timetable</h1>
+                <UndoRedoButtons
+                  previewing={Boolean(previewCandidate)}
+                  canUndo={hasUndoStep}
+                  canRedo={hasRedoStep}
+                  onUndo={undoSelectionChange}
+                  onRedo={redoSelectionChange}
+                />
               </div>
 
-              {catalogError && <Banner tone="warn">Catalog warning: {catalogError}</Banner>}
-              {status === "loading" && <Banner>Loading catalog for this plan.</Banner>}
-              {status === "empty" && (
-                <Banner tone="warn">
-                  Catalog not scraped yet. Run POST /api/admin/scrape to populate courses.
-                </Banner>
-              )}
-              {hasConflicts && (
-                <Banner tone="error">
-                  Conflicts detected. Overlapping blocks are outlined in red.
-                </Banner>
-              )}
-              {hasDisallowed && (
-                <Banner tone="warn">
-                  Invalid selections detected. Some chosen sections must be taken together with a different lecture or tutorial — greyed blocks show which.
-                </Banner>
-              )}
-              {planSelectionIssues.length > 0 && (
-                <Banner tone="warn">
-                  {planSelectionIssues.length} saved section selection
-                  {planSelectionIssues.length === 1 ? " is" : "s are"} no longer available.
-                  Choose a replacement before generating or exporting this plan.
-                </Banner>
-              )}
+              <NoticeList notices={notices} />
               {previewCandidate && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-background p-3">
-                  <div>
-                    <p className="text-sm font-medium">Preview mode</p>
-                    <p className="text-xs text-muted-foreground">
-                      Dashed blocks show the generated candidate before it is written to the plan.
-                    </p>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
+                  <p className="text-sm">
+                    <span className="font-medium">Previewing an option.</span>{" "}
+                    <span className="text-muted-foreground">
+                      Your plan hasn&apos;t changed yet.
+                    </span>
+                  </p>
                   <div className="flex items-center gap-2">
                     <Button type="button" size="sm" onClick={applyPreview}>
                       <Check />
@@ -934,15 +807,15 @@ function TimetableRoute() {
                 </div>
               )}
               {altTarget && altTargetCourse && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-background p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
                   <div>
                     <p className="text-sm font-medium">
                       Switching {altTargetCourse.code} {altTarget.teachMethod}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {altDraftBlocks.length > 0
-                        ? "Click a dashed block, Esc or X to cancel."
-                        : "No other sections are available for this term. Esc or X to cancel."}
+                        ? "Pick one of the dashed blocks."
+                        : "No other sections are offered this term."}
                     </p>
                   </div>
                   <Button
@@ -971,19 +844,16 @@ function TimetableRoute() {
               />
               <GridActionLegend />
 
-              <UnscheduledList
-                term={term}
-                creditTotal={term === "fall" ? creditTotals.fall : creditTotals.winter}
-                unscheduled={termData[term].unscheduled}
-              />
+              <UnscheduledList unscheduled={termData[term].unscheduled} />
             </div>
           </section>
 
           {panelOpen ? (
             <GeneratePanel
               className="hidden md:flex"
-              activePlan={activePlan}
-              courses={activeCourses}
+              activePlan={termPlan}
+              courses={termCourses}
+              term={term}
               rules={generatorPrefs.rules}
               blockedWindows={blockedWindows}
               blockoutMode={blockoutMode}
@@ -994,7 +864,7 @@ function TimetableRoute() {
               sortedCandidates={sortedCandidates}
               previewKey={previewKey}
               onClose={() => setPanelOpen(false)}
-              onResetAll={resetAllChoices}
+              onReset={() => resetTermChoices(term)}
               onRun={runGenerator}
               onRulesChange={setRules}
               onToggleBlockout={toggleBlockoutMode}
@@ -1036,13 +906,15 @@ function TimetableRoute() {
           <DrawerContent className="h-[85vh] md:hidden">
             <DrawerHeader className="border-b text-left">
               <DrawerTitle>Generate</DrawerTitle>
-              <DrawerDescription>Rules, locks, and candidates</DrawerDescription>
+              <DrawerDescription className="sr-only">
+                Generate a timetable and set its rules
+              </DrawerDescription>
             </DrawerHeader>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <GeneratePanelBody
-                activePlan={activePlan}
-                courses={activeCourses}
-                rules={generatorPrefs.rules}
+                activePlan={termPlan}
+                courses={termCourses}
+                term={term}
                 blockedWindows={blockedWindows}
                 blockoutMode={blockoutMode}
                 workerState={workerState}
@@ -1053,9 +925,10 @@ function TimetableRoute() {
                 previewKey={previewKey}
                 renderLockedChoices={() => (
                   <LockedChoicesHint
-                    activePlan={activePlan}
-                    courses={activeCourses}
-                    onResetAll={resetAllChoices}
+                    activePlan={termPlan}
+                    courses={termCourses}
+                    term={term}
+                    onReset={() => resetTermChoices(term)}
                   />
                 )}
                 renderRuleEditor={() => (
@@ -1095,7 +968,7 @@ function TimetableRoute() {
           onUnpin={(course) => unpinCourse(course.code, course.sectionCode)}
           onRefresh={refreshCourseData}
           onOpenCourse={(code) => {
-            const resolved = resolveCourseKey(code, coursesByKey);
+            const resolved = resolveCourseKey(code, coursesByKey, term);
             if (resolved) {
               setSelectedCourseKey(resolved);
             }
@@ -1126,6 +999,7 @@ function GeneratePanel({
   className,
   activePlan,
   courses,
+  term,
   rules,
   blockedWindows,
   blockoutMode,
@@ -1136,7 +1010,7 @@ function GeneratePanel({
   sortedCandidates,
   previewKey,
   onClose,
-  onResetAll,
+  onReset,
   onRun,
   onRulesChange,
   onToggleBlockout,
@@ -1148,6 +1022,7 @@ function GeneratePanel({
   className?: string;
   activePlan: Plan;
   courses: Course[];
+  term: Term;
   rules: RuleConfig[];
   blockedWindows: BlockedWindow[];
   blockoutMode: boolean;
@@ -1158,7 +1033,7 @@ function GeneratePanel({
   sortedCandidates: CandidateTimetable[];
   previewKey: string | null;
   onClose: () => void;
-  onResetAll: () => void;
+  onReset: () => void;
   onRun: () => void;
   onRulesChange: (rules: RuleConfig[]) => void;
   onToggleBlockout: () => void;
@@ -1169,11 +1044,8 @@ function GeneratePanel({
 }) {
   return (
     <aside className={cn("min-h-0 flex-col overflow-y-auto border-l bg-background", className)}>
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-background p-4">
-        <div>
-          <h2 className="text-sm font-semibold">Generate</h2>
-          <p className="text-xs text-muted-foreground">Rules, locks, and candidates</p>
-        </div>
+      <div className="sticky top-0 z-10 flex items-center justify-between bg-background py-3 pr-3 pl-4">
+        <h2 className="text-sm font-semibold">Generate</h2>
         <Button type="button" variant="ghost" size="icon-sm" onClick={onClose}>
           <ChevronRight />
           <span className="sr-only">Collapse generator</span>
@@ -1183,7 +1055,7 @@ function GeneratePanel({
       <GeneratePanelBody
         activePlan={activePlan}
         courses={courses}
-        rules={rules}
+        term={term}
         blockedWindows={blockedWindows}
         blockoutMode={blockoutMode}
         workerState={workerState}
@@ -1196,7 +1068,8 @@ function GeneratePanel({
           <LockedChoicesHint
             activePlan={activePlan}
             courses={courses}
-            onResetAll={onResetAll}
+            term={term}
+            onReset={onReset}
           />
         )}
         renderRuleEditor={() => (
@@ -1213,557 +1086,116 @@ function GeneratePanel({
   );
 }
 
-// Chosen sections are auto-locked by the generator now, so this is a read-only
-// summary of what will stay fixed rather than an interactive lock toggle.
+// Sections the user picked are locked by the generator, so this says how many
+// will stay put and offers to release them.
 function LockedChoicesHint({
   activePlan,
   courses,
-  onResetAll,
+  term,
+  onReset,
 }: {
+  /** The active plan and its courses, narrowed to `term`. */
   activePlan: Plan;
   courses: Course[];
-  onResetAll: () => void;
+  term: Term;
+  onReset: () => void;
 }) {
   const [confirmOpen, setConfirmOpen] = React.useState(false);
-  const lockedCourses = courses.flatMap((course) => {
-    const key = courseKey(course);
-    const pinned = activePlan.pinned.find((entry) => pinnedKey(entry) === key);
+  const termName = TERM_LABELS[term].toLowerCase();
 
-    if (!pinned) {
-      return [];
-    }
+  if (activePlan.pinned.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Pin {termName} courses in Build first.
+      </p>
+    );
+  }
 
-    const choices = Object.entries(pinned.chosen)
-      .filter((entry): entry is [string, string] =>
-        typeof entry[1] === "string" && entry[1].length > 0,
-      )
-      .map(([teachMethod, sectionName]) => `${teachMethod} ${sectionName}`);
+  let locked = 0;
+  let total = 0;
+  let hasLockedYearCourse = false;
 
-    if (choices.length === 0) {
-      return [];
-    }
+  for (const course of courses) {
+    const chosen = activePlan.pinned.find(
+      (entry) => pinnedKey(entry) === courseKey(course),
+    )?.chosen;
+    const methods = new Set(course.sections.map((section) => section.teachMethod));
+    const lockedHere = [...methods].filter((method) => chosen?.[method]).length;
 
-    return [{ code: course.code, key, choices }];
-  });
+    locked += lockedHere;
+    total += methods.size;
+    hasLockedYearCourse ||= course.sectionCode === "Y" && lockedHere > 0;
+  }
+
+  if (locked === 0) {
+    return null;
+  }
 
   return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Locked choices</h3>
-        {lockedCourses.length > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => setConfirmOpen(true)}
-          >
-            <RotateCcw />
-            Reset all to Auto
-          </Button>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Sections you&apos;ve picked in your plan are kept fixed. Clear a section
-        choice (set it to Auto) to let the generator optimize it.
-      </p>
-      {lockedCourses.length > 0 && (
-        <ul className="space-y-1.5">
-          {lockedCourses.map((entry) => (
-            <li key={entry.key} className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="font-medium">{entry.code}</span>
-              {entry.choices.map((choice) => (
-                <Badge key={choice} variant="secondary" className="font-normal">
-                  {choice}
-                </Badge>
-              ))}
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="text-xs text-muted-foreground">
+      {locked === total
+        ? "You've picked every section, so there's nothing left to generate. "
+        : `Keeps the ${locked} ${locked === 1 ? "section" : "sections"} you've picked. `}
+      <button
+        type="button"
+        className="font-medium text-foreground underline underline-offset-4"
+        onClick={() => setConfirmOpen(true)}
+      >
+        Set all to Auto
+      </button>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reset all courses to Auto?</DialogTitle>
+            <DialogTitle>Set all {termName} sections to Auto?</DialogTitle>
             <DialogDescription>
-              This clears every locked section choice across all{" "}
-              {lockedCourses.length} course{lockedCourses.length === 1 ? "" : "s"}{" "}
-              in this plan, letting the generator optimize each one. Your pinned
-              courses stay pinned.
+              This clears the {locked} {locked === 1 ? "section" : "sections"} you&apos;ve
+              picked so the generator can choose them. Your courses stay pinned
+              {hasLockedYearCourse
+                ? ", and full-year courses are cleared in both terms."
+                : `, and ${TERM_LABELS[otherTerm(term)].toLowerCase()} isn't affected.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setConfirmOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
               Cancel
             </Button>
             <Button
               type="button"
               onClick={() => {
-                onResetAll();
+                onReset();
                 setConfirmOpen(false);
               }}
             >
-              <RotateCcw />
-              Reset all to Auto
+              Set to Auto
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
-  );
-}
-
-function RuleEditor({
-  rules,
-  onRulesChange,
-}: {
-  rules: RuleConfig[];
-  onRulesChange: (rules: RuleConfig[]) => void;
-}) {
-  const remainingKinds = RULE_KIND_ORDER.filter(
-    (kind) => !rules.some((rule) => rule.kind === kind),
-  );
-
-  function update(ruleId: string, updater: (rule: RuleConfig) => RuleConfig) {
-    onRulesChange(updateRuleById(rules, ruleId, updater));
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="space-y-2">
-        {rules.map((rule) => (
-          <div key={rule.id} className="space-y-3 rounded-md border p-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-medium">{RULE_LABELS[rule.kind]}</p>
-                <p className="text-xs text-muted-foreground">{RULE_DESCRIPTIONS[rule.kind]}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">Soft</span>
-                <Switch
-                  checked={rule.mode === "hard"}
-                  onCheckedChange={(checked) =>
-                    update(rule.id, (current) => ({
-                      ...current,
-                      mode: checked ? "hard" : "soft",
-                    }) as RuleConfig)
-                  }
-                />
-                <span className="text-xs text-muted-foreground">Hard</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => onRulesChange(removeRuleById(rules, rule.id))}
-                >
-                  <Trash2 />
-                  <span className="sr-only">Remove rule</span>
-                </Button>
-              </div>
-            </div>
-
-            <RuleParamControls
-              rule={rule}
-              onChange={(nextRule) => update(rule.id, () => nextRule)}
-            />
-
-            {rule.mode === "soft" && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Weight</span>
-                  <span>{rule.weight.toFixed(2)}</span>
-                </div>
-                <Slider
-                  value={[rule.weight]}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  onValueChange={(value) =>
-                    update(rule.id, (current) => ({
-                      ...current,
-                      weight: value[0] ?? current.weight,
-                    }) as RuleConfig)
-                  }
-                />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <Select
-        value={NO_ADD_RULE}
-        onValueChange={(value) => {
-          if (value !== NO_ADD_RULE) {
-            onRulesChange([...rules, createDefaultRule(value as RuleKind)]);
-          }
-        }}
-      >
-        <SelectTrigger className="w-full">
-          <SelectValue placeholder="Add rule" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NO_ADD_RULE} disabled>
-            Add rule
-          </SelectItem>
-          {remainingKinds.map((kind) => (
-            <SelectItem key={kind} value={kind}>
-              {RULE_LABELS[kind]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function RuleParamControls({
-  rule,
-  onChange,
-}: {
-  rule: RuleConfig;
-  onChange: (rule: RuleConfig) => void;
-}) {
-  switch (rule.kind) {
-    case "max-gap":
-      return (
-        <NumberSlider
-          label="Max gap"
-          value={rule.maxGapMinutes}
-          min={0}
-          max={240}
-          step={15}
-          suffix="min"
-          onChange={(value) => onChange({ ...rule, maxGapMinutes: value })}
-        />
-      );
-    case "max-walk":
-      return (
-        <NumberSlider
-          label="Max walk"
-          value={rule.maxWalkMinutes}
-          min={0}
-          max={30}
-          step={1}
-          suffix="min"
-          onChange={(value) => onChange({ ...rule, maxWalkMinutes: value })}
-        />
-      );
-    case "blocked-times":
-      return (
-        <p className="text-xs text-muted-foreground">
-          {rule.windows.length} windows. Use Block out to paint cells on the grid.
-        </p>
-      );
-    case "earliest-start":
-      return (
-        <TimeSelect
-          label="No starts before"
-          value={rule.millisofday}
-          onChange={(value) => onChange({ ...rule, millisofday: value })}
-        />
-      );
-    case "latest-end":
-      return (
-        <TimeSelect
-          label="No ends after"
-          value={rule.millisofday}
-          onChange={(value) => onChange({ ...rule, millisofday: value })}
-        />
-      );
-    case "days-off":
-      return (
-        <div className="space-y-3">
-          <NumberSlider
-            label="Free days target"
-            value={rule.count ?? 1}
-            min={0}
-            max={4}
-            step={1}
-            suffix="days"
-            onChange={(value) => {
-              onChange(makeDaysOffRule(rule, [], value));
-            }}
-          />
-          <div className="flex flex-wrap gap-1">
-            {DAY_OPTIONS.map((day) => {
-              const active = rule.days?.includes(day.value) ?? false;
-
-              return (
-                <Button
-                  key={day.value}
-                  type="button"
-                  variant={active ? "secondary" : "outline"}
-                  size="xs"
-                  onClick={() => {
-                    const days = toggleValue(rule.days ?? [], day.value);
-                    onChange(makeDaysOffRule(rule, days, rule.count ?? 1));
-                  }}
-                >
-                  {day.label}
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-      );
-    case "compactness":
-      return (
-        <LabeledSelect
-          label="Preference"
-          value={rule.preference}
-          options={[
-            { value: "compact", label: "Compact" },
-            { value: "spread", label: "Spread" },
-          ]}
-          onChange={(value) =>
-            onChange({ ...rule, preference: value as "compact" | "spread" })
-          }
-        />
-      );
-    case "lunch-break":
-      return (
-        <div className="grid gap-2">
-          <TimeSelect
-            label="Lunch starts"
-            value={rule.startMillis}
-            onChange={(value) => onChange({ ...rule, startMillis: value })}
-          />
-          <TimeSelect
-            label="Lunch ends"
-            value={rule.endMillis}
-            onChange={(value) => onChange({ ...rule, endMillis: value })}
-          />
-          <NumberSlider
-            label="Minimum break"
-            value={rule.minMinutes}
-            min={15}
-            max={90}
-            step={15}
-            suffix="min"
-            onChange={(value) => onChange({ ...rule, minMinutes: value })}
-          />
-        </div>
-      );
-    case "avoid-full-sections":
-    case "avoid-waitlist":
-      return <p className="text-xs text-muted-foreground">No parameters.</p>;
-    case "prefer-delivery":
-      return (
-        <div className="flex flex-wrap gap-1">
-          {DELIVERY_MODE_OPTIONS.map((mode) => {
-            const active = rule.modes.includes(mode.value);
-
-            return (
-              <Button
-                key={mode.value}
-                type="button"
-                variant={active ? "secondary" : "outline"}
-                size="xs"
-                onClick={() =>
-                  onChange({
-                    ...rule,
-                    modes: toggleValue(rule.modes, mode.value) as DeliveryMode[],
-                  })
-                }
-              >
-                {mode.label}
-              </Button>
-            );
-          })}
-        </div>
-      );
-    case "prefer-instructor":
-      return (
-        <Input
-          value={rule.names.join(", ")}
-          placeholder="Instructor names"
-          onChange={(event) =>
-            onChange({
-              ...rule,
-              names: event.target.value
-                .split(",")
-                .map((name) => name.trim())
-                .filter(Boolean),
-            })
-          }
-        />
-      );
-  }
-}
-
-function NumberSlider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  suffix,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  suffix: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>{label}</span>
-        <span>
-          {value} {suffix}
-        </span>
-      </div>
-      <Slider
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        onValueChange={(next) => onChange(next[0] ?? value)}
-      />
-    </div>
-  );
-}
-
-function TimeSelect({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const options = React.useMemo(() => buildTimeOptions(7, 22), []);
-
-  return (
-    <LabeledSelect
-      label={label}
-      value={String(value)}
-      options={options.map((option) => ({
-        value: String(option.value),
-        label: option.label,
-      }))}
-      onChange={(next) => onChange(Number(next))}
-    />
-  );
-}
-
-function LabeledSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="grid grid-cols-[1fr_auto] items-center gap-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger size="sm" className="w-[120px]">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   );
 }
 
 function UnscheduledList({
-  term,
-  creditTotal,
   unscheduled,
 }: {
-  term: Term;
-  creditTotal: number;
   unscheduled: ReturnType<typeof buildTermBlocks>["unscheduled"];
 }) {
+  if (unscheduled.length === 0) {
+    return null;
+  }
+
   return (
-    <section className="rounded-md border bg-background p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">{TERM_LABELS[term]} details</h3>
-        <Badge variant="outline">{creditTotal.toFixed(1)} credits</Badge>
-      </div>
-      {unscheduled.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {unscheduled.map((section) => (
-            <Badge key={section.key} variant="secondary">
-              {section.courseCode} {section.sectionName}: {section.reason}
-            </Badge>
-          ))}
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-muted-foreground">
-          No chosen sections without meeting times.
-        </p>
-      )}
+    <section>
+      <h2 className="text-sm font-medium">Not on the grid</h2>
+      <ul className="mt-1 text-sm text-muted-foreground">
+        {unscheduled.map((section) => (
+          <li key={section.key}>
+            {section.courseCode} {section.sectionName}: {section.reason}
+          </li>
+        ))}
+      </ul>
     </section>
-  );
-}
-
-const SECTION_PREFERENCE: SectionCode[] = ["F", "S", "Y"];
-
-/**
- * Resolves a course reference (bare code like "CSC207H1" or a full
- * "code:sectionCode" key) to a key present in `coursesByKey`, preferring
- * F/S/Y offerings in that order when only a bare code is given.
- */
-function resolveCourseKey(
-  value: string,
-  coursesByKey: Map<string, Course>,
-): string | null {
-  const [code, section] = value.split(":");
-
-  if (section) {
-    return coursesByKey.has(value) ? value : null;
-  }
-
-  for (const preference of SECTION_PREFERENCE) {
-    const candidate = `${code}:${preference}`;
-
-    if (coursesByKey.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
-
-function Banner({
-  children,
-  tone = "info",
-}: {
-  children: React.ReactNode;
-  tone?: "info" | "warn" | "error";
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-md border bg-background px-3 py-2 text-sm",
-        tone === "warn" &&
-          "border-amber-400/50 bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200",
-        tone === "error" && "border-destructive/40 bg-destructive/5 text-destructive",
-      )}
-    >
-      {children}
-    </div>
   );
 }
 
@@ -1929,46 +1361,14 @@ function withShortcut(label: string, shortcut: string | null): string {
 
 function GridActionLegend() {
   const coarse = useCoarsePointer();
-  const undoHint = useUndoHint();
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
-      <span className="inline-flex items-center gap-1">
-        <MousePointerClick className="size-3.5" aria-hidden="true" />
-        {coarse ? "Tap — course details" : "Click — course details"}
-      </span>
-      <span aria-hidden="true">·</span>
-      <span className="inline-flex items-center gap-1">
-        <Hand className="size-3.5" aria-hidden="true" />
-        {coarse ? "Press & hold — switch section" : "Right-click — switch section"}
-      </span>
-      {undoHint && (
-        <>
-          <span aria-hidden="true">·</span>
-          <span className="inline-flex items-center gap-1">
-            <Undo2 className="size-3.5" aria-hidden="true" />
-            {undoHint}
-          </span>
-        </>
-      )}
-    </div>
+    <p className="text-xs text-muted-foreground">
+      {coarse
+        ? "Tap a class for details. Press and hold to switch sections."
+        : "Click a class for details. Right-click to switch sections."}
+    </p>
   );
-}
-
-/**
- * The grid's undo/redo hint. Coarse pointers have no modifier keys to press
- * and use the toolbar buttons instead.
- */
-function useUndoHint(): string | null {
-  const coarse = useCoarsePointer();
-  const undoShortcut = useHotkeyLabel("Mod+Z");
-  const redoShortcut = useHotkeyLabel("Mod+Shift+Z");
-
-  if (coarse || !undoShortcut || !redoShortcut) {
-    return null;
-  }
-
-  return `${undoShortcut} undo · ${redoShortcut} redo`;
 }
 
 /**
@@ -2089,88 +1489,30 @@ function compareWalkOptions(
 function sortCandidates(
   candidates: readonly CandidateTimetable[],
   sort: GeneratorSortKey,
+  term: Term,
 ): CandidateTimetable[] {
   return [...candidates].sort((left, right) => {
     switch (sort) {
       case "walking":
-        return totalWalkMinutes(left) - totalWalkMinutes(right) || right.score - left.score;
+        return (
+          left.extras.walkMinutesByTerm[term] - right.extras.walkMinutesByTerm[term] ||
+          right.score - left.score
+        );
       case "earliest-start":
         return (
-          (left.extras.earliestStart ?? Number.MAX_SAFE_INTEGER) -
-            (right.extras.earliestStart ?? Number.MAX_SAFE_INTEGER) ||
+          (left.extras.earliestStartByTerm[term] ?? Number.MAX_SAFE_INTEGER) -
+            (right.extras.earliestStartByTerm[term] ?? Number.MAX_SAFE_INTEGER) ||
           right.score - left.score
         );
       case "days-on-campus":
-        return daysOnCampusCount(left) - daysOnCampusCount(right) || right.score - left.score;
+        return (
+          left.extras.daysOnCampus[term].length - right.extras.daysOnCampus[term].length ||
+          right.score - left.score
+        );
       case "score":
         return right.score - left.score;
     }
   });
-}
-
-function findTightTransferLink(
-  selectedSections: SelectedTimetableSection[],
-): { term: Term; day: DayNumber } | null {
-  for (const term of TERMS) {
-    if (!hasTightTransfer(selectedSections, BUILDING_INDEX, term)) {
-      continue;
-    }
-
-    const days = daysWithClasses(selectedSections, BUILDING_INDEX, term);
-
-    return { term, day: days[0] ?? 1 };
-  }
-
-  return null;
-}
-
-function buildTimeOptions(startHour: number, endHour: number): Array<{ value: number; label: string }> {
-  const options: Array<{ value: number; label: string }> = [];
-
-  for (let minutes = startHour * 60; minutes <= endHour * 60; minutes += 30) {
-    const value = minutesToMillis(minutes);
-    options.push({ value, label: millisofdayToHHMM(value) });
-  }
-
-  return options;
-}
-
-function toggleValue<T>(values: readonly T[], value: T): T[] {
-  return values.includes(value)
-    ? values.filter((entry) => entry !== value)
-    : [...values, value];
-}
-
-function makeDaysOffRule(
-  rule: Extract<RuleConfig, { kind: "days-off" }>,
-  days: DayNumber[],
-  count: number,
-): Extract<RuleConfig, { kind: "days-off" }> {
-  const next: Extract<RuleConfig, { kind: "days-off" }> = {
-    id: rule.id,
-    kind: rule.kind,
-    mode: rule.mode,
-    weight: rule.weight,
-  };
-
-  if (days.length > 0) {
-    next.days = days;
-  } else {
-    next.count = count;
-  }
-
-  return next;
-}
-
-function downloadText(filename: string, type: string, content: string) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function buildingCodesFromCourseInputs(courses: readonly CourseInput[]): string[] {

@@ -16,7 +16,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   formatCredits,
   PROGRAM_TYPE_LABELS,
-  ProgramTypeBadge,
 } from "./program-meta";
 
 /** Rendering more than this many rows makes typing feel laggy. */
@@ -77,7 +76,7 @@ export function ProgramPicker({
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search programs — try “cs major”"
+          placeholder="Search programs, like “cs major”"
           className="h-9 pl-8"
           disabled={status !== "ready"}
           autoFocus={autoFocus}
@@ -98,10 +97,10 @@ export function ProgramPicker({
               disabled={status !== "ready"}
               onClick={() => setType(value)}
               className={cn(
-                "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                "rounded-md px-2 py-1 text-xs font-medium transition-colors disabled:opacity-50",
                 active
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-border text-muted-foreground hover:border-ring hover:text-foreground",
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
                 counts !== null && count === 0 && !active && "opacity-40",
               )}
             >
@@ -152,7 +151,7 @@ export function ProgramPicker({
 
       {status === "ready" && total > matches.length && (
         <p className="text-[11px] text-muted-foreground">
-          Showing {matches.length} of {total} — keep typing to narrow.
+          Showing {matches.length} of {total}. Keep typing to narrow.
         </p>
       )}
     </div>
@@ -171,13 +170,13 @@ function ProgramRow({
   const totalCredits = program.completion?.totalCredits ?? null;
 
   return (
-    <div className="flex items-center gap-2 border-b px-2 py-1.5 last:border-b-0 hover:bg-accent/50">
+    <div className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-accent/50">
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-          <span className="truncate text-xs font-medium">{program.name}</span>
-          <ProgramTypeBadge type={program.type} />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-1.5 text-[10px] text-muted-foreground">
+        <p className="truncate text-sm font-medium">{program.name}</p>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          {!program.name.includes(PROGRAM_TYPE_LABELS[program.type]) && (
+            <span>{PROGRAM_TYPE_LABELS[program.type]}</span>
+          )}
           {program.degree !== null && (
             <span className="capitalize">{program.degree}</span>
           )}
@@ -204,10 +203,10 @@ function ProgramRow({
         }}
         aria-label={added ? `${program.name} added` : `Add ${program.name}`}
         className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+          "inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
           added
-            ? "border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300"
-            : "border-border text-muted-foreground hover:border-ring hover:text-foreground",
+            ? "text-emerald-700 dark:text-emerald-400"
+            : "text-muted-foreground hover:bg-secondary hover:text-foreground",
         )}
       >
         {added ? <Check className="size-3" /> : <Plus className="size-3" />}

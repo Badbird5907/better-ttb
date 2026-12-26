@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { DegreeProgram } from "@better-ttb/shared";
-import { ListChecks, Plus, Sparkles } from "lucide-react";
+import { Plus } from "lucide-react";
 import * as React from "react";
 
 import { AppHeader } from "@/components/app-header";
@@ -34,11 +34,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { buildProgramIndex } from "@/lib/degree/filter";
 import { useProgramCatalog } from "@/lib/degree/use-programs";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
+import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
 import { useDegreePlanStore } from "@/stores/degree";
-import { activePlanFromState, usePlanStore } from "@/stores/plan";
 
 export interface DegreeSearch {
   /** Deep link: adds (if needed), expands and scrolls to this program id. */
@@ -63,12 +63,7 @@ function DegreeRoute() {
 
   // Course names, requisite chips and the path view all need the course
   // catalog; mirror the other routes and load the active plan's sessions.
-  const plans = usePlanStore((state) => state.plans);
-  const activePlanId = usePlanStore((state) => state.activePlanId);
-  const activePlan = React.useMemo(
-    () => activePlanFromState({ plans, activePlanId }),
-    [activePlanId, plans],
-  );
+  const activePlan = useActivePlan();
   useCatalogForPlan(activePlan);
 
   const courseCatalog = useCatalogStore((state) => state.catalog);
@@ -173,7 +168,7 @@ function DegreeRoute() {
   return (
     <TooltipProvider>
       <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-        <AppHeader brandIcon={ListChecks} />
+        <AppHeader />
 
         <div className="min-h-0 flex-1 overflow-y-auto pb-16 md:pb-0">
           <div className="mx-auto grid w-full max-w-6xl items-start gap-4 p-4 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -279,14 +274,11 @@ function EmptyHero({
 }): React.ReactElement {
   return (
     <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-      <div className="flex items-center gap-2">
-        <Sparkles className="size-5 text-muted-foreground" />
-        <h1 className="text-base font-semibold">Plan your degree</h1>
-      </div>
+      <h1 className="text-base font-semibold">Plan your degree</h1>
       <p className="mt-1 mb-3 max-w-prose text-sm text-muted-foreground">
         Add the specialists, majors, minors, focuses and certificates you&apos;re
         working towards. We check each requirement against your completed
-        courses — and anything we can&apos;t verify, you can tick off yourself.
+        courses. Anything we can&apos;t verify, you can tick off yourself.
       </p>
 
       <ProgramPicker

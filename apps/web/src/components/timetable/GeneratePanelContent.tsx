@@ -5,22 +5,15 @@ import type {
 } from "@better-ttb/generator";
 import type { Course } from "@better-ttb/shared";
 import {
-  CalendarDays,
   Check,
   ChevronDown,
-  Footprints,
-  Hourglass,
   Paintbrush,
-  TriangleAlert,
   Wand2,
   X,
 } from "lucide-react";
 import * as React from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import {
   Select,
   SelectContent,
@@ -31,23 +24,25 @@ import {
 import { WeekGrid } from "@/components/timetable/WeekGrid";
 import type { BlockedWindow } from "@/components/timetable/WeekGrid";
 import {
-  candidateChips,
+  describeCandidate,
   scoreTone,
-  type CandidateChip,
   type ScoreTone,
 } from "@/lib/candidate-metrics";
 import {
   buildTermBlocks,
   courseKey,
   selectedSectionsFromCandidate,
+  type Term,
 } from "@/lib/timetable";
+import { TERM_LABELS } from "@/lib/term";
 import { cn } from "@/lib/utils";
 import type { GeneratorSortKey, Plan } from "@/stores/plan";
 
 export interface GeneratePanelContentProps {
+  /** The active plan and its courses, narrowed to `term`. */
   activePlan: Plan;
   courses: Course[];
-  rules: RuleConfig[];
+  term: Term;
   blockedWindows: BlockedWindow[];
   blockoutMode: boolean;
   workerState: "idle" | "running" | "done" | "error";
@@ -56,7 +51,7 @@ export interface GeneratePanelContentProps {
   sort: GeneratorSortKey;
   sortedCandidates: CandidateTimetable[];
   previewKey: string | null;
-  /** Read-only locked-choices hint (kept in the route to reuse plan helpers). */
+  /** Says which sections will stay fixed (kept in the route to reuse plan helpers). */
   renderLockedChoices: () => React.ReactNode;
   /** The interactive rule editor (kept in the route to reuse its many controls). */
   renderRuleEditor: () => React.ReactNode;
@@ -81,7 +76,7 @@ export function candidateKey(candidate: CandidateTimetable): string {
 export function GeneratePanelBody({
   activePlan,
   courses,
-  rules,
+  term,
   blockedWindows,
   blockoutMode,
   workerState,
@@ -100,105 +95,108 @@ export function GeneratePanelBody({
   onSortChange,
 }: GeneratePanelContentProps) {
   return (
-    <div className="space-y-5 p-4">
-      {renderLockedChoices()}
-
-      <Separator />
-
+    <div className="space-y-8 p-4">
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium">Rules</h3>
-            <p className="text-xs text-muted-foreground">{rules.length} active</p>
-          </div>
-          <Button
-            type="button"
-            variant={blockoutMode ? "secondary" : "outline"}
-            size="sm"
-            onClick={onToggleBlockout}
-          >
-            <Paintbrush />
-            Block out
-          </Button>
-        </div>
-        {blockoutMode && (
-          <p className="rounded-md border border-amber-500/30 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-            Paint 30-minute cells on the grid. {blockedWindows.length} blocked windows are active.
-          </p>
-        )}
-        {renderRuleEditor()}
-      </section>
-
-      <Separator />
-
-      <section className="space-y-3">
-        <Button type="button" className="w-full" onClick={onRun} disabled={workerState === "running"}>
+        <Button
+          type="button"
+          className="w-full"
+          onClick={onRun}
+          disabled={workerState === "running" || courses.length === 0}
+        >
           <Wand2 />
-          {workerState === "running" ? "Generating" : "Run generator"}
+          {workerState === "running"
+            ? "Generating…"
+            : `Generate ${TERM_LABELS[term].toLowerCase()} timetable`}
         </Button>
+        {renderLockedChoices()}
         {workerError && <p className="text-sm text-destructive">{workerError}</p>}
         {result?.infeasible && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
-            <p className="font-medium">No feasible timetable</p>
+          <div role="status" className="rounded-md bg-destructive/10 p-3 text-sm">
+            <p className="font-medium">No timetable fits</p>
             <p className="mt-1 text-muted-foreground">{result.infeasible.reason}</p>
             {result.infeasible.conflictingCourses && (
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-muted-foreground">
                 Check {result.infeasible.conflictingCourses.join(", ")}.
               </p>
             )}
           </div>
         )}
-        {result && result.candidates.length > 0 && (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-medium">{result.candidates.length} candidates</p>
-              <Select value={sort} onValueChange={(value) => onSortChange(value as GeneratorSortKey)}>
-                <SelectTrigger size="sm" className="w-[150px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="score">Score</SelectItem>
-                  <SelectItem value="walking">Walking</SelectItem>
-                  <SelectItem value="earliest-start">Earliest start</SelectItem>
-                  <SelectItem value="days-on-campus">Days on campus</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <CandidateList
-              plan={activePlan}
-              courses={courses}
-              candidates={sortedCandidates}
-              previewKey={previewKey}
-              onPreviewCandidate={onPreviewCandidate}
-              onApplyPreview={onApplyPreview}
-              onDiscardPreview={onDiscardPreview}
-            />
-            <p className="text-xs text-muted-foreground">
-              Enumerated {result.stats.enumerated.toLocaleString()} combinations · {result.stats.exhaustive ? "exhaustive" : "budget capped"}
-            </p>
-          </>
+      </section>
+
+      {result && result.candidates.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              className="text-sm font-medium"
+              title={`${result.stats.enumerated.toLocaleString()} combinations checked${result.stats.exhaustive ? "" : ", stopped at the limit"}`}
+            >
+              {result.candidates.length === 1
+                ? "1 option"
+                : `${result.candidates.length} options`}
+            </h3>
+            <Select value={sort} onValueChange={(value) => onSortChange(value as GeneratorSortKey)}>
+              <SelectTrigger size="sm" className="w-[150px]" aria-label="Sort options">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="score">Best score</SelectItem>
+                <SelectItem value="walking">Least walking</SelectItem>
+                <SelectItem value="earliest-start">Earliest start</SelectItem>
+                <SelectItem value="days-on-campus">Fewest days</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <CandidateList
+            plan={activePlan}
+            courses={courses}
+            term={term}
+            candidates={sortedCandidates}
+            previewKey={previewKey}
+            onPreviewCandidate={onPreviewCandidate}
+            onApplyPreview={onApplyPreview}
+            onDiscardPreview={onDiscardPreview}
+          />
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">Rules</h3>
+          <Button
+            type="button"
+            variant={blockoutMode ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={blockoutMode}
+            onClick={onToggleBlockout}
+          >
+            <Paintbrush />
+            {blockoutMode ? "Done blocking" : "Block out times"}
+          </Button>
+        </div>
+        {blockoutMode && (
+          <p className="text-xs text-muted-foreground">
+            Click or drag on the grid to block out times. {blockedWindows.length} blocked so far.
+          </p>
         )}
+        {renderRuleEditor()}
       </section>
     </div>
   );
 }
 
-const CHIP_ICONS: Record<CandidateChip["key"], React.ComponentType<{ className?: string }>> = {
-  walk: Footprints,
-  campus: CalendarDays,
-  gap: Hourglass,
-  waitlist: TriangleAlert,
+const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
+  good: "text-emerald-700 dark:text-emerald-400",
+  warn: "text-amber-700 dark:text-amber-400",
+  muted: "text-muted-foreground",
 };
 
-const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
-  good: "border-transparent bg-emerald-600 text-white dark:bg-emerald-500",
-  warn: "border-transparent bg-amber-500 text-amber-950 dark:bg-amber-400 dark:text-amber-950",
-  muted: "border-transparent bg-muted text-muted-foreground",
-};
+/** Keeps the rules within reach below the options. */
+const INITIAL_OPTIONS = 3;
 
 function CandidateList({
   plan,
   courses,
+  term,
   candidates,
   previewKey,
   onPreviewCandidate,
@@ -207,41 +205,49 @@ function CandidateList({
 }: {
   plan: Plan;
   courses: Course[];
+  term: Term;
   candidates: CandidateTimetable[];
   previewKey: string | null;
   onPreviewCandidate: (candidate: CandidateTimetable) => void;
   onApplyPreview: () => void;
   onDiscardPreview: () => void;
 }) {
+  const [showAll, setShowAll] = React.useState(false);
   const coursesByKey = React.useMemo(
     () => new Map(courses.map((course) => [courseKey(course), course])),
     [courses],
   );
+  const visible = showAll ? candidates : candidates.slice(0, INITIAL_OPTIONS);
 
   return (
-    <ScrollArea className="max-h-[60vh]">
-      <div className="flex flex-col gap-3 pr-3">
-        {candidates.map((candidate, index) => (
-          <CandidateCard
-            key={candidateKey(candidate)}
-            plan={plan}
-            coursesByKey={coursesByKey}
-            candidate={candidate}
-            index={index}
-            selected={previewKey === candidateKey(candidate)}
-            onPreview={() => onPreviewCandidate(candidate)}
-            onApply={onApplyPreview}
-            onDiscard={onDiscardPreview}
-          />
-        ))}
-      </div>
-    </ScrollArea>
+    <div className="flex flex-col gap-3">
+      {visible.map((candidate, index) => (
+        <CandidateCard
+          key={candidateKey(candidate)}
+          plan={plan}
+          coursesByKey={coursesByKey}
+          term={term}
+          candidate={candidate}
+          index={index}
+          selected={previewKey === candidateKey(candidate)}
+          onPreview={() => onPreviewCandidate(candidate)}
+          onApply={onApplyPreview}
+          onDiscard={onDiscardPreview}
+        />
+      ))}
+      {visible.length < candidates.length && (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll(true)}>
+          Show {candidates.length - visible.length} more
+        </Button>
+      )}
+    </div>
   );
 }
 
 function CandidateCard({
   plan,
   coursesByKey,
+  term,
   candidate,
   index,
   selected,
@@ -251,6 +257,7 @@ function CandidateCard({
 }: {
   plan: Plan;
   coursesByKey: Map<string, Course>;
+  term: Term;
   candidate: CandidateTimetable;
   index: number;
   selected: boolean;
@@ -259,19 +266,19 @@ function CandidateCard({
   onDiscard: () => void;
 }) {
   const [detailsOpen, setDetailsOpen] = React.useState(false);
-  const selected_ = React.useMemo(
-    () => selectedSectionsFromCandidate(plan, coursesByKey, candidate),
-    [candidate, coursesByKey, plan],
+  const { blocks } = React.useMemo(
+    () =>
+      buildTermBlocks(
+        selectedSectionsFromCandidate(plan, coursesByKey, candidate),
+        term,
+        { preview: true },
+      ),
+    [candidate, coursesByKey, plan, term],
   );
-  const fall = React.useMemo(
-    () => buildTermBlocks(selected_, "fall", { preview: true }),
-    [selected_],
+  const facts = React.useMemo(
+    () => describeCandidate(candidate, term, blocks),
+    [blocks, candidate, term],
   );
-  const winter = React.useMemo(
-    () => buildTermBlocks(selected_, "winter", { preview: true }),
-    [selected_],
-  );
-  const chips = React.useMemo(() => candidateChips(candidate), [candidate]);
   const tone = scoreTone(candidate.score);
 
   return (
@@ -280,8 +287,8 @@ function CandidateCard({
       tabIndex={0}
       aria-pressed={selected}
       className={cn(
-        "w-full cursor-pointer rounded-md border bg-background p-3 text-left shadow-xs outline-none transition-colors hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        selected && "ring-2 ring-ring",
+        "w-full cursor-pointer rounded-md border p-3 text-left outline-none transition-colors hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        selected && "border-foreground/60 bg-muted/30",
       )}
       onClick={onPreview}
       onKeyDown={(event) => {
@@ -291,39 +298,26 @@ function CandidateCard({
         }
       }}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">Candidate {index + 1}</span>
+      <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+        <span className="font-medium">
+          Option {index + 1}
           {selected && (
-            <Badge variant="outline" className="border-ring/50 text-[10px] font-normal">
-              Previewing
-            </Badge>
+            <span className="font-normal text-muted-foreground"> · previewing</span>
           )}
-        </div>
-        <Badge className={SCORE_TONE_CLASS[tone]}>{candidate.score.toFixed(1)}</Badge>
+        </span>
+        <span className={cn("font-medium tabular-nums", SCORE_TONE_CLASS[tone])}>
+          <span className="sr-only">Score </span>
+          {Math.round(candidate.score)}
+        </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <CandidateThumbnail label="Fall" blocks={fall.blocks} />
-        <CandidateThumbnail label="Winter" blocks={winter.blocks} />
-      </div>
+      <WeekGrid blocks={blocks} compact />
 
-      <div className="mt-2 grid grid-cols-2 gap-1.5">
-        {chips.map((chip) => {
-          const Icon = CHIP_ICONS[chip.key];
-
-          return (
-            <div
-              key={chip.key}
-              className="flex items-center gap-1.5 rounded-md border bg-muted/30 px-2 py-1 text-xs"
-            >
-              <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="font-medium tabular-nums">{chip.value}</span>
-              <span className="truncate text-muted-foreground">{chip.label}</span>
-            </div>
-          );
-        })}
-      </div>
+      {facts.length > 0 && (
+        <p className="mt-2 text-xs tabular-nums text-muted-foreground">
+          {facts.join(" · ")}
+        </p>
+      )}
 
       {selected && (
         <div className="mt-2 flex items-center gap-2">
@@ -364,7 +358,7 @@ function CandidateCard({
         }}
         aria-expanded={detailsOpen}
       >
-        <span>Details</span>
+        <span>Rule breakdown</span>
         <ChevronDown
           className={cn("size-3.5 transition-transform", detailsOpen && "rotate-180")}
         />
@@ -376,21 +370,6 @@ function CandidateCard({
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-function CandidateThumbnail({
-  label,
-  blocks,
-}: {
-  label: string;
-  blocks: ReturnType<typeof buildTermBlocks>["blocks"];
-}) {
-  return (
-    <div>
-      <p className="mb-1 text-[10px] font-medium text-muted-foreground">{label}</p>
-      <WeekGrid blocks={blocks} compact />
     </div>
   );
 }

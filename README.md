@@ -7,15 +7,17 @@ Science course timetables, running on Cloudflare Workers.
 
 ## Features
 
+- A fall/winter switch in the header sets the term for every page and is
+  remembered between visits.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course
   detail sheet, and per-plan course pinning with section selection and conflict
   detection.
-- **Timetable** (`/timetable`) — Fall/Winter week grid, a schedule generator
-  with a rule editor, candidate gallery, and preview/apply, plus share, JSON
-  export/import, and ICS export.
+- **Timetable** (`/timetable`) — week grid for the chosen term and a schedule generator
+  with a rule editor, candidate gallery, and preview/apply.
 - **Map** (`/map`) — Leaflet campus map with day-by-day walking routes and tight
   transfer warnings.
 - **Shared plans** (`/p/$id`) — read-only view of a shared plan.
+- Share links, plan files (JSON), and calendar (ICS) export from the header.
 - Light / dark / system theme with no-flash startup.
 
 ## Setup
@@ -86,6 +88,16 @@ curl https://<your-worker>/api/admin/scrape \
 
 `GET /api/health` returns HTTP 503 when the catalog is older than 36 hours or
 an active scrape has not progressed for two hours.
+
+### Pull request previews
+
+Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,
+which deploys a Worker preview with the `cf` CLI and
+`apps/web/cloudflare.config.ts`. Previews use the **live** database and KV
+namespace. Use Alchemy, not `cf deploy`, for production.
+
+`apps/web` depends on v2 of `@cloudflare/vite-plugin` for `cf`, while Alchemy
+needs v1. Alchemy is therefore only installed at the workspace root, next to v1.
 
 ## Architecture
 

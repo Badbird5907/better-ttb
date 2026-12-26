@@ -184,14 +184,14 @@ export function WeekGrid({
     >
       <div className={cn(!compact && "min-w-[var(--week-grid-min-width)] md:min-w-0")}>
         <div
-          className="grid border-b bg-muted/50 [grid-template-columns:var(--week-grid-columns)] md:[grid-template-columns:var(--week-grid-fluid-columns)]"
+          className="grid border-b [grid-template-columns:var(--week-grid-columns)] md:[grid-template-columns:var(--week-grid-fluid-columns)]"
         >
-          {!compact && <div className="sticky left-0 z-40 bg-muted/50" />}
+          {!compact && <div className="sticky left-0 z-40 bg-background" />}
           {days.map((day) => (
             <div
               key={day}
               className={cn(
-                "border-l px-2 py-2 text-center text-xs font-medium",
+                "border-l px-2 py-2 text-center text-xs font-medium text-muted-foreground",
                 compact && "border-l-0 px-0 py-0.5 text-[7px] leading-none",
               )}
             >
@@ -207,11 +207,15 @@ export function WeekGrid({
         }}
       >
         {!compact && (
-          <div className="relative sticky left-0 z-40 bg-muted/20" style={{ height }}>
+          <div className="relative sticky left-0 z-40 bg-background" style={{ height }}>
             {hours.map((hour) => (
               <div
                 key={hour}
-                className="absolute right-1 -translate-y-2 text-[10px] text-muted-foreground"
+                className={cn(
+                  "absolute right-1.5 text-[10px] text-muted-foreground",
+                  // The first label would otherwise be cut off by the day row.
+                  hour === startMillis ? "translate-y-0.5" : "-translate-y-2",
+                )}
                 style={{ top: percent(hour, startMillis, endMillis) }}
               >
                 {formatHour12(hour)}
@@ -302,7 +306,7 @@ export function WeekGrid({
                     key={block.id}
                     type="button"
                     className={cn(
-                      "absolute z-30 overflow-hidden rounded-md border p-2 text-left text-white shadow-sm transition-opacity",
+                      "absolute z-30 overflow-hidden rounded-md border p-2 text-left text-white transition-opacity",
                       "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
                       block.conflict && "border-red-600 ring-1 ring-red-600",
                       !block.conflict && block.disallowed && "opacity-60 saturate-50 ring-1 ring-slate-500",
@@ -334,7 +338,7 @@ export function WeekGrid({
                           ? "rgba(255,255,255,0.8)"
                           : block.disallowed
                           ? "#64748b"
-                          : "rgba(255,255,255,0.55)",
+                          : "rgba(255,255,255,0.12)",
                       touchAction: "manipulation",
                     }}
                     title={
@@ -447,7 +451,7 @@ export function WeekGrid({
                 >
                   <div
                     className={cn(
-                      "pointer-events-auto flex items-center gap-1 rounded-full border border-white/20 bg-neutral-900/95 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums shadow-md dark:border-white/15 dark:bg-neutral-950/95",
+                      "pointer-events-auto flex items-center gap-1 whitespace-nowrap rounded-full border border-white/20 bg-neutral-900/95 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums shadow-md dark:border-white/15 dark:bg-neutral-950/95",
                       walkConnectorTone(connector.minutes),
                     )}
                     title={`Walk ${connector.fromCode} -> ${connector.toCode}, ~${connector.minutes} min`}

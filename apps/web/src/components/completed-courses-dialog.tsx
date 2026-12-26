@@ -1,31 +1,38 @@
-import { GraduationCap } from "lucide-react";
+import type * as React from "react";
 
 import { CompletedCoursesManager } from "@/components/completed-courses/manager";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 
 /**
- * Header entry point for the completed-courses editor. The dialog is only a
- * shell — everything lives in `CompletedCoursesManager`, which is also embedded
+ * The completed-courses editor, opened from the header menu. The dialog is only
+ * a shell; everything lives in `CompletedCoursesManager`, which is also embedded
  * on the degree page.
  */
-export function CompletedCoursesButton() {
+export function CompletedCoursesDialog({
+  open,
+  onOpenChange,
+  returnFocusRef,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Focused on close: the dialog has no trigger of its own to go back to. */
+  returnFocusRef: React.RefObject<HTMLElement | null>;
+}) {
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="icon-sm">
-          <GraduationCap />
-          <span className="sr-only">My courses</span>
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocusRef.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>My completed courses</DialogTitle>
           <DialogDescription>

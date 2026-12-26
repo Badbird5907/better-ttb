@@ -1,33 +1,33 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import type { Course, DayNumber } from "@better-ttb/shared";
+import type { DayNumber } from "@better-ttb/shared";
 import { formatDay, millisofdayToHHMM } from "@better-ttb/shared";
-import { Footprints, Layers, MapPin, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import * as React from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BUILDING_INDEX } from "@/lib/buildings";
+import { formatMinutes } from "@/lib/candidate-metrics";
 import {
   buildDayItinerary,
   daysWithClasses,
   type DayItinerary,
   type ItineraryTransfer,
 } from "@/lib/itinerary";
+import { TERM_LABELS, isTerm } from "@/lib/term";
 import {
-  courseKey,
   findPlanSelectionIssues,
+  planForTerm,
   selectedSectionsFromPlan,
   type Term,
 } from "@/lib/timetable";
+import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { cn } from "@/lib/utils";
 import { useCatalogStore } from "@/stores/catalog";
-import { activePlanFromState, usePlanStore } from "@/stores/plan";
+import { useTermStore } from "@/stores/term";
 
-const TERMS: Term[] = ["fall", "winter"];
 const SCHOOL_DAYS: DayNumber[] = [1, 2, 3, 4, 5];
 
 // leaflet is heavy and browser-only: lazy import keeps it in the /map chunk and
@@ -37,61 +37,78 @@ const CampusMap = React.lazy(() =>
 );
 
 export interface MapSearch {
-  term: Term;
-  day: DayNumber;
+  /** The day to show; falls back to the term's first day with classes. */
+  day?: DayNumber;
+  /** Accepted from old links only: applied to the app-wide term, then dropped. */
+  term?: Term;
 }
 
 export const Route = createFileRoute("/map")({
-  validateSearch: (search: Record<string, unknown>): MapSearch => ({
-    term: search.term === "winter" ? "winter" : "fall",
-    day: normalizeDay(search.day),
-  }),
+  validateSearch: (search: Record<string, unknown>): MapSearch => {
+    const day = parseDay(search.day);
+
+    return {
+      ...(day ? { day } : {}),
+      ...(isTerm(search.term) ? { term: search.term } : {}),
+    };
+  },
   head: () => ({ meta: [{ title: "Map · better-ttb" }] }),
   component: MapRoute,
 });
 
-function normalizeDay(value: unknown): DayNumber {
+function parseDay(value: unknown): DayNumber | null {
   const day = Number(value);
 
-  return day >= 1 && day <= 7 && Number.isInteger(day) ? (day as DayNumber) : 1;
+  return day >= 1 && day <= 7 && Number.isInteger(day) ? (day as DayNumber) : null;
 }
 
 function MapRoute() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const catalog = useCatalogStore((state) => state.catalog);
-  const plans = usePlanStore((state) => state.plans);
-  const activePlanId = usePlanStore((state) => state.activePlanId);
-  const activePlan = React.useMemo(
-    () => activePlanFromState({ plans, activePlanId }),
-    [activePlanId, plans],
-  );
+  const catalogReady = useCatalogStore((state) => state.catalog !== null);
+  const activePlan = useActivePlan();
+  const term = useTermStore((state) => state.term);
+  const setTerm = useTermStore((state) => state.setTerm);
   useCatalogForPlan(activePlan);
 
-  const coursesByKey = React.useMemo(() => {
-    const map = new Map<string, Course>();
-
-    catalog?.courses.forEach((course) => map.set(courseKey(course), course));
-    return map;
-  }, [catalog]);
+  const coursesByKey = useCoursesByKey();
   const selectedSections = React.useMemo(
     () => selectedSectionsFromPlan(activePlan, coursesByKey),
     [activePlan, coursesByKey],
   );
   const planSelectionIssues = React.useMemo(
-    () => findPlanSelectionIssues(activePlan, coursesByKey),
-    [activePlan, coursesByKey],
+    () =>
+      catalogReady
+        ? findPlanSelectionIssues(planForTerm(activePlan, term), coursesByKey)
+        : [],
+    [activePlan, catalogReady, coursesByKey, term],
   );
 
   const [hoveredTransferIndex, setHoveredTransferIndex] = React.useState<number | null>(null);
 
-  const term = search.term;
-  const day = search.day;
+  const linkedTerm = search.term;
+  React.useEffect(() => {
+    if (linkedTerm) {
+      setTerm(linkedTerm);
+      void navigate({
+        search: ({ term: _applied, ...rest }) => rest,
+        replace: true,
+      });
+    }
+  }, [linkedTerm, navigate, setTerm]);
 
   const daysWithMeetings = React.useMemo(
     () => daysWithClasses(selectedSections, BUILDING_INDEX, term),
     [selectedSections, term],
   );
+  // A day picked while looking at one term may be empty in the other, so the
+  // pick only holds for the term it was made in.
+  const [pickedIn, setPickedIn] = React.useState<Term | null>(null);
+  const day =
+    search.day !== undefined &&
+    (pickedIn === term || daysWithMeetings.includes(search.day))
+      ? search.day
+      : daysWithMeetings[0] ?? search.day ?? 1;
   // Mon–Fri always shown; weekend tabs appear only when meetings exist there.
   const dayOptions = React.useMemo(() => {
     const days = new Set<DayNumber>(SCHOOL_DAYS);
@@ -104,29 +121,17 @@ function MapRoute() {
     [day, selectedSections, term],
   );
 
-  function setTerm(nextTerm: Term) {
-    const nextDays = daysWithClasses(selectedSections, BUILDING_INDEX, nextTerm);
-    const nextDay = nextDays.includes(day) ? day : nextDays[0] ?? 1;
-
-    void navigate({ search: { term: nextTerm, day: nextDay } });
-  }
-
   function setDay(nextDay: DayNumber) {
-    void navigate({ search: { term, day: nextDay } });
+    setPickedIn(term);
+    void navigate({ search: { day: nextDay } });
   }
 
   return (
     <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      <AppHeader brandIcon={Layers} />
+      <AppHeader />
+      <h1 className="sr-only">{TERM_LABELS[term]} walking map</h1>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
-        <Tabs value={term} onValueChange={(value) => setTerm(value as Term)}>
-          <TabsList>
-            <TabsTrigger value="fall">Fall</TabsTrigger>
-            <TabsTrigger value="winter">Winter</TabsTrigger>
-          </TabsList>
-        </Tabs>
-
+      <div className="border-b px-4 py-2">
         <Tabs value={String(day)} onValueChange={(value) => setDay(Number(value) as DayNumber)}>
           <TabsList>
             {dayOptions.map((option) => (
@@ -139,12 +144,12 @@ function MapRoute() {
       </div>
 
       {planSelectionIssues.length > 0 && (
-        <div className="border-t border-amber-400/50 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-          Some saved sections are no longer available and are omitted from this map.
+        <div className="border-b px-4 py-2 text-sm text-amber-700 dark:text-amber-400">
+          Some sections you picked are no longer offered, so they aren&apos;t on this map.
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(240px,1fr)_auto] border-t pb-16 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] md:grid-rows-1 md:pb-0">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(240px,1fr)_auto] pb-16 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] md:grid-rows-1 md:pb-0">
         <section className="relative min-h-0">
           <MapCanvas itinerary={itinerary} hoveredTransferIndex={hoveredTransferIndex} />
           {itinerary.unknownLocations.length > 0 && (
@@ -214,26 +219,21 @@ function WalkPanel({
 }) {
   return (
     <aside className="min-h-0 overflow-y-auto border-t bg-background md:border-t-0 md:border-l">
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-background p-4">
-        <div>
-          <h2 className="text-sm font-semibold">Walking route</h2>
-          <p className="text-xs text-muted-foreground">
-            {formatDay(itinerary.day)} · {itinerary.markers.length} stops
-          </p>
-        </div>
-        <Badge variant="outline" className="gap-1">
-          <Footprints className="size-3" />
-          {Math.round(itinerary.totalWalkMinutes)} min
-        </Badge>
+      <div className="sticky top-0 z-10 bg-background px-4 pt-5 pb-2">
+        <h2 className="text-sm font-semibold">{formatDay(itinerary.day)} walks</h2>
+        <p className="text-xs text-muted-foreground">
+          {itinerary.markers.length} {itinerary.markers.length === 1 ? "stop" : "stops"} ·{" "}
+          {Math.round(itinerary.totalWalkMinutes)} min on foot
+        </p>
       </div>
 
-      <div className="space-y-3 p-4">
-        {itinerary.transfers.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No building-to-building transfers on this day.
-          </p>
-        ) : (
-          itinerary.transfers.map((transfer, index) => (
+      {itinerary.transfers.length === 0 ? (
+        <p className="px-4 pb-4 text-sm text-muted-foreground">
+          No walks between buildings on this day.
+        </p>
+      ) : (
+        <div className="divide-y">
+          {itinerary.transfers.map((transfer, index) => (
             <TransferRow
               key={`${transfer.from.key}-${transfer.to.key}-${index}`}
               transfer={transfer}
@@ -243,9 +243,9 @@ function WalkPanel({
               onFocus={() => onHoverTransfer(index)}
               onBlur={() => onHoverTransfer(null)}
             />
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
 
       <p className="border-t px-4 py-3 text-[11px] text-muted-foreground">
         Walking routes © OSRM/OpenStreetMap
@@ -280,55 +280,44 @@ function TransferRow({
       onFocus={onFocus}
       onBlur={onBlur}
       className={cn(
-        "rounded-md border bg-background p-3 text-sm transition-colors",
-        "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "px-4 py-3 text-sm outline-none transition-colors hover:bg-muted/50",
+        "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
         isHovered && "bg-muted/50",
-        tight && "border-destructive/50 bg-destructive/5",
-        warn && "border-amber-400/60 bg-amber-50 dark:bg-amber-500/10",
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-medium">
-            {transfer.from.courseCode} {transfer.from.sectionName} ({transfer.from.buildingCode})
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {millisofdayToHHMM(transfer.from.endMillis)} → {millisofdayToHHMM(transfer.to.startMillis)}
-          </p>
-          <p className="font-medium">
-            {transfer.to.courseCode} {transfer.to.sectionName} ({transfer.to.buildingCode})
-          </p>
-        </div>
-        <MapPin
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground",
-            tight && "text-destructive",
-            warn && "text-amber-600 dark:text-amber-400",
-          )}
-        />
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <Badge variant="secondary">
-          {Math.round(transfer.gapMin) === 0
-            ? // Back-to-back listed times still leave the 10-min UofT grace window.
-              `gap ${Math.round(transfer.graceGapMin)} min (UofT time)`
-            : `gap ${Math.round(transfer.gapMin)} min`}
-        </Badge>
-        <Badge variant="secondary">walk ~{Math.round(transfer.walkMin)} min</Badge>
-        {tight && (
-          <span className="inline-flex items-center gap-1 font-medium text-destructive">
-            <TriangleAlert className="size-3.5" />
-            not walkable in time
-          </span>
+      <p>
+        <span className="font-medium">{transfer.from.buildingCode}</span>{" "}
+        <span className="text-muted-foreground">
+          {transfer.from.courseCode} {transfer.from.sectionName}, ends{" "}
+          {millisofdayToHHMM(transfer.from.endMillis)}
+        </span>
+      </p>
+      <p>
+        <span className="font-medium">{transfer.to.buildingCode}</span>{" "}
+        <span className="text-muted-foreground">
+          {transfer.to.courseCode} {transfer.to.sectionName}, starts{" "}
+          {millisofdayToHHMM(transfer.to.startMillis)}
+        </span>
+      </p>
+      <p
+        className={cn(
+          "mt-1.5 flex items-center gap-1.5 text-xs",
+          tight && "font-medium text-destructive",
+          warn && "font-medium text-amber-700 dark:text-amber-400",
+          !tight && !warn && "text-muted-foreground",
         )}
-        {warn && (
-          <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
-            <TriangleAlert className="size-3.5" />
-            tight
-          </span>
-        )}
-      </div>
+      >
+        {(tight || warn) && <TriangleAlert className="size-3.5" aria-hidden="true" />}
+        {transfer.gapMin < 0
+          ? "These classes overlap"
+          : `${Math.round(transfer.walkMin)} min walk, ${
+              Math.round(transfer.gapMin) === 0
+                ? // Back-to-back listed times still leave the 10-min UofT grace window.
+                  `${formatMinutes(transfer.graceGapMin)} break (UofT time)`
+                : `${formatMinutes(transfer.gapMin)} break`
+            }${tight ? " · won't make it" : ""}`}
+        {warn && " · tight"}
+      </p>
     </div>
   );
 }
-

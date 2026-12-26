@@ -22,6 +22,7 @@ import {
   intervalsOverlap,
   isFullSection,
   makeDayRecord,
+  meetingRunsInTerm,
   meetingEndMinutes,
   meetingStartMinutes,
   millisToMinutes,
@@ -72,6 +73,12 @@ interface HardRuleOptions {
 const TERMS: Term[] = ["fall", "winter"];
 const MAX_REASONABLE_DAY_SPAN_MINUTES = 14 * 60;
 
+function earliestStartOf(meetings: readonly ScheduledMeeting[]): number | null {
+  return meetings.length === 0
+    ? null
+    : Math.min(...meetings.map((meeting) => meeting.startMillis));
+}
+
 export function buildEvaluationContext(
   selectedSections: readonly SelectedSection[],
   buildings?: Record<string, Coordinates>,
@@ -88,6 +95,10 @@ export function buildEvaluationContext(
 
     for (const meeting of sectionMeetings) {
       for (const term of terms) {
+        if (terms.length > 1 && !meetingRunsInTerm(meeting, term)) {
+          continue;
+        }
+
         meetingsByTerm[term].push({
           term,
           day: meeting.start.day,
@@ -109,14 +120,12 @@ export function buildEvaluationContext(
     winter: daysForMeetings(meetingsByTerm.winter),
   };
   const allMeetings = [...meetingsByTerm.fall, ...meetingsByTerm.winter];
-  const earliestStart =
-    allMeetings.length === 0
-      ? null
-      : Math.min(...allMeetings.map((meeting) => meeting.startMillis));
+  const earliestStart = earliestStartOf(allMeetings);
   const latestEnd =
     allMeetings.length === 0 ? null : Math.max(...allMeetings.map((meeting) => meeting.endMillis));
   const transfers = buildTransfers(meetingsByTerm, buildings, walkSeconds);
   const totalWalkMinutesPerDay = makeDayRecord(0);
+  const walkMinutesByTerm: Record<Term, number> = { fall: 0, winter: 0 };
   const tightTransfers: TightTransfer[] = [];
 
   for (const transfer of transfers) {
@@ -126,6 +135,9 @@ export function buildEvaluationContext(
 
     totalWalkMinutesPerDay[transfer.day] = roundMinutes(
       totalWalkMinutesPerDay[transfer.day] + transfer.walkMin,
+    );
+    walkMinutesByTerm[transfer.term] = roundMinutes(
+      walkMinutesByTerm[transfer.term] + transfer.walkMin,
     );
 
     if (transfer.gapMin <= 30) {
@@ -145,9 +157,14 @@ export function buildEvaluationContext(
     transfers,
     extras: {
       totalWalkMinutesPerDay,
+      walkMinutesByTerm,
       tightTransfers: tightTransfers.sort(compareTightTransfers),
       daysOnCampus,
       earliestStart,
+      earliestStartByTerm: {
+        fall: earliestStartOf(meetingsByTerm.fall),
+        winter: earliestStartOf(meetingsByTerm.winter),
+      },
       latestEnd,
     },
   };

@@ -4,7 +4,7 @@ import * as L from "leaflet";
 import { millisofdayToHHMM } from "@better-ttb/shared";
 import * as React from "react";
 
-import { useResolvedTheme } from "@/components/theme-toggle";
+import { useResolvedTheme } from "@/lib/use-theme";
 import type { DayItinerary, ItineraryMarker, ItineraryTransfer } from "@/lib/itinerary";
 import { fetchWalkRoute } from "@/lib/route-client";
 
