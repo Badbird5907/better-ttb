@@ -89,6 +89,16 @@ curl https://<your-worker>/api/admin/scrape \
 `GET /api/health` returns HTTP 503 when the catalog is older than 36 hours or
 an active scrape has not progressed for two hours.
 
+### Pull request previews
+
+Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,
+which deploys a Worker preview with the `cf` CLI and
+`apps/web/cloudflare.config.ts`. Previews use the **live** database and KV
+namespace. Use Alchemy, not `cf deploy`, for production.
+
+`apps/web` depends on v2 of `@cloudflare/vite-plugin` for `cf`, while Alchemy
+needs v1. Alchemy is therefore only installed at the workspace root, next to v1.
+
 ## Architecture
 
 Turborepo workspace: a TanStack Start (React 19 + Tailwind v4 + shadcn/ui) app

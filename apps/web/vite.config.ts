@@ -1,12 +1,18 @@
 import { fileURLToPath, URL } from "node:url";
 
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import viteReact from "@vitejs/plugin-react";
 import alchemy from "alchemy/cloudflare/tanstack-start";
 import { defineConfig } from "vite";
 
-const alchemyPlugins = process.env.ALCHEMY_ROOT ? [alchemy()] : [];
+// Alchemy builds production. `cf` sets CLOUDFLARE_PREVIEW_BUILD for previews.
+const cloudflarePlugins = process.env.ALCHEMY_ROOT
+  ? [alchemy()]
+  : process.env.CLOUDFLARE_PREVIEW_BUILD === "true"
+    ? [cloudflare({ viteEnvironment: { name: "ssr" } })]
+    : [];
 
 export default defineConfig(({ command }) => {
   const localCloudflareAlias =
@@ -45,7 +51,7 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    plugins: [...alchemyPlugins, tanstackStart(), viteReact(), tailwindcss()],
+    plugins: [...cloudflarePlugins, tanstackStart(), viteReact(), tailwindcss()],
     server: {
       proxy: {
         "/ingest/static": {
