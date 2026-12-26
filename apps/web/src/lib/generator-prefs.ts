@@ -1,4 +1,5 @@
 import type { DayNumber, DeliveryMode } from "@better-ttb/shared";
+import { millisofdayToHHMM } from "@better-ttb/shared";
 import type { RuleConfig } from "@better-ttb/generator";
 
 import type { BlockedWindow } from "@/components/timetable/WeekGrid";
@@ -107,6 +108,48 @@ export function createDefaultRule(kind: RuleKind): RuleConfig {
     case "prefer-instructor":
       return { ...base, kind, names: [] };
   }
+}
+
+/** A rule's settings in a few words, or null for rules that have none. */
+export function summarizeRule(rule: RuleConfig): string | null {
+  switch (rule.kind) {
+    case "max-gap":
+      return `${rule.maxGapMinutes} min`;
+    case "max-walk":
+      return `${rule.maxWalkMinutes} min`;
+    case "blocked-times":
+      return rule.windows.length === 0
+        ? "none yet"
+        : `${rule.windows.length} ${rule.windows.length === 1 ? "window" : "windows"}`;
+    case "earliest-start":
+    case "latest-end":
+      return millisofdayToHHMM(rule.millisofday);
+    case "days-off":
+      return rule.days && rule.days.length > 0
+        ? labelsFor(DAY_OPTIONS, rule.days)
+        : `any ${rule.count ?? 1}`;
+    case "compactness":
+      return rule.preference;
+    case "lunch-break":
+      return `${rule.minMinutes} min, ${millisofdayToHHMM(rule.startMillis)}-${millisofdayToHHMM(rule.endMillis)}`;
+    case "prefer-delivery":
+      return labelsFor(DELIVERY_MODE_OPTIONS, rule.modes) || "none yet";
+    case "prefer-instructor":
+      return rule.names.join(", ") || "none yet";
+    case "avoid-full-sections":
+    case "avoid-waitlist":
+      return null;
+  }
+}
+
+function labelsFor<T>(
+  options: ReadonlyArray<{ value: T; label: string }>,
+  values: readonly T[],
+): string {
+  return options
+    .filter((option) => values.includes(option.value))
+    .map((option) => option.label)
+    .join(", ");
 }
 
 export function blockedWindowsFromRules(rules: readonly RuleConfig[]): BlockedWindow[] {

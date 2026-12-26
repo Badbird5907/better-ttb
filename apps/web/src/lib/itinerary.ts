@@ -262,16 +262,18 @@ export function classifyTransfer(gapMin: number, walkMin: number): TransferSever
   return "ok";
 }
 
-/** Whether the given term has any tight transfer across the school week. */
-export function hasTightTransfer(
+/** The first day of the term with a tight transfer, or null when there is none. */
+export function findTightTransferDay(
   selectedSections: readonly SelectedTimetableSection[],
   buildings: BuildingIndex,
   term: Term,
-): boolean {
-  return ALL_DAYS.some((day) =>
-    buildDayItinerary(selectedSections, buildings, term, day).transfers.some(
-      (transfer) => transfer.severity === "tight",
-    ),
+): DayNumber | null {
+  return (
+    ALL_DAYS.find((day) =>
+      buildDayItinerary(selectedSections, buildings, term, day).transfers.some(
+        (transfer) => transfer.severity === "tight",
+      ),
+    ) ?? null
   );
 }
 

@@ -11,9 +11,11 @@ import { describe, expect, it } from "vitest";
 import type { PinnedCourse, Plan } from "@/stores/plan";
 
 import {
+  buildGeneratorCourseInputs,
   buildTermBlocks,
   detectLinkageViolationSectionKeys,
   findPlanSelectionIssues,
+  planForTerm,
   sectionConflictsWithPlan,
   selectedSectionKey,
   type PlanSelectedSection,
@@ -185,6 +187,87 @@ describe("buildTermBlocks", () => {
     const { blocks } = buildTermBlocks([lecture], "fall");
 
     expect(blocks.every((block) => block.disallowed === false)).toBe(true);
+  });
+});
+
+describe("buildGeneratorCourseInputs", () => {
+  const fall = "20269";
+  const winter = "20271";
+
+  function offering(code: string, sectionCode: SectionCode, sections: Section[]): Course {
+    return { id: `${code}${sectionCode}`, code, sectionCode, name: code, sections } as unknown as Course;
+  }
+
+  function setUp(yearChoice: string | null) {
+    const courses = [
+      offering("CSC108H1", "F", [
+        section("LEC", "LEC0101", meeting(1, "10:00", "11:00", fall)),
+      ]),
+      offering("CSC108H1", "S", [
+        section("LEC", "LEC0101", meeting(2, "10:00", "11:00", winter)),
+      ]),
+      offering("MAT137Y1", "Y", [
+        section(
+          "LEC",
+          "LEC0101",
+          meeting(1, "10:00", "11:00", fall),
+          meeting(1, "10:00", "11:00", winter),
+        ),
+        section(
+          "LEC",
+          "LEC0201",
+          meeting(3, "10:00", "11:00", fall),
+          meeting(3, "10:00", "11:00", winter),
+        ),
+      ]),
+    ];
+    const plan: Plan = {
+      id: "plan",
+      name: "Plan",
+      sessions: [fall, winter],
+      prefs: {},
+      pinned: [
+        { courseCode: "CSC108H1", sectionCode: "F", chosen: { LEC: "LEC0101" } },
+        { courseCode: "CSC108H1", sectionCode: "S", chosen: {} },
+        { courseCode: "MAT137Y1", sectionCode: "Y", chosen: { LEC: yearChoice } },
+      ],
+    };
+
+    return {
+      plan,
+      coursesByKey: new Map(
+        courses.map((course) => [`${course.code}:${course.sectionCode}`, course]),
+      ),
+    };
+  }
+
+  it("only includes courses that run in the term", () => {
+    const { plan, coursesByKey } = setUp(null);
+
+    expect(planForTerm(plan, "winter").pinned.map((pinned) => pinned.sectionCode)).toEqual([
+      "S",
+      "Y",
+    ]);
+    expect(
+      buildGeneratorCourseInputs(plan, coursesByKey, "winter").map(
+        (input) => input.course.sectionCode,
+      ),
+    ).toEqual(["S", "Y"]);
+  });
+
+  it("keeps full-year sections clear of the other term's choices", () => {
+    const { plan, coursesByKey } = setUp(null);
+    const [, year] = buildGeneratorCourseInputs(plan, coursesByKey, "winter");
+
+    expect(year?.excludedSections).toEqual(["LEC0101"]);
+  });
+
+  it("never excludes a full-year section the user picked", () => {
+    const { plan, coursesByKey } = setUp("LEC0101");
+    const [, year] = buildGeneratorCourseInputs(plan, coursesByKey, "winter");
+
+    expect(year?.locked).toEqual({ LEC: "LEC0101" });
+    expect(year?.excludedSections).toBeUndefined();
   });
 });
 

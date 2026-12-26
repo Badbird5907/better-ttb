@@ -1,4 +1,3 @@
-import { Monitor, Moon, Sun } from "lucide-react";
 import * as React from "react";
 
 import {
@@ -6,23 +5,8 @@ import {
   applyTheme,
   isTheme,
   readStoredTheme,
-  resolveTheme,
   type Theme,
 } from "@/lib/theme";
-import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-
-const THEME_ORDER: Theme[] = ["light", "dark", "system"];
-const THEME_LABELS: Record<Theme, string> = {
-  light: "Light",
-  dark: "Dark",
-  system: "System",
-};
 
 /**
  * Reads and persists the theme in localStorage, applies the html class, and
@@ -101,38 +85,4 @@ export function useResolvedTheme(): "light" | "dark" {
   }, []);
 
   return resolved;
-}
-
-export function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
-  const resolved = resolveTheme(theme);
-  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length] ?? "system";
-
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="hidden sm:inline-flex"
-            onClick={() => setTheme(nextTheme)}
-          >
-            {theme === "system" ? (
-              <Monitor />
-            ) : resolved === "dark" ? (
-              <Moon />
-            ) : (
-              <Sun />
-            )}
-            <span className="sr-only">
-              Theme: {THEME_LABELS[theme]}. Switch to {THEME_LABELS[nextTheme]}.
-            </span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Theme: {THEME_LABELS[theme]}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
 }

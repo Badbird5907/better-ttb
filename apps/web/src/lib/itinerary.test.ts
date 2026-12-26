@@ -5,7 +5,7 @@ import {
   buildDayItinerary,
   classifyTransfer,
   daysWithClasses,
-  hasTightTransfer,
+  findTightTransferDay,
   type BuildingIndex,
 } from "./itinerary";
 import { BUILDING_INDEX } from "./buildings";
@@ -164,7 +164,8 @@ describe("buildDayItinerary", () => {
       section("SOLO100H1", "F", "LEC", "LEC0101", meeting(3, "09:00", "10:00", "SS", "1085")),
     ];
 
-    expect(hasTightTransfer(selections, BUILDINGS, "fall")).toBe(true);
+    expect(findTightTransferDay(selections, BUILDINGS, "fall")).toBe(1);
+    expect(findTightTransferDay(selections, BUILDINGS, "winter")).toBeNull();
     expect(daysWithClasses(selections, BUILDINGS, "fall")).toEqual([1, 3]);
   });
 });

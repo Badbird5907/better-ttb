@@ -10,6 +10,7 @@ import {
   migratePlanStoreState,
   pinCourse,
   renamePlan,
+  resetPlanChoices,
   unpinCourse,
   usePlanStore,
   type Plan,
@@ -29,6 +30,28 @@ describe("plan reducers", () => {
     expect(cleared.pinned[0]?.chosen.LEC).toBeNull();
     expect(renamed.name).toBe("Fall plan");
     expect(unpinned.pinned).toHaveLength(0);
+  });
+
+  it("resets only the courses that run in the given term", () => {
+    const sections: Array<[string, "F" | "S" | "Y"]> = [
+      ["CSC108H1", "F"],
+      ["CSC148H1", "S"],
+      ["MAT137Y1", "Y"],
+    ];
+    const plan = sections.reduce(
+      (current, [code, sectionCode]) =>
+        chooseSection(current, code, sectionCode, "LEC", "LEC0101"),
+      createPlan("Draft"),
+    );
+
+    const reset = resetPlanChoices(plan, "winter");
+
+    expect(reset.pinned.map((pinned) => pinned.chosen)).toEqual([
+      { LEC: "LEC0101" },
+      {},
+      {},
+    ]);
+    expect(resetPlanChoices(reset, "winter")).toBe(reset);
   });
 
   it("does not duplicate the same course offering", () => {

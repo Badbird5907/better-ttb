@@ -20,20 +20,20 @@ const NAV_ENTRIES: NavEntry[] = [
   { to: "/degree", label: "Degree", icon: ListChecks },
 ];
 
-// Desktop pill nav. Markup/styles mirror the former per-route NavTab.
-// The Build tab always matches exactly so /timetable and /map don't keep it lit.
+// Desktop nav: plain links, with the current page underlined on the header's
+// bottom edge. Build matches exactly so the other pages don't keep it lit.
 export function AppNav() {
   return (
-    <nav className="hidden items-center rounded-md bg-muted p-1 md:flex">
-      {NAV_ENTRIES.map(({ to, label, icon: Icon }) => (
+    <nav aria-label="Pages" className="hidden h-full items-center md:flex">
+      {NAV_ENTRIES.map(({ to, label }) => (
         <Link
           key={to}
           to={to}
           activeOptions={{ exact: to === "/" }}
-          activeProps={{ className: "bg-background text-foreground shadow-xs" }}
-          className="inline-flex h-8 items-center gap-1.5 rounded-sm px-3 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          activeProps={{ className: "text-foreground after:bg-foreground" }}
+          inactiveProps={{ className: "text-muted-foreground hover:text-foreground" }}
+          className="relative flex h-full items-center px-2 text-sm font-medium outline-none transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset lg:px-3 lg:after:inset-x-3"
         >
-          {to !== "/" && <Icon className="size-3.5" />}
           {label}
         </Link>
       ))}
@@ -45,7 +45,7 @@ export function AppNav() {
 // on their scroll container) and respects the iOS home-indicator safe area.
 export function MobileNav() {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
+    <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
       <div className="flex">
         {NAV_ENTRIES.map(({ to, label, icon: Icon }) => (
           <Link

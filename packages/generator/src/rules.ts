@@ -117,6 +117,7 @@ export function buildEvaluationContext(
     allMeetings.length === 0 ? null : Math.max(...allMeetings.map((meeting) => meeting.endMillis));
   const transfers = buildTransfers(meetingsByTerm, buildings, walkSeconds);
   const totalWalkMinutesPerDay = makeDayRecord(0);
+  const walkMinutesByTerm: Record<Term, number> = { fall: 0, winter: 0 };
   const tightTransfers: TightTransfer[] = [];
 
   for (const transfer of transfers) {
@@ -126,6 +127,9 @@ export function buildEvaluationContext(
 
     totalWalkMinutesPerDay[transfer.day] = roundMinutes(
       totalWalkMinutesPerDay[transfer.day] + transfer.walkMin,
+    );
+    walkMinutesByTerm[transfer.term] = roundMinutes(
+      walkMinutesByTerm[transfer.term] + transfer.walkMin,
     );
 
     if (transfer.gapMin <= 30) {
@@ -145,6 +149,7 @@ export function buildEvaluationContext(
     transfers,
     extras: {
       totalWalkMinutesPerDay,
+      walkMinutesByTerm,
       tightTransfers: tightTransfers.sort(compareTightTransfers),
       daysOnCampus,
       earliestStart,

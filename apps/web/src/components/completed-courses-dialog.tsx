@@ -1,30 +1,26 @@
-import { GraduationCap } from "lucide-react";
-
 import { CompletedCoursesManager } from "@/components/completed-courses/manager";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 
 /**
- * Header entry point for the completed-courses editor. The dialog is only a
- * shell — everything lives in `CompletedCoursesManager`, which is also embedded
+ * The completed-courses editor, opened from the header menu. The dialog is only
+ * a shell; everything lives in `CompletedCoursesManager`, which is also embedded
  * on the degree page.
  */
-export function CompletedCoursesButton() {
+export function CompletedCoursesDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="icon-sm">
-          <GraduationCap />
-          <span className="sr-only">My courses</span>
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>My completed courses</DialogTitle>

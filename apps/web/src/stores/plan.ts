@@ -4,6 +4,8 @@ import { FALL_2026, WINTER_2027, YEAR } from "@better-ttb/shared";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { courseAppliesToTerm, type Term } from "@/lib/timetable";
+
 export const PLAN_STORAGE_KEY = "better-ttb:plans:v1";
 export const PLAN_STORAGE_VERSION = 2;
 export const DEFAULT_PLAN_SESSIONS = [FALL_2026, WINTER_2027, YEAR];
@@ -80,7 +82,8 @@ interface PlanActions {
     sectionCode: SectionCode,
     teachMethod: TeachMethod,
   ) => void;
-  resetAllChoices: () => void;
+  /** Sets every course that runs in `term` back to Auto. */
+  resetTermChoices: (term: Term) => void;
   /** Restores the active plan's previous selections. Returns false when the undo stack is empty. */
   undo: () => boolean;
   /** Re-applies the selections a matching undo took back. Returns false when the redo stack is empty. */
@@ -188,8 +191,10 @@ export const usePlanStore = create<PlanStore>()(
             clearSectionChoice(plan, courseCode, sectionCode, teachMethod),
           ),
         ),
-      resetAllChoices: () =>
-        set((state) => recordSelectionChange(state, resetPlanChoices)),
+      resetTermChoices: (term) =>
+        set((state) =>
+          recordSelectionChange(state, (plan) => resetPlanChoices(plan, term)),
+        ),
       undo: () => {
         const stepped = stepPlanHistory(get(), "undo");
 
@@ -476,14 +481,20 @@ export function clearSectionChoice(
   };
 }
 
-export function resetPlanChoices(plan: Plan): Plan {
-  if (plan.pinned.every((pinned) => Object.keys(pinned.chosen).length === 0)) {
+export function resetPlanChoices(plan: Plan, term: Term): Plan {
+  const isReset = (pinned: PinnedCourse) =>
+    !courseAppliesToTerm(pinned.sectionCode, term) ||
+    Object.keys(pinned.chosen).length === 0;
+
+  if (plan.pinned.every(isReset)) {
     return plan;
   }
 
   return {
     ...plan,
-    pinned: plan.pinned.map((pinned) => ({ ...pinned, chosen: {} })),
+    pinned: plan.pinned.map((pinned) =>
+      isReset(pinned) ? pinned : { ...pinned, chosen: {} },
+    ),
   };
 }
 

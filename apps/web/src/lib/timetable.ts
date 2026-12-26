@@ -65,19 +65,22 @@ export interface CreditTotals {
   winter: number;
 }
 
+// One lightness and a low chroma across the hue circle, so a full week reads as
+// calm blocks. Red is left out because the grid uses it for conflicts. Every
+// entry keeps white text above 5.5:1.
 const COURSE_PALETTE = [
-  "#2563eb",
-  "#059669",
-  "#dc2626",
-  "#7c3aed",
-  "#d97706",
-  "#0891b2",
-  "#be123c",
-  "#4f46e5",
-  "#16a34a",
-  "#c2410c",
-  "#0f766e",
-  "#9333ea",
+  "#3463a6",
+  "#236d51",
+  "#7c467f",
+  "#815b1f",
+  "#1b6f80",
+  "#6652a6",
+  "#476933",
+  "#90502a",
+  "#156864",
+  "#505674",
+  "#90466c",
+  "#606127",
 ];
 
 export function pinnedKey(pinned: Pick<PinnedCourse, "courseCode" | "sectionCode">): string {
@@ -325,11 +328,33 @@ export function computeCreditTotals(
   );
 }
 
+/** The plan narrowed to the courses that run in `term`, full-year ones included. */
+export function planForTerm(plan: Plan, term: Term): Plan {
+  return {
+    ...plan,
+    pinned: plan.pinned.filter((pinned) =>
+      courseAppliesToTerm(pinned.sectionCode, term),
+    ),
+  };
+}
+
+/**
+ * Generator inputs for the courses that run in `term`. The other term's
+ * half-courses are left out, but a full-year course still meets alongside them:
+ * its sections that would clash with ones already chosen there are excluded.
+ */
 export function buildGeneratorCourseInputs(
   plan: Plan,
   coursesByKey: Map<string, Course>,
+  term: Term,
 ): CourseInput[] {
-  return plan.pinned.flatMap((pinned) => {
+  const outsideTerm = planSelectedFromTimetableSections(
+    selectedSectionsFromPlan(plan, coursesByKey).filter(
+      (selected) => !courseAppliesToTerm(selected.course.sectionCode, term),
+    ),
+  );
+
+  return planForTerm(plan, term).pinned.flatMap((pinned) => {
     const course = coursesByKey.get(pinnedKey(pinned));
 
     if (!course) {
@@ -348,6 +373,19 @@ export function buildGeneratorCourseInputs(
 
     if (Object.keys(lockedChoices).length > 0) {
       input.locked = lockedChoices;
+    }
+
+    if (course.sectionCode === "Y" && outsideTerm.length > 0) {
+      const excluded = course.sections.filter(
+        (section) =>
+          // A section the user picked stays, even if it clashes.
+          lockedChoices[section.teachMethod] !== section.name &&
+          sectionConflictsWithPlan(section, "Y", "", outsideTerm) !== null,
+      );
+
+      if (excluded.length > 0) {
+        input.excludedSections = excluded.map((section) => section.name);
+      }
     }
 
     return [input];
@@ -447,17 +485,6 @@ export function sectionConflictsWithPlan(
   }
 
   return null;
-}
-
-export function totalWalkMinutes(candidate: CandidateTimetable): number {
-  return Object.values(candidate.extras.totalWalkMinutesPerDay).reduce(
-    (total, minutes) => total + minutes,
-    0,
-  );
-}
-
-export function daysOnCampusCount(candidate: CandidateTimetable): number {
-  return candidate.extras.daysOnCampus.fall.length + candidate.extras.daysOnCampus.winter.length;
 }
 
 export function selectedSectionKey(

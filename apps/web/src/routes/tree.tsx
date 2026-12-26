@@ -3,7 +3,6 @@ import { usePostHog } from "@posthog/react";
 import type {
   Course,
   SectionCode,
-  TeachMethod,
 } from "@better-ttb/shared";
 import {
   Check,
@@ -47,18 +46,17 @@ import { Switch } from "@/components/ui/switch";
 import type { EdgeKind, GraphNode, RequisiteGraph } from "@/lib/requisites/graph";
 import { useRequisiteGraph, preferredOffering } from "@/lib/requisites/use-graph";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
+import { resolveCourseKey as resolveCourseKeyForTerm } from "@/lib/term";
 import {
   courseKey,
-  type PlanSelectedSection,
+  planSelectedFromTimetableSections,
+  selectedSectionsFromPlan,
 } from "@/lib/timetable";
+import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
 import { cn } from "@/lib/utils";
 import { useCatalogStore } from "@/stores/catalog";
-import {
-  activePlanFromState,
-  usePlanStore,
-  type Plan,
-  type PinnedCourse,
-} from "@/stores/plan";
+import { usePlanStore, type Plan } from "@/stores/plan";
+import { useTermStore } from "@/stores/term";
 
 // @xyflow/react + elkjs are heavy and browser-only; keep them in the /tree chunk
 // and off the SSR path (mirrors the CampusMap lazy import in map.tsx).
@@ -96,16 +94,12 @@ function TreeRoute() {
   const catalog = useCatalogStore((state) => state.catalog);
   const status = useCatalogStore((state) => state.status);
   const refreshCatalogCourse = useCatalogStore((state) => state.refreshCourse);
-  const plans = usePlanStore((state) => state.plans);
-  const activePlanId = usePlanStore((state) => state.activePlanId);
   const pinCourse = usePlanStore((state) => state.pin);
   const unpinCourse = usePlanStore((state) => state.unpin);
   const choose = usePlanStore((state) => state.choose);
   const clearChoice = usePlanStore((state) => state.clearChoice);
-  const activePlan = React.useMemo(
-    () => activePlanFromState({ plans, activePlanId }),
-    [activePlanId, plans],
-  );
+  const activePlan = useActivePlan();
+  const term = useTermStore((state) => state.term);
   useCatalogForPlan(activePlan);
 
   const graph = useRequisiteGraph(catalog?.courses);
@@ -123,22 +117,20 @@ function TreeRoute() {
     null,
   );
 
-  const coursesByKey = React.useMemo(() => {
-    const map = new Map<string, Course>();
-
-    catalog?.courses.forEach((course) => map.set(courseKey(course), course));
-
-    return map;
-  }, [catalog]);
+  const coursesByKey = useCoursesByKey();
   const resolveCourseKey = React.useCallback(
-    (value: string): string | null => resolveKey(value, coursesByKey),
-    [coursesByKey],
+    (value: string): string | null =>
+      resolveCourseKeyForTerm(value, coursesByKey, term),
+    [coursesByKey, term],
   );
   const sheetCourse = sheetCourseKey
     ? coursesByKey.get(sheetCourseKey) ?? null
     : null;
   const planSelectedSections = React.useMemo(
-    () => collectPlanSelectedSections(activePlan, coursesByKey),
+    () =>
+      planSelectedFromTimetableSections(
+        selectedSectionsFromPlan(activePlan, coursesByKey),
+      ),
     [activePlan, coursesByKey],
   );
 
@@ -219,15 +211,16 @@ function TreeRoute() {
 
   return (
     <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      <AppHeader brandIcon={Network} />
+      <AppHeader />
+      <h1 className="sr-only">Prerequisites</h1>
 
-      <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2">
         <CoursePicker graph={graph} value={focusCode} onSelect={setFocus} />
 
         <div className="flex items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">Depth</span>
           <Select value={depth} onValueChange={(value) => setDepth(value as DepthOption)}>
-            <SelectTrigger className="h-9 w-20" size="sm">
+            <SelectTrigger className="w-20" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -254,7 +247,7 @@ function TreeRoute() {
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(240px,1fr)_auto] border-t pb-16 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] md:grid-rows-1 md:pb-0">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(240px,1fr)_auto] pb-16 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] md:grid-rows-1 md:pb-0">
         <section className="relative min-h-0">
           <TreeCanvas
             graph={graph}
@@ -308,7 +301,7 @@ function TreeRoute() {
           // Re-focus the tree on the clicked requisite, and keep the sheet open
           // on that course when we can resolve it; otherwise just move focus and
           // close the sheet.
-          setFocus(code);
+          setFocus(code.split(":")[0]!);
 
           const key = resolveCourseKey(code);
 
@@ -434,7 +427,7 @@ function TreeCanvas({
 function CenteredCard({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full w-full items-center justify-center p-6">
-      <div className="flex max-w-md flex-col items-center rounded-lg border bg-card p-8 text-center text-card-foreground shadow-sm">
+      <div className="flex max-w-md flex-col items-center text-center">
         {children}
       </div>
     </div>
@@ -508,7 +501,7 @@ function CoursePicker({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="h-9 w-64 justify-between font-normal"
+          className="h-8 w-64 justify-between font-normal"
           disabled={!graph}
         >
           <span className="flex min-w-0 items-center gap-2">
@@ -570,7 +563,7 @@ function LegendPopover() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5">
+        <Button type="button" variant="ghost" size="sm" className="gap-1.5 text-muted-foreground">
           <Info className="size-3.5" />
           Legend
         </Button>
@@ -685,9 +678,6 @@ function FocusPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold">{focusCode}</h2>
-              {offering?.sectionCode && (
-                <Badge variant="secondary">{offering.sectionCode}</Badge>
-              )}
               <CreditBadge offering={offering} />
             </div>
             <p className="mt-1 text-sm text-muted-foreground">{offering?.name ?? focusCode}</p>
@@ -697,10 +687,10 @@ function FocusPanel({
             <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
           )}
 
-          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-            <Badge variant="outline">Requires {requiresCount} courses</Badge>
-            <Badge variant="outline">Required by {requiredByCount} courses</Badge>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Requires {requiresCount} {requiresCount === 1 ? "course" : "courses"} · Required
+            by {requiredByCount} {requiredByCount === 1 ? "course" : "courses"}
+          </p>
 
           {noneConfidence && prereq && (
             <div>
@@ -818,20 +808,6 @@ function firstSentences(text: string, count: number): string {
   return matches.slice(0, count).join(" ").trim();
 }
 
-// ---------------------------------------------------------------------------
-// Course sheet helpers
-//
-// These mirror the local helpers in routes/index.tsx (which are not exported).
-// They are all pure module-scope functions — safe on the SSR path — so the
-// heavy graph chunk stays lazy-loaded.
-// ---------------------------------------------------------------------------
-
-const SECTION_PREFERENCE: SectionCode[] = ["F", "S", "Y"];
-
-function pinnedKey(pinned: PinnedCourse): string {
-  return `${pinned.courseCode}:${pinned.sectionCode}`;
-}
-
 function isCoursePinned(
   plan: Plan,
   code: string,
@@ -842,67 +818,3 @@ function isCoursePinned(
       pinned.courseCode === code && pinned.sectionCode === sectionCode,
   );
 }
-
-/**
- * Resolve a course CODE (or `code:section` key) to a `coursesByKey` key.
- * For a bare code, prefer the F > S > Y offering present in the map.
- */
-function resolveKey(
-  value: string,
-  coursesByKey: Map<string, Course>,
-): string | null {
-  const [code, section] = value.split(":");
-
-  if (section) {
-    return coursesByKey.has(value) ? value : null;
-  }
-
-  for (const preference of SECTION_PREFERENCE) {
-    const candidate = `${code}:${preference}`;
-
-    if (coursesByKey.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
-
-function collectPlanSelectedSections(
-  plan: Plan,
-  coursesByKey: Map<string, Course>,
-): PlanSelectedSection[] {
-  return plan.pinned.flatMap((pinned) => {
-    const course = coursesByKey.get(pinnedKey(pinned));
-
-    if (!course) {
-      return [];
-    }
-
-    return Object.entries(pinned.chosen).flatMap(([teachMethod, sectionName]) => {
-      if (!sectionName) {
-        return [];
-      }
-
-      const section = course.sections.find(
-        (candidate) =>
-          candidate.teachMethod === teachMethod && candidate.name === sectionName,
-      );
-
-      if (!section) {
-        return [];
-      }
-
-      return [
-        {
-          courseKey: pinnedKey(pinned),
-          courseCode: pinned.courseCode,
-          sectionCode: pinned.sectionCode,
-          teachMethod: teachMethod as TeachMethod,
-          section,
-        },
-      ];
-    });
-  });
-}
-
