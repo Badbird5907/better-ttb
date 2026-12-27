@@ -3,6 +3,8 @@ import { create } from "zustand";
 export interface AccountUser {
   id: string;
   email: string;
+  /** Addresses to try for a profile picture, best first. */
+  pictures: string[];
 }
 
 export type SyncStatus =

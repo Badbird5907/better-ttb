@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { AccountAvatar } from "@/components/account/account-avatar";
 import { describeSync } from "@/components/account/sync-label";
 import { Button } from "@/components/ui/button";
 import { leaveDeletedAccount, signOut } from "@/lib/sync/session";
@@ -50,11 +51,14 @@ export function AccountPanel() {
 
   return (
     <div className="grid gap-5">
-      <div className="grid gap-1">
-        <p className="font-medium break-all">{user.email}</p>
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {describeSync(sync)}
-        </p>
+      <div className="flex items-center gap-3">
+        <AccountAvatar user={user} className="size-10 text-base" />
+        <div className="grid min-w-0 gap-1">
+          <p className="font-medium break-all">{user.email}</p>
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {describeSync(sync)}
+          </p>
+        </div>
       </div>
 
       {notice === "unsaved" ? (

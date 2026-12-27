@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { configuredSignInMethods, createAuth } from "@/server/auth";
 import type { AuthEmail } from "@/server/auth-email";
@@ -8,6 +8,7 @@ import { limitAuthRequest } from "@/server/auth-limits";
 import type { Env } from "@/server/env";
 import { MAX_LIBRARY_BYTES, parseLibraryWrite, writeLibrary } from "@/server/library";
 import { createLocalD1 } from "@/server/local-d1";
+import { profilePictures } from "@/server/profile-pictures";
 
 const MIGRATIONS = fileURLToPath(new URL("../../migrations-accounts", import.meta.url));
 const ORIGIN = "https://ttb.example";
@@ -134,6 +135,98 @@ describe("signing in", () => {
 
     const { results } = await env.ACCOUNTS_DB!.prepare("SELECT * FROM library").all();
     expect(results).toHaveLength(0);
+  });
+});
+
+describe("signing in with Google", () => {
+  beforeEach(() => {
+    auth = createAuth(
+      { ...env, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" },
+      async (to, email) => void inbox.push({ to, ...email }),
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Goes to Google and back, as someone whose picture there is `picture`. */
+  async function signInWithGoogle(picture: string, email = "a@b.ca") {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const claims = { sub: "g1", email, email_verified: true, name: "A", picture };
+
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        access_token: "token",
+        token_type: "Bearer",
+        id_token: `${encode({ alg: "none" })}.${encode(claims)}.x`,
+      }),
+    );
+
+    const start = await post("/sign-in/social", { provider: "google", callbackURL: "/" });
+    const { url } = (await start.json()) as { url: string };
+    const state = new URL(url).searchParams.get("state");
+
+    return auth.handler(
+      new Request(`${ORIGIN}/api/auth/callback/google?code=code&state=${state}`, {
+        headers: { Cookie: cookies(start) },
+      }),
+    );
+  }
+
+  it("keeps the picture up to date", async () => {
+    expect((await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/old")))?.user.image).toBe(
+      "https://lh3.googleusercontent.com/old",
+    );
+    expect((await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/new")))?.user.image).toBe(
+      "https://lh3.googleusercontent.com/new",
+    );
+  });
+
+  it("keeps the account's own email when the one at Google changes", async () => {
+    const before = await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/old"));
+    await post("/email-otp/send-verification-otp", { email: "taken@b.ca", type: "sign-in" });
+    await post("/sign-in/email-otp", { email: "taken@b.ca", otp: lastCode() });
+
+    const after = await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/new", "taken@b.ca"));
+
+    expect(after?.user).toMatchObject({
+      id: before!.user.id,
+      email: "a@b.ca",
+      image: "https://lh3.googleusercontent.com/new",
+    });
+  });
+
+  it("adds the picture to an account made with an email code", async () => {
+    await post("/email-otp/send-verification-otp", { email: "a@b.ca", type: "sign-in" });
+    const before = await whoami(await post("/sign-in/email-otp", { email: "a@b.ca", otp: lastCode() }));
+    const after = await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/a"));
+
+    expect(before?.user.image).toBeFalsy();
+    expect(after?.user).toMatchObject({ id: before!.user.id, image: "https://lh3.googleusercontent.com/a" });
+  });
+});
+
+describe("profilePictures", () => {
+  // The hash from Gravatar's documentation.
+  const gravatar =
+    "https://gravatar.com/avatar/84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee?d=404&s=96";
+  const email = " MyEmailAddress@example.com ";
+
+  it("tries Google first, then Gravatar", async () => {
+    const image = "https://lh3.googleusercontent.com/a/x=s96-c";
+
+    expect(await profilePictures({ email, image })).toEqual([image, gravatar]);
+    expect(await profilePictures({ email, image: null })).toEqual([gravatar]);
+  });
+
+  it("ignores a picture that isn't from Google", async () => {
+    for (const image of [
+      "https://evil.example/pixel.gif",
+      "https://googleusercontent.com.evil.example/a",
+      "http://lh3.googleusercontent.com/a",
+      "nonsense",
+    ]) {
+      expect(await profilePictures({ email, image })).toEqual([gravatar]);
+    }
   });
 });
 
