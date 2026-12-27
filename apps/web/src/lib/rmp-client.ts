@@ -1,3 +1,5 @@
+import { DEMO_MODE } from "./demo/mode";
+
 /**
  * Client-side fetcher for the `/api/prof-rating` Rate My Professors lookup, with
  * a module-scoped in-memory cache so the same instructor is only fetched once per
@@ -42,6 +44,7 @@ export async function fetchProfRating(
   lastName: string,
   signal?: AbortSignal,
 ): Promise<RmpLookupResult | null> {
+  if (DEMO_MODE) return null;
   const key = cacheKey(firstName, lastName);
   const cached = cache.get(key);
 

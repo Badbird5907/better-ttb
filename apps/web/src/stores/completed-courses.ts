@@ -1,3 +1,4 @@
+import { workspaceStorage } from "@/lib/demo/mode";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -25,17 +26,7 @@ interface CompletedCoursesActions {
 export type CompletedCoursesStore = PersistedCompletedCoursesState &
   CompletedCoursesActions;
 
-const completedCoursesStorage = createJSONStorage(() => {
-  // Accessing window throws during SSR; createJSONStorage catches it and
-  // disables persistence, matching zustand's default localStorage behavior.
-  const storage = window.localStorage;
-
-  return {
-    getItem: (name: string) => storage.getItem(name),
-    setItem: (name: string, value: string) => storage.setItem(name, value),
-    removeItem: (name: string) => storage.removeItem(name),
-  };
-});
+const completedCoursesStorage = createJSONStorage(workspaceStorage);
 
 export const useCompletedCoursesStore = create<CompletedCoursesStore>()(
   persist(

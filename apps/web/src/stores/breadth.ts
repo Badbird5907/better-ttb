@@ -1,5 +1,6 @@
+import { workspaceStorage } from "@/lib/demo/mode";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 import {
   isBreadthCategory,
@@ -33,6 +34,7 @@ export const useBreadthStore = create<BreadthStore>()(
     {
       name: BREADTH_STORAGE_KEY,
       version: 1,
+      storage: createJSONStorage(workspaceStorage),
       partialize: ({ assignments }) => ({ assignments }),
       merge: (persisted, current) => {
         const stored = (persisted as { assignments?: unknown } | undefined)?.assignments;

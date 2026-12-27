@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DEMO_MODE } from "@/lib/demo/mode";
 import { useActivePlan } from "@/lib/use-active-plan";
 
 /** The header frame every page shares: brand, page nav, and a slot on the right. */
@@ -43,6 +44,8 @@ export function HeaderBar({ children }: { children: React.ReactNode }) {
 export function AppHeader() {
   const posthog = usePostHog();
   const activePlan = useActivePlan();
+  const [demo, setDemo] = React.useState(false);
+  React.useEffect(() => setDemo(DEMO_MODE), []);
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareUrl, setShareUrl] = React.useState("");
   const [shareError, setShareError] = React.useState<string | null>(null);
@@ -51,7 +54,7 @@ export function AppHeader() {
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
 
   async function sharePlan() {
-    if (sharing) {
+    if (sharing || DEMO_MODE) {
       return;
     }
 
@@ -105,14 +108,15 @@ export function AppHeader() {
           size="sm"
           className="hidden md:inline-flex"
           onClick={sharePlan}
-          disabled={sharing}
+          disabled={sharing || demo}
+          title={demo ? "Sharing is off in Demo Mode" : undefined}
         >
           <Share2 />
           <span className="sr-only lg:not-sr-only">Share</span>
         </Button>
         <MoreMenu
           onShare={() => void sharePlan()}
-          sharing={sharing}
+          sharing={sharing || demo}
           triggerRef={moreButtonRef}
         />
       </HeaderBar>

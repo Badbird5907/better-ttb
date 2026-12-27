@@ -1,3 +1,4 @@
+import { workspaceStorage } from "@/lib/demo/mode";
 import { programInYear, programKey, type CalendarYear } from "@/lib/degree/calendar";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -33,17 +34,7 @@ interface DegreePlanActions {
 
 export type DegreePlanStore = PersistedDegreePlanState & DegreePlanActions;
 
-const degreePlanStorage = createJSONStorage(() => {
-  // Accessing window throws during SSR; createJSONStorage catches it and
-  // disables persistence, matching zustand's default localStorage behavior.
-  const storage = window.localStorage;
-
-  return {
-    getItem: (name: string) => storage.getItem(name),
-    setItem: (name: string, value: string) => storage.setItem(name, value),
-    removeItem: (name: string) => storage.removeItem(name),
-  };
-});
+const degreePlanStorage = createJSONStorage(workspaceStorage);
 
 export const useDegreePlanStore = create<DegreePlanStore>()(
   persist(

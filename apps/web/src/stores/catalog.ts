@@ -1,3 +1,4 @@
+import { DEMO_MODE } from "@/lib/demo/mode";
 import type {
   CatalogDeltaCursor,
   CatalogUpdatesResponse,
@@ -91,6 +92,10 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       );
     }
 
+    if (DEMO_MODE) {
+      return Promise.resolve({ course, updatedAt: catalog.scrapedAt, cached: true });
+    }
+
     const requestedSessionsKey =
       current.sessionsKey ?? normalizeSessions(catalog.sessions).join(",");
     const refreshKey = `${requestedSessionsKey}:${course.id}`;
@@ -155,6 +160,20 @@ async function loadCatalog(
   const currentAtStart = get();
   const hasCurrentCatalog =
     currentAtStart.sessionsKey === key && currentAtStart.catalog !== null;
+  if (DEMO_MODE) {
+    if (hasCurrentCatalog) return;
+    set({ status: "loading", catalog: null, sessionsKey: key, error: null });
+    try {
+      const { demoCatalog } = await import("@/lib/demo/catalog");
+      if (get().sessionsKey === key) {
+        setCatalogReady(set, demoCatalog(normalizedSessions), null, key, null, null);
+        set({ lastCheckedAt: new Date().toISOString() });
+      }
+    } catch {
+      if (get().sessionsKey === key) set({ status: "error", error: "Couldn’t load the demo catalog." });
+    }
+    return;
+  }
   const cached = await readCachedCatalog(key);
 
   if (cached && !hasCurrentCatalog) {

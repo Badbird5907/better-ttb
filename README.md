@@ -25,6 +25,18 @@ Science course timetables, running on Cloudflare Workers.
   devices. Signed out, everything stays in the browser.
 - Light / dark / system theme with no-flash startup.
 
+## Developer tools
+
+Press **↑ ↑ ↓ ↓ ← → ← →** on any page, then open the wrench in the lower
+right. The shortcut works while course search has focus. Choose **Hide wrench**
+to hide it again after leaving Demo Mode.
+
+**Demo Mode** reloads the tab with sample plans, courses, grades and programs.
+It uses a simulated timetable catalog, the public program calendars and campus
+map, and separate tab storage. Account sync and link sharing are disabled.
+Turn it off to return to your own plans. You can resume the demo in the same
+tab, reset its sample data, or start with an empty demo to test onboarding.
+
 ## Setup
 
 This repo uses pnpm (pinned via the `packageManager` field). If pnpm isn't on

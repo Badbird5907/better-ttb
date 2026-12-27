@@ -1,5 +1,6 @@
+import { workspaceStorage } from "@/lib/demo/mode";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 import { defaultTermForDate, isTerm } from "@/lib/term";
 import type { Term } from "@/lib/timetable";
@@ -31,6 +32,7 @@ export const useTermStore = create<TermStore>()(
     {
       name: TERM_STORAGE_KEY,
       version: 1,
+      storage: createJSONStorage(workspaceStorage),
       partialize: ({ term, searchBothTerms }) => ({ term, searchBothTerms }),
       // Runs even when nothing is stored, which is how a first visit gets the
       // term that fits the calendar.

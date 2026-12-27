@@ -1,3 +1,4 @@
+import { workspaceStorage } from "@/lib/demo/mode";
 import { DEFAULT_RULES, type RuleConfig } from "@better-ttb/generator";
 import type { SectionCode, TeachMethod } from "@better-ttb/shared";
 import { FALL_2026, WINTER_2027, YEAR } from "@better-ttb/shared";
@@ -135,7 +136,7 @@ let suppressPersistWrite = false;
 const planStorage = createJSONStorage(() => {
   // Accessing window throws during SSR; createJSONStorage catches it and
   // disables persistence, matching zustand's default localStorage behavior.
-  const storage = window.localStorage;
+  const storage = workspaceStorage();
 
   return {
     getItem: (name: string) => storage.getItem(name),

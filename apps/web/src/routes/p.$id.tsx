@@ -1,3 +1,4 @@
+import { DEMO_MODE } from "@/lib/demo/mode";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { usePostHog } from "@posthog/react";
 import type { Course } from "@better-ttb/shared";
@@ -49,6 +50,11 @@ function SharedPlanRoute() {
       setError(null);
 
       try {
+        if (DEMO_MODE) {
+          const { samplePlans } = await import("@/lib/demo/workspace");
+          if (!cancelled) setPlan(samplePlans()[0]!);
+          return;
+        }
         const response = await fetch(`/api/share/${id}`);
 
         if (!response.ok) {

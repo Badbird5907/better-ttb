@@ -7,6 +7,8 @@ import {
 } from "@tanstack/react-router";
 import { PostHogProvider } from "@posthog/react";
 
+import { DeveloperTools } from "@/components/developer-tools";
+import { DEMO_MODE } from "@/lib/demo/mode";
 import { AccountDialogs } from "@/components/account/account-dialogs";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -32,6 +34,7 @@ export const Route = createRootRoute({
 function RootComponent() {
   // Client-only: keep plans in sync with other tabs, and with the account.
   useEffect(() => {
+    if (DEMO_MODE) return;
     let disposed = false;
     const unsubscribers: Array<() => void> = [];
 
@@ -53,6 +56,7 @@ function RootComponent() {
     <RootDocument>
       <Outlet />
       <AccountDialogs />
+      <DeveloperTools />
     </RootDocument>
   );
 }
@@ -72,6 +76,12 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
             defaults: "2025-05-24",
             capture_exceptions: true,
             debug: import.meta.env.DEV,
+            ...(DEMO_MODE && {
+              persistence: "memory" as const,
+              opt_out_capturing_by_default: true,
+              consent_persistence_name: "better-ttb-demo-consent",
+              disable_session_recording: true,
+            }),
           }}
         >
           <TooltipProvider>{children}</TooltipProvider>

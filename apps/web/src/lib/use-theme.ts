@@ -1,3 +1,4 @@
+import { DEMO_MODE, workspaceStorage } from "./demo/mode";
 import * as React from "react";
 
 import {
@@ -9,7 +10,7 @@ import {
 } from "@/lib/theme";
 
 /**
- * Reads and persists the theme in localStorage, applies the html class, and
+ * Reads and persists the workspace theme, applies the html class, and
  * keeps the resolved theme in sync when following the system preference.
  */
 export function useTheme(): {
@@ -25,6 +26,7 @@ export function useTheme(): {
   // Follow theme changes made in other tabs; the storage event only fires in
   // tabs that did not perform the write.
   React.useEffect(() => {
+    if (DEMO_MODE) return;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== THEME_STORAGE_KEY) {
         return;
@@ -55,7 +57,7 @@ export function useTheme(): {
     setThemeState(next);
 
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, next);
+      workspaceStorage().setItem(THEME_STORAGE_KEY, next);
     } catch {
       // ignore storage failures (private mode, etc.)
     }

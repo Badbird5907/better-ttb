@@ -1,3 +1,5 @@
+import { DEMO_KEY, workspaceStorage } from "./demo/mode";
+
 export type Theme = "light" | "dark" | "system";
 
 export const THEME_STORAGE_KEY = "better-ttb:theme";
@@ -11,7 +13,7 @@ export const THEMES: Theme[] = ["light", "dark", "system"];
 export const THEME_INIT_SCRIPT = `(() => {
   try {
     var key = "${THEME_STORAGE_KEY}";
-    var stored = localStorage.getItem(key);
+    var stored = (sessionStorage.getItem("${DEMO_KEY}") === "1" ? sessionStorage : localStorage).getItem(key);
     var theme = stored === "light" || stored === "dark" ? stored : "system";
     var dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.classList.toggle("dark", dark);
@@ -28,7 +30,7 @@ export function readStoredTheme(): Theme {
     return "system";
   }
 
-  const stored = localStorage.getItem(THEME_STORAGE_KEY);
+  const stored = workspaceStorage().getItem(THEME_STORAGE_KEY);
   return isTheme(stored) ? stored : "system";
 }
 
