@@ -2,12 +2,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DegreeProgram, ProgramCatalog } from "@better-ttb/shared";
+import type { Course, DegreeProgram, ProgramCatalog } from "@better-ttb/shared";
 import { evaluateProgram, parseCompletionRequirements } from "@better-ttb/shared";
 
 import { creditWeightsFromCompleted } from "@/components/completed-courses/utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import * as inProgress from "@/lib/degree/in-progress";
+import { buildRequisiteGraph } from "@/lib/requisites/graph";
 import * as completedStore from "@/stores/completed-courses";
+import * as degreeStore from "@/stores/degree";
 import { ProgramCard, ProgramProgressSummary } from "./program-card";
 import { ProgramYearDialog } from "./program-year-dialog";
 
@@ -221,5 +224,127 @@ describe("archived program card", () => {
     expect(html).toContain("when you first enrolled in this program");
     expect(html).toContain("Degree Explorer");
     expect(html).toContain(archived.url);
+  });
+});
+
+describe("Engineering program card", () => {
+  const catalog: ProgramCatalog = JSON.parse(
+    readFileSync(new URL("../../../public/programs/engineering.json", import.meta.url), "utf8"),
+  );
+  const civil = catalog.programs.find((entry) => entry.id === "AECIVBASC")!;
+  const certificate = catalog.programs.find((entry) => entry.id === "AECERCYSE")!;
+  // Synthetic choice to exercise fractional weights inside a nested requirement.
+  const choice: DegreeProgram = {
+    ...civil,
+    completion: {
+      ...civil.completion!,
+      sections: [{
+        label: "Year 1",
+        credits: null,
+        clauses: [{
+          index: null,
+          advisory: false,
+          credits: 1,
+          text: "Civil Engineering courses",
+          courses: ["CIV100H1", "CIV191H1", "CIV201H1"],
+          req: {
+            kind: "allOf",
+            items: [
+              { kind: "course", code: "CIV100H1" },
+              {
+                kind: "chooseCredits",
+                credits: 0.5,
+                from: [
+                  { kind: "course", code: "CIV191H1" },
+                  { kind: "course", code: "CIV201H1" },
+                ],
+              },
+            ],
+          },
+        }],
+      }],
+    },
+  };
+  const graph = buildRequisiteGraph(
+    Object.entries({ APS100H1: 0.15, CIV191H1: 0.15, CIV201H1: 0.2 }).map(
+      ([code, maxCredit]) => ({ code, maxCredit, sectionCode: "F" } as Course),
+    ),
+  );
+
+  function render(
+    entry: DegreeProgram,
+    courses: Record<string, number | null> = {},
+    pinned: string[] = [],
+  ) {
+    const initial = completedStore.useCompletedCoursesStore.getInitialState();
+    const completed = vi.spyOn(completedStore, "useCompletedCoursesStore")
+      .mockImplementation((select) => select({ ...initial, courses }));
+    const pending = vi.spyOn(inProgress, "useInProgressCourseCodes").mockReturnValue(pinned);
+    try {
+      return renderToStaticMarkup(
+        <TooltipProvider>
+          <ProgramCard program={entry} defaultExpanded graph={graph} onOpenCourse={() => {}} />
+        </TooltipProvider>,
+      );
+    } finally {
+      pending.mockRestore();
+      completed.mockRestore();
+    }
+  }
+
+  it("links to the current calendar and reports checks without a degree total", () => {
+    const html = render(civil, { APS100H1: 85 }, ["APS100H1", "CIV191H1", "CIV282H1"]);
+    expect(html).toContain("2026–27 Engineering calendar");
+    expect(html).toContain(
+      'href="https://engineering.calendar.utoronto.ca/undergraduate-program-civil-engineering-aecivbasc"',
+    );
+    expect(html).not.toContain("Requirements year");
+    expect(html).not.toContain("Degree Explorer");
+    expect(html).not.toContain("calendar PDF");
+    expect(html).toContain("planning only");
+    expect(html).toMatch(/1\/\d+ requirements checked/);
+    expect(html).not.toContain("credits counted");
+    expect(html).not.toContain('role="progressbar"');
+    // The calendar overrides APS100's offering and supplies the missing CIV282 weight.
+    expect(html).toContain("0.25 / 0.25 cr");
+    expect(html).toContain("+0.35 cr in progress");
+  });
+
+  it("keeps approval rules hand-checkable on Engineering certificates", () => {
+    const initial = degreeStore.useDegreePlanStore.getInitialState();
+    const manualOverrides = { [certificate.id]: ["0.1"] };
+    const plan = vi.spyOn(degreeStore, "useDegreePlanStore")
+      .mockImplementation((select) => select({ ...initial, manualOverrides }));
+    try {
+      const html = render(certificate);
+      expect(html).toContain("2026–27 Engineering calendar");
+      expect(html).toContain("approval of Director");
+      expect(html).toContain("1/2 requirements checked");
+      expect(html).toContain("Marked done");
+      expect(html).toContain("Clear 1 manual check");
+    } finally {
+      plan.mockRestore();
+    }
+  });
+
+  it("uses actual offering weights for completed and pinned choices", () => {
+    const html = render(choice, { CIV191H1: 76 }, ["CIV201H1"]);
+    expect(html).toContain("0.15 / 1.0 cr");
+    expect(html).toContain("+0.2 cr in progress");
+    // An H course worth 0.15 must not turn the nested 0.5-credit choice green.
+    expect(html).not.toContain("Fulfilled:");
+  });
+
+  it("does not infer Engineering weights from the H suffix for unlisted courses", () => {
+    expect(render(choice, {}, ["CIV100H1"])).not.toContain("cr in progress");
+  });
+
+  it("keeps A&S code-based weights even when the graph has a different weight", () => {
+    const arts = {
+      ...program,
+      completion: parseCompletionRequirements("<p>1. CIV191H1</p>"),
+    };
+    expect(render(arts, { CIV191H1: 78 })).toContain("0.5 / 0.5 cr");
+    expect(render(arts, {}, ["CIV191H1"])).toContain("+0.5 in progress");
   });
 });

@@ -7,6 +7,7 @@ import type {
 import MiniSearch from "minisearch";
 
 import { stripHtml } from "@/lib/sanitize";
+import type { Faculty } from "@/stores/term";
 
 export interface CourseSearchDocument {
   id: string;
@@ -30,7 +31,8 @@ export const ENGINEERING_ELECTIVES: Readonly<Record<string, string>> = {
 const ENGINEERING_ELECTIVE_CODES = Object.keys(ENGINEERING_ELECTIVES);
 
 export interface CourseSearchFilters {
-  faculty: "all" | "ARTSC" | "APSC";
+  /** Default browsing scope. Shared pickers leave this at "all". */
+  faculty: "all" | Faculty;
   engineeringElectives: string[];
   fitsSchedule: boolean;
   departments: string[];
@@ -112,6 +114,22 @@ export function createCourseSearch(courses: Course[]): CourseSearchIndex {
   };
 }
 
+export function getSearchFaculty(
+  query: string,
+  filters: CourseSearchFilters,
+): CourseSearchFilters["faculty"] {
+  // Departments and credit requirements can reach outside the home faculty.
+  if (
+    query.trim() ||
+    filters.departments.length ||
+    filters.breadthCodes.length ||
+    filters.engineeringElectives.length
+  ) {
+    return "all";
+  }
+  return filters.faculty;
+}
+
 export function searchCourses(
   searchIndex: CourseSearchIndex,
   query: string,
@@ -119,19 +137,28 @@ export function searchCourses(
   scheduleFit?: (course: Course) => boolean,
 ): Course[] {
   const trimmedQuery = query.trim();
-  const candidates =
-    trimmedQuery.length === 0
-      ? searchIndex.courses
-      : searchIndex.index
-          .search(trimmedQuery, {
-            boost: { code: 4, name: 2, description: 1 },
-            fuzzy: 0.2,
-            prefix: true,
-          })
-          .map((result) => searchIndex.byId.get(String(result.id)))
-          .filter((course): course is Course => course !== undefined);
+  const code = /^[a-z]{3,4}\s*\d{2,3}(?:[hy]\d?)?$/i.test(trimmedQuery)
+    ? trimmedQuery.replace(/\s+/g, "").toUpperCase()
+    : null;
+  const candidates = trimmedQuery
+    ? searchIndex.index
+        .search(code ?? trimmedQuery)
+        .map((result) => searchIndex.byId.get(String(result.id)))
+        .filter((course): course is Course => course !== undefined)
+    : searchIndex.courses;
 
-  return filterCourses(candidates, filters, scheduleFit);
+  if (code) {
+    // Keep all offerings ahead of fuzzy hits and mentions in other descriptions.
+    candidates.sort(
+      (a, b) => Number(b.code.startsWith(code)) - Number(a.code.startsWith(code)),
+    );
+  }
+
+  return filterCourses(
+    candidates,
+    { ...filters, faculty: getSearchFaculty(query, filters) },
+    scheduleFit,
+  );
 }
 
 export function filterCourses(
@@ -175,7 +202,6 @@ export function hasActiveFilters(filters: CourseSearchFilters): boolean {
 
 export function countActiveFilters(filters: CourseSearchFilters): number {
   return (
-    (filters.faculty === "all" ? 0 : 1) +
     filters.engineeringElectives.length +
     Number(filters.fitsSchedule) +
     filters.departments.length +

@@ -7,7 +7,11 @@ import type { Term } from "@/lib/timetable";
 
 export const TERM_STORAGE_KEY = "better-ttb:term:v1";
 
+export type Faculty = "ARTSC" | "APSC";
+
 interface TermStore {
+  faculty: Faculty;
+  setFaculty: (faculty: Faculty) => void;
   term: Term;
   setTerm: (term: Term) => void;
   /** Whether course search lists both terms instead of only `term`. */
@@ -24,6 +28,8 @@ export const useTermStore = create<TermStore>()(
     (set) => ({
       // Must match the server render; `merge` swaps in the real value once the
       // client reads storage.
+      faculty: "ARTSC",
+      setFaculty: (faculty) => set({ faculty }),
       term: "fall",
       setTerm: (term) => set({ term }),
       searchBothTerms: false,
@@ -33,16 +39,17 @@ export const useTermStore = create<TermStore>()(
       name: TERM_STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(workspaceStorage),
-      partialize: ({ term, searchBothTerms }) => ({ term, searchBothTerms }),
+      partialize: ({ faculty, term, searchBothTerms }) => ({ faculty, term, searchBothTerms }),
       // Runs even when nothing is stored, which is how a first visit gets the
       // term that fits the calendar.
       merge: (persisted, current) => {
         const stored = persisted as
-          | { term?: unknown; searchBothTerms?: unknown }
+          | { faculty?: unknown; term?: unknown; searchBothTerms?: unknown }
           | undefined;
 
         return {
           ...current,
+          faculty: stored?.faculty === "APSC" ? "APSC" : "ARTSC",
           term: isTerm(stored?.term)
             ? stored.term
             : defaultTermForDate(new Date()),

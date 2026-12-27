@@ -1,5 +1,5 @@
 /**
- * Degree programs: types for the U of T Arts & Science program catalogue, a
+ * Degree programs: types for U of T program catalogues, a
  * parser for the calendar's "completion requirements" HTML, and a deterministic
  * progress evaluator.
  *
@@ -18,6 +18,7 @@
 // ---------------------------------------------------------------------------
 
 export type ProgramType =
+  | "engineering"
   | "specialist"
   | "major"
   | "minor"
@@ -1909,9 +1910,12 @@ function claimReq(
   // matches lets a sibling's course also satisfy a nested subject pool.
   const start = state.earned;
   switch (node.kind) {
-    case "course":
-      takeCourse(node, node.code, state, completed, cap);
-      return state.earned > start ? "met" : "unmet";
+    case "course": {
+      // A mandatory zero-credit course still needs to be completed.
+      const before = state.claimed.length;
+      takeCourse(node, node.code, state, completed, cap === 0 ? null : cap);
+      return state.claimed.length > before ? "met" : "unmet";
+    }
 
     case "allOf": {
       // Reserve named alternatives before a flexible pool can consume them.
@@ -2186,8 +2190,9 @@ export function requirementAccepts(req: ProgramReq, code: string): boolean {
 export function evaluateRequirement(
   req: ProgramReq,
   completedCodes: Iterable<string>,
+  weights: Readonly<Record<string, number | null>> = {},
 ): ClauseStatus {
-  return claimMatches(req, new Set(completedCodes), {}, null).status;
+  return claimMatches(req, new Set(completedCodes), weights, null).status;
 }
 
 /**

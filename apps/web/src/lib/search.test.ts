@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 
 import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
 import { createScheduleFitFilter } from "./schedule-fit";
+import { splitResultsByTerm } from "./term";
+import { courseKey } from "./timetable";
 import {
   DEFAULT_SEARCH_FILTERS,
   type CourseSearchFilters,
@@ -17,6 +19,7 @@ import {
   createCourseSearch,
   getCourseBreadthCodes,
   getEngineeringElectives,
+  getSearchFaculty,
   hasActiveFilters,
   searchCourses,
 } from "./search";
@@ -120,8 +123,54 @@ describe("faculty and schedule filters", () => {
     expect(hasActiveFilters(DEFAULT_SEARCH_FILTERS)).toBe(false);
     expect(search({})).toEqual([arts, engineering]);
     expect(search({ faculty: "ARTSC" })).toEqual([arts]);
-    expect(search({ faculty: "APSC", levels: ["500"] }, "APS")).toEqual([engineering]);
+    expect(search({ faculty: "APSC" }, "  ")).toEqual([engineering]);
     expect(search({ levels: ["500"] })).toEqual([engineering]);
+    expect(search({ faculty: "ARTSC", levels: ["500"] })).toEqual([]);
+    expect(search({ faculty: "APSC", levels: ["500"] })).toEqual([engineering]);
+  });
+
+  it("excludes the browse faculty from active filter counts", () => {
+    const filters = { ...DEFAULT_SEARCH_FILTERS, faculty: "APSC" } as const;
+    expect(getSearchFaculty("", filters)).toBe("APSC");
+    expect(hasActiveFilters(filters)).toBe(false);
+    expect(countActiveFilters({ ...filters, fitsSchedule: true })).toBe(1);
+    expect(getSearchFaculty("", { ...filters, fitsSchedule: true })).toBe("APSC");
+    expect(getSearchFaculty("python", filters)).toBe("all");
+    expect(getSearchFaculty("", { ...filters, departments: ["CSC"] })).toBe("all");
+  });
+
+  it("searches both faculties by text, code, department and breadth", () => {
+    expect(search({ faculty: "ARTSC" }, "programming")).toEqual([arts, engineering]);
+    expect(search({ faculty: "APSC" }, "csc108")).toEqual([arts]);
+    expect(search({ faculty: "ARTSC" }, "APS501H1")).toEqual([engineering]);
+    expect(search({ faculty: "APSC", departments: ["CSC"] })).toEqual([arts]);
+    expect(search({ faculty: "ARTSC", departments: ["APS"] })).toEqual([engineering]);
+    expect(search({ faculty: "APSC", breadthCodes: ["BR=5"] })).toEqual([arts]);
+    expect(search({ faculty: "ARTSC", levels: ["100"] }, "APS501H1")).toEqual([]);
+  });
+
+  it("puts every exact offering above code mentions and preserves term scope", () => {
+    const mention = {
+      ...arts,
+      name: "APS501H1 APS501H1 APS501H1",
+      cmCourseInfo: { ...csc108Course.cmCourseInfo!, description: "APS501H1" },
+    };
+    const winter: Course = { ...engineering, id: "APS501H1-S", sectionCode: "S" };
+    const courses = [mention, engineering, winter];
+    const index = createCourseSearch(courses);
+    const byKey = new Map(courses.map((course) => [courseKey(course), course]));
+
+    for (const query of ["aps501h1", "APS501", " APS 501 "]) {
+      const results = searchCourses(index, query, {
+        ...DEFAULT_SEARCH_FILTERS,
+        faculty: "ARTSC",
+      });
+      expect(results).toEqual([engineering, winter, mention]);
+      expect(splitResultsByTerm(results, byKey, "winter")).toEqual({
+        inTerm: [winter],
+        otherTermOnly: 1,
+      });
+    }
   });
 
   it("matches any selected Engineering elective across both faculties", () => {
@@ -130,9 +179,9 @@ describe("faculty and schedule filters", () => {
     expect(search({ engineeringElectives: ["HSS"] })).toEqual([arts]);
     expect(search({ engineeringElectives: ["NSC"] })).toEqual([engineering]);
     expect(search({ engineeringElectives: ["NSC", "HSS"] })).toEqual([arts, engineering]);
-    expect(search({ ...cs, faculty: "APSC" })).toEqual([engineering]);
+    expect(search({ ...cs, faculty: "APSC" })).toEqual([arts, engineering]);
     expect(search({ ...cs, breadthCodes: ["BR=5"] })).toEqual([arts]);
-    expect(search({ faculty: "ARTSC", engineeringElectives: ["NSC"] })).toEqual([]);
+    expect(search({ faculty: "ARTSC", engineeringElectives: ["NSC"] })).toEqual([engineering]);
   });
 
   it("deduplicates only recognized APSC electives and keeps breadth separate", () => {

@@ -48,6 +48,7 @@ import {
   getCourseBreadthCodes,
   getCourseDeliveryModes,
   getEngineeringElectives,
+  getSearchFaculty,
   hasActiveFilters,
   hasAvailableSpace,
   searchCourses,
@@ -92,7 +93,7 @@ import {
   type Plan,
   usePlanStore,
 } from "@/stores/plan";
-import { useTermStore } from "@/stores/term";
+import { type Faculty, useTermStore } from "@/stores/term";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -109,13 +110,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -134,6 +128,11 @@ export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: "Search · better-ttb" }] }),
   component: Home,
 });
+
+const FACULTY_LABELS: Record<Faculty, string> = {
+  ARTSC: "Arts & Science",
+  APSC: "Engineering",
+};
 
 const RESULT_ROW_HEIGHT = 64;
 const RESULT_OVERSCAN = 5;
@@ -169,14 +168,33 @@ function Home() {
   const choose = usePlanStore((state) => state.choose);
   const clearChoice = usePlanStore((state) => state.clearChoice);
   const activePlan = useActivePlan();
+  const faculty = useTermStore((state) => state.faculty);
   const term = useTermStore((state) => state.term);
   const setTerm = useTermStore((state) => state.setTerm);
   const bothTerms = useTermStore((state) => state.searchBothTerms);
   const setBothTerms = useTermStore((state) => state.setSearchBothTerms);
   const [query, setQuery] = React.useState("");
   const debouncedQuery = useDebouncedValue(query, 100);
-  const [requestedFilters, setFilters] =
-    React.useState<CourseSearchFilters>(DEFAULT_SEARCH_FILTERS);
+  const [requestedFilters, setFilters] = React.useState<CourseSearchFilters>({
+    ...DEFAULT_SEARCH_FILTERS,
+    faculty,
+  });
+  const [previousFaculty, setPreviousFaculty] = React.useState(faculty);
+  const scope = getSearchFaculty(debouncedQuery, requestedFilters);
+  if (faculty !== previousFaculty) {
+    // Clear hidden requirements before rendering results for the new faculty.
+    setPreviousFaculty(faculty);
+    setFilters({
+      ...requestedFilters,
+      faculty,
+      breadthCodes: [],
+      engineeringElectives: [],
+    });
+  } else if (scope === "all" && requestedFilters.faculty !== faculty) {
+    // Clearing a cross-faculty search should return to the home catalog.
+    setFilters({ ...requestedFilters, faculty });
+  }
+
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const searchCourseParam = search.course;
@@ -472,16 +490,16 @@ function Home() {
                 query={query}
                 filters={filters}
                 canCheckSchedule={canCheckSchedule}
-                onFacultyChange={(faculty) =>
-                  setFilters((current) => ({ ...current, faculty }))
-                }
+                faculty={faculty}
                 departments={departments}
                 levels={levels}
                 breadthOptions={breadthOptions}
                 creditOptions={creditOptions}
                 onQueryChange={setQuery}
                 onSearchKeyDown={handleSearchKeyDown}
-                onClearFilters={() => setFilters(DEFAULT_SEARCH_FILTERS)}
+                onClearFilters={() =>
+                  setFilters({ ...DEFAULT_SEARCH_FILTERS, faculty: filters.faculty })
+                }
                 onToggleArrayFilter={toggleArrayFilter}
                 onInstructorChange={(instructor) =>
                   setFilters((current) => ({ ...current, instructor }))
@@ -495,9 +513,16 @@ function Home() {
                 error={error}
                 term={term}
                 results={results}
+                faculty={faculty}
+                scope={scope}
+                onBrowseFaculty={(next) =>
+                  setFilters((current) => ({ ...current, faculty: next }))
+                }
                 bothTerms={bothTerms}
                 onBothTermsChange={setBothTerms}
-                otherTermOnly={narrowed && !bothTerms ? otherTermOnly : 0}
+                otherTermOnly={
+                  !bothTerms && (narrowed || !results.length) ? otherTermOnly : 0
+                }
                 onShowOtherTerm={() => setTerm(otherTerm(term))}
                 activePlan={activePlan}
                 activeIndex={activeIndex}
@@ -589,7 +614,7 @@ function SearchPanel({
   query,
   filters,
   canCheckSchedule,
-  onFacultyChange,
+  faculty,
   departments,
   levels,
   breadthOptions,
@@ -604,7 +629,7 @@ function SearchPanel({
   query: string;
   filters: CourseSearchFilters;
   canCheckSchedule: boolean;
-  onFacultyChange: (faculty: CourseSearchFilters["faculty"]) => void;
+  faculty: Faculty;
   departments: CatalogDepartment[];
   levels: string[];
   breadthOptions: string[];
@@ -639,29 +664,6 @@ function SearchPanel({
       </Command>
 
       <div className="-mx-2 flex flex-wrap items-center">
-        <Select
-          value={filters.faculty}
-          onValueChange={(faculty) =>
-            onFacultyChange(faculty as CourseSearchFilters["faculty"])
-          }
-        >
-          <SelectTrigger
-            aria-label="Faculty"
-            size="sm"
-            className={cn(
-              "gap-1 border-0 px-2 font-medium shadow-none hover:bg-accent dark:bg-transparent",
-              filters.faculty === "all" && "text-muted-foreground",
-            )}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" align="start">
-            <SelectItem value="all">All faculties</SelectItem>
-            <SelectItem value="ARTSC">Arts &amp; Science</SelectItem>
-            <SelectItem value="APSC">Engineering</SelectItem>
-          </SelectContent>
-        </Select>
-
         <FilterChip label="Department" count={filters.departments.length}>
           <DepartmentOptions
             departments={departments}
@@ -718,47 +720,66 @@ function SearchPanel({
           </FilterGroup>
         </FilterChip>
 
-        <FilterChip label="Breadth" count={filters.breadthCodes.length}>
-          <div className="space-y-1">
-            {breadthOptions.map((breadth) => (
-              <CheckRow
-                key={breadth}
-                label={formatBreadth(breadth)}
-                checked={filters.breadthCodes.includes(breadth)}
-                onCheckedChange={() => onToggleArrayFilter("breadthCodes", breadth)}
-              />
-            ))}
-          </div>
-        </FilterChip>
-
-        <FilterChip label="Electives" count={filters.engineeringElectives.length}>
-          <FilterGroup title="Engineering electives">
-            {Object.entries(ENGINEERING_ELECTIVES).map(([code, label]) => (
-              <CheckRow
-                key={code}
-                label={label}
-                detail={code}
-                checked={filters.engineeringElectives.includes(code)}
-                onCheckedChange={() =>
-                  onToggleArrayFilter("engineeringElectives", code)
-                }
-              />
-            ))}
-          </FilterGroup>
-          <p className="text-xs text-muted-foreground">
-            Courses from either faculty can count toward these requirements.
-          </p>
-        </FilterChip>
+        {faculty === "ARTSC" ? (
+          <FilterChip label="Breadth" count={filters.breadthCodes.length}>
+            <div className="space-y-1">
+              {breadthOptions.map((breadth) => (
+                <CheckRow
+                  key={breadth}
+                  label={formatBreadth(breadth)}
+                  checked={filters.breadthCodes.includes(breadth)}
+                  onCheckedChange={() => onToggleArrayFilter("breadthCodes", breadth)}
+                />
+              ))}
+            </div>
+          </FilterChip>
+        ) : (
+          <FilterChip label="Electives" count={filters.engineeringElectives.length}>
+            <FilterGroup title="Engineering electives">
+              {Object.entries(ENGINEERING_ELECTIVES).map(([code, label]) => (
+                <CheckRow
+                  key={code}
+                  label={label}
+                  detail={code}
+                  checked={filters.engineeringElectives.includes(code)}
+                  onCheckedChange={() =>
+                    onToggleArrayFilter("engineeringElectives", code)
+                  }
+                />
+              ))}
+            </FilterGroup>
+            <p className="text-xs text-muted-foreground">
+              Courses from either faculty can count toward these requirements.
+            </p>
+          </FilterChip>
+        )}
 
         <FilterChip
           label="Schedule"
           count={
             filters.days.length +
+            Number(filters.fitsSchedule) +
             (filters.availableSpace ? 1 : 0) +
             (filters.waitlistable ? 1 : 0) +
             (filters.instructor.trim() ? 1 : 0)
           }
         >
+          <div className="space-y-1 pb-2">
+            <SwitchRow
+              label="Fits my schedule"
+              disabled={!canCheckSchedule}
+              describedBy="schedule-fit-hint"
+              checked={filters.fitsSchedule}
+              onCheckedChange={(checked) =>
+                onBooleanFilterChange("fitsSchedule", checked)
+              }
+            />
+            <p id="schedule-fit-hint" className="text-xs text-muted-foreground">
+              {canCheckSchedule
+                ? "Checks for time conflicts with sections you chose manually."
+                : "Select a section manually to check for time conflicts."}
+            </p>
+          </div>
           <FilterGroup title="Days with meetings">
             <div className="grid grid-cols-2 gap-2">
               {DAY_FILTERS.map((day) => (
@@ -801,30 +822,6 @@ function SearchPanel({
             Clear {activeFilterCount === 1 ? "filter" : "filters"}
           </Button>
         )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <label
-          className={cn(
-            "flex min-h-6 items-center gap-2 text-sm font-medium",
-            canCheckSchedule ? "cursor-pointer" : "text-muted-foreground",
-          )}
-        >
-          <Switch
-            disabled={!canCheckSchedule}
-            checked={filters.fitsSchedule}
-            aria-describedby="schedule-fit-hint"
-            onCheckedChange={(checked) =>
-              onBooleanFilterChange("fitsSchedule", checked)
-            }
-          />
-          Fits my schedule
-        </label>
-        <p id="schedule-fit-hint" className="text-xs text-muted-foreground">
-          {canCheckSchedule
-            ? "Checks only for time conflicts with sections you chose manually."
-            : "Select a section manually to check for time conflicts."}
-        </p>
       </div>
     </div>
   );
@@ -953,17 +950,42 @@ function CheckRow({
 function SwitchRow({
   label,
   checked,
+  disabled,
+  describedBy,
   onCheckedChange,
 }: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
+  describedBy?: string;
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3 text-sm">
+    <label
+      className={cn(
+        "flex items-center justify-between gap-3 text-sm",
+        disabled ? "text-muted-foreground" : "cursor-pointer",
+      )}
+    >
       <span>{label}</span>
-      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onCheckedChange={onCheckedChange}
+      />
     </label>
+  );
+}
+
+function FacultyLabel({ faculty }: { faculty: Faculty }) {
+  return (
+    <>
+      <span className="sr-only sm:not-sr-only">{FACULTY_LABELS[faculty]}</span>
+      <span className="sm:hidden" aria-hidden="true">
+        {faculty === "ARTSC" ? "A&S" : "Eng"}
+      </span>
+    </>
   );
 }
 
@@ -972,6 +994,9 @@ function CourseResults({
   error,
   term,
   results,
+  faculty,
+  scope,
+  onBrowseFaculty,
   bothTerms,
   onBothTermsChange,
   otherTermOnly,
@@ -987,6 +1012,9 @@ function CourseResults({
   error: string | null;
   term: Term;
   results: Course[];
+  faculty: Faculty;
+  scope: CourseSearchFilters["faculty"];
+  onBrowseFaculty: (faculty: Faculty) => void;
   bothTerms: boolean;
   onBothTermsChange: (bothTerms: boolean) => void;
   /** Matching courses that can only be taken in the other term. */
@@ -1012,7 +1040,7 @@ function CourseResults({
   React.useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
     setScrollTop(0);
-  }, [bothTerms, term]);
+  }, [bothTerms, faculty, scope, term]);
 
   // Keep the keyboard-highlighted row within the scroll viewport.
   React.useEffect(() => {
@@ -1034,6 +1062,7 @@ function CourseResults({
 
   const termName = TERM_LABELS[term].toLowerCase();
   const otherTermName = TERM_LABELS[otherTerm(term)].toLowerCase();
+  const otherFaculty = scope === "ARTSC" ? "APSC" : "ARTSC";
   const otherTermLink = (
     <button
       type="button"
@@ -1061,16 +1090,33 @@ function CourseResults({
 
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="flex min-h-9 items-center gap-3 border-b px-4 pb-2 text-sm text-muted-foreground">
+      <div className="flex min-h-9 items-center gap-3 border-b px-4 pb-2 text-xs text-muted-foreground sm:text-sm">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
           <span aria-live="polite">
             {results.length.toLocaleString()}{" "}
-            {bothTerms
-              ? results.length === 1
-                ? "result"
-                : "results"
-              : `${termName} ${results.length === 1 ? "course" : "courses"}`}
+            {bothTerms ? (
+              results.length === 1 ? "result" : "results"
+            ) : (
+              <>
+                {termName}
+                <span className="sr-only sm:not-sr-only">
+                  {results.length === 1 ? " course" : " courses"}
+                </span>
+              </>
+            )}
+            {" · "}
+            {scope === "all" ? "Both faculties" : <FacultyLabel faculty={scope} />}
           </span>
+          {scope !== "all" && (
+            <button
+              type="button"
+              className="font-medium text-foreground underline underline-offset-4"
+              onClick={() => onBrowseFaculty(otherFaculty)}
+            >
+              {scope === faculty ? "Browse" : "Back to"}{" "}
+              <FacultyLabel faculty={otherFaculty} />
+            </button>
+          )}
           {results.length > 0 && otherTermOnly > 0 && otherTermLink}
         </div>
         <label className="flex shrink-0 cursor-pointer items-center gap-2">
@@ -1108,6 +1154,7 @@ function CourseResults({
                   <CourseResultRow
                     key={courseKey(course)}
                     course={course}
+                    faculty={faculty}
                     pinned={pinned}
                     showTerm={bothTerms}
                     active={startIndex + offset === activeIndex}
@@ -1127,6 +1174,7 @@ function CourseResults({
 
 function CourseResultRow({
   course,
+  faculty,
   pinned,
   showTerm,
   active,
@@ -1135,6 +1183,7 @@ function CourseResultRow({
   onUnpin,
 }: {
   course: Course;
+  faculty: Faculty;
   pinned: boolean;
   /** Names the row's term, for lists where a code can appear once per term. */
   showTerm: boolean;
@@ -1143,8 +1192,8 @@ function CourseResultRow({
   onPin: () => void;
   onUnpin: () => void;
 }) {
-  const breadths = getCourseBreadthCodes(course);
-  const electives = getEngineeringElectives(course);
+  const breadths = faculty === "ARTSC" ? getCourseBreadthCodes(course) : [];
+  const electives = faculty === "APSC" ? getEngineeringElectives(course) : [];
   const full = course.primaryFull || !hasAvailableSpace(course);
   const waitlistedCount = course.sections.filter(isSectionWaitlisted).length;
   const offering = OFFERING_LABELS[course.sectionCode];
@@ -1166,9 +1215,13 @@ function CourseResultRow({
         <span className="flex max-w-full items-center gap-2 text-sm">
           <span className="shrink-0 font-semibold">{course.code}</span>
           <span className="truncate">{course.name}</span>
-          {course.faculty.code === "APSC" && (
+          {course.faculty.code !== faculty && (
             <Badge variant="secondary" className="rounded-md px-1.5 py-0">
-              Engineering
+              {course.faculty.code === "APSC" || course.faculty.code === "ARTSC" ? (
+                <FacultyLabel faculty={course.faculty.code} />
+              ) : (
+                course.faculty.name
+              )}
             </Badge>
           )}
         </span>

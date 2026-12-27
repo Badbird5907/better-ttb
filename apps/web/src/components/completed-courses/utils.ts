@@ -2,16 +2,34 @@ import * as React from "react";
 
 import { useCatalogStore } from "@/stores/catalog";
 
-const HALF_CREDIT = 0.5;
-const FULL_CREDIT = 1;
+export { formatCredits } from "@/lib/credits";
 
-/** U of T encodes credit weight in the code suffix: H = 0.5 FCE, Y = 1.0 FCE. */
-export function creditWeightForCode(code: string): number {
-  return /Y\d$/.test(code) ? FULL_CREDIT : HALF_CREDIT;
+type Weights = ReadonlyMap<string, number>;
+const cachedWeights = new WeakMap<object, Weights>();
+
+/** Share the index across all course rows. An H/Y suffix alone can't tell us
+ * how many credits an Engineering course is worth. */
+export function useCreditWeights(): Weights | undefined {
+  const courses = useCatalogStore((state) => state.catalog?.courses);
+  if (!courses) return undefined;
+  const cached = cachedWeights.get(courses);
+  if (cached) return cached;
+  const weights = new Map<string, number>();
+  for (const course of courses) {
+    if (Number.isFinite(course.maxCredit) && !weights.has(course.code)) {
+      weights.set(course.code, course.maxCredit);
+    }
+  }
+  cachedWeights.set(courses, weights);
+  return weights;
 }
 
-export function totalCredits(codes: readonly string[]): number {
-  return codes.reduce((sum, code) => sum + creditWeightForCode(code), 0);
+export function creditWeightForCode(code: string, weights?: Weights): number {
+  return weights?.get(code) ?? (/Y\d$/.test(code) ? 1 : 0.5);
+}
+
+export function totalCredits(codes: readonly string[], weights?: Weights): number {
+  return codes.reduce((sum, code) => sum + creditWeightForCode(code, weights), 0);
 }
 
 /**
@@ -20,8 +38,7 @@ export function totalCredits(codes: readonly string[]): number {
  *
  * The two maps are structurally identical (`Record<string, number | null>`)
  * but mean different things, so passing the store's map straight through makes
- * a course graded 78 count as 78 credits. Every U of T course's weight is
- * implied by its code, so there is never an override to pass: null throughout.
+ * a course graded 78 count as 78 credits. Use the evaluator's default weights for Arts & Science.
  */
 export function creditWeightsFromCompleted(
   courses: Readonly<Record<string, number | null>>,
@@ -33,10 +50,6 @@ export function creditWeightsFromCompleted(
   }
 
   return weights;
-}
-
-export function formatCredits(credits: number): string {
-  return credits.toFixed(1);
 }
 
 export function pluralize(count: number, noun: string): string {

@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { THEMES, isTheme, type Theme } from "@/lib/theme";
+import { useTermStore } from "@/stores/term";
 import { useTheme } from "@/lib/use-theme";
 import { useAccountStore, useCanSignIn } from "@/stores/account";
 
@@ -35,6 +36,8 @@ export function MoreMenu({
   sharing?: boolean;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const faculty = useTermStore((state) => state.faculty);
+  const setFaculty = useTermStore((state) => state.setFaculty);
   const { theme, setTheme } = useTheme();
   const user = useAccountStore((state) => state.user);
   const sync = useAccountStore((state) => state.sync);
@@ -108,6 +111,20 @@ export function MoreMenu({
             <GraduationCap />
             Completed courses
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            Faculty
+          </DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            aria-label="Faculty"
+            value={faculty}
+            onValueChange={(value) => {
+              if (value === "ARTSC" || value === "APSC") setFaculty(value);
+            }}
+          >
+            <DropdownMenuRadioItem value="ARTSC">Arts &amp; Science</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="APSC">Engineering</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Theme

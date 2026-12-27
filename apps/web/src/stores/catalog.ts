@@ -377,17 +377,18 @@ function setCatalogReady(
   });
 }
 
+function isPlacement(course: Course): boolean {
+  return course.code === "PEY400Y1" && course.sectionCode === "Y" &&
+    course.sections.every((section) => !section.meetingTimes.length);
+}
+
 function coursesForPlanning(source: Course[]): Course[] {
   // PEY400Y1 is one placement. TTB repeats the same unscheduled PRA for
   // each session, but plans and shared links identify a single full-year pin.
   let placement: Course | undefined;
   const courses: Course[] = [];
   for (const course of source) {
-    if (
-      course.code === "PEY400Y1" &&
-      course.sectionCode === "Y" &&
-      course.sections.every((section) => !section.meetingTimes.length)
-    ) {
+    if (isPlacement(course)) {
       if (placement) {
         placement.sessions = [...new Set([...placement.sessions, ...course.sessions])].sort();
         continue;
@@ -533,7 +534,10 @@ function mergeCourses(base: readonly Course[], updates: readonly Course[]): Cour
     }
     if (index >= 0) {
       const previous = merged[index];
-      merged[index] = update;
+      // A refresh can return just one session for a merged PEY placement.
+      merged[index] = previous && isPlacement(previous) && isPlacement(update)
+        ? { ...update, sessions: [...new Set([...previous.sessions, ...update.sessions])].sort() }
+        : update;
       if (previous && previous.id !== update.id) {
         byId.delete(previous.id);
       }

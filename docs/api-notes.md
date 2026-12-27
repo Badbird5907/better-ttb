@@ -12,6 +12,8 @@ The University of Toronto Timetable Builder API is available server-side at `htt
 
 Engineering elective tags are in `breadths` under `org.code === "APSC"` with `breadthTypes[].kind === "ELECTIVE"`. They apply across teaching faculties. For scheduling, the client groups simultaneous Engineering room bookings and displays one full-year pin for the two unscheduled PEY400Y1 rows. Enrolment predictions and program suggestions remain Arts & Science only.
 
+The [Engineering Calendar program feed](https://engineering.calendar.utoronto.ca/jsonapi/node/programs) is separate from the timetable API. The degree importer reads the curriculum tables in `field_completion_req` and identifies programs by `field_post_code`. Students can keep both faculties’ programs in one workspace.
+
 The scraper runs in D1-backed chunks:
 
 - Store progress, leases, failures, and timestamps in `scrape_runs`; only one running row is allowed per session set.

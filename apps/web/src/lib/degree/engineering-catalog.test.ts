@@ -1,0 +1,146 @@
+import { readFileSync } from "node:fs";
+import { evaluateProgram, type ProgramCatalog } from "@better-ttb/shared";
+import { describe, expect, it } from "vitest";
+
+const catalog: ProgramCatalog = JSON.parse(
+  readFileSync(new URL("../../../public/programs/engineering.json", import.meta.url), "utf8"),
+);
+
+function program(id: string) {
+  const found = catalog.programs.find((p) => p.id === id);
+  if (!found?.completion) throw new Error(`Missing curriculum for ${id}`);
+  return found;
+}
+
+function clauses(id: string) {
+  return program(id).completion!.sections.flatMap((s) => s.clauses);
+}
+
+function required(id: string) {
+  return clauses(id).flatMap((c) => (c.req?.kind === "course" ? [c.req.code] : []));
+}
+
+function manual(id: string) {
+  return clauses(id)
+    .filter((c) => c.req?.kind === "text" && !c.advisory)
+    .map((c) => c.text)
+    .join("\n");
+}
+
+function progress(id: string, ...courses: string[]) {
+  return evaluateProgram(
+    program(id),
+    Object.fromEntries(courses.map((code) => [code, null])),
+    new Set(),
+  );
+}
+
+describe("2026–27 Engineering calendar", () => {
+  it("uses all 47 official program codes, titles, aliases and completion fields", () => {
+    expect(catalog.version).toBe(1);
+    expect(catalog.programs).toHaveLength(47);
+    expect(new Set(catalog.programs.map((p) => p.id)).size).toBe(47);
+    const counts: Record<string, number> = {};
+    for (const p of catalog.programs) {
+      counts[p.type] = (counts[p.type] ?? 0) + 1;
+      expect(p.id).toMatch(/^AE[A-Z]+$/);
+      expect(p.code).toBe(p.id);
+      expect(p.title.endsWith(`(${p.id})`)).toBe(true);
+      expect(p.name).toMatch(/[a-z]/);
+      expect(p.url).toBe(`https://engineering.calendar.utoronto.ca/${p.slug}`);
+      expect(p.completion?.rawHtml).toContain("<table");
+      expect(p.completion?.sections.length).toBeGreaterThan(0);
+      for (const c of clauses(p.id)) {
+        expect(c.text).not.toMatch(/<\/?\w|&(?:amp|nbsp);|^notes?:$/i);
+        expect(c.courses.every((code) => p.courseCodes.includes(code))).toBe(true);
+      }
+    }
+    expect(counts).toEqual({ engineering: 10, major: 9, minor: 11, certificate: 17 });
+    expect(program("AEENGBASC").name).toContain("Track One");
+    expect(program("AEMINBME").name).toContain("Closed to new enrolments");
+  });
+
+  it("honours table weights and program-specific first-year substitutions", () => {
+    const track = program("AEENGBASC");
+    expect(track.completion!.sections.slice(0, 2).map((s) => s.label)).toEqual([
+      "Year 1 · Fall",
+      "Year 1 · Winter",
+    ]);
+    expect(progress(track.id, "APS100H1", "APS191H1").earnedCredits).toBe(0.4);
+    expect(progress("AECIVBASC", "CIV201H1").earnedCredits).toBe(0.2);
+    expect(progress(track.id, "APS162H1", "MAT186H1").earnedCredits).toBe(0.5);
+    expect(progress(track.id, "APS160H1").earnedCredits).toBe(0);
+    expect(progress("AECPEBASC", "APS160H1").earnedCredits).toBe(0.5);
+    expect(clauses("AECIVBASC").filter((c) => c.courses.includes("CIV382Y1"))).toMatchObject([
+      { credits: 0, req: { kind: "course" } },
+    ]);
+    expect(progress("AECIVBASC", "CIV382Y1")).toMatchObject({ metClauses: 1, earnedCredits: 0 });
+  });
+
+  it.each([
+    ["AECPEBASC", "ECE297H1", "C"],
+    ["AEELEBASC", "ECE295H1", "A"],
+  ])(
+    "keeps %s depth, approval and capstone conditions distinct from the sample plan",
+    (id, design, group) => {
+      expect(required(id)).toEqual(expect.arrayContaining([design, "ECE472H1"]));
+      expect(manual(id)).toContain(
+        `two additional courses from Group ${group} and two additional courses from Group B`,
+      );
+      expect(manual(id)).toMatch(/APS490Y1.*Biomedical Engineering minor/);
+      expect(manual(id)).toContain("600 hours");
+      expect(program(id).courseCodes).toContain("ECE344H1");
+      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(0);
+      expect(progress(id, "ECE191H1", "ECE201H1").earnedCredits).toBe(0.3);
+    },
+  );
+
+  it("keeps EngSci foundation years separate and counts annual seminars and theses once", () => {
+    expect(required("AEESCBASE")).toContain("ESC101H1");
+    expect(manual("AEESCBASE")).toContain("0.5 HSS credit");
+    for (const p of catalog.programs.filter((p) => p.type === "major")) {
+      expect(p.id).toMatch(/^AEESCBASE[A-Z]$/);
+      expect(required(p.id)).not.toContain("ESC101H1");
+      expect(required(p.id).filter((c) => c === "ESC301H1")).toHaveLength(1);
+      expect(progress(p.id, "ESC301H1").earnedCredits).toBe(0.25);
+    }
+    expect(progress("AEESCBASEZ", "ESC499Y1").earnedCredits).toBe(1);
+    expect(manual("AEESCBASEF")).toMatch(/half-year thesis.*additional 0.5 credit/);
+    expect(manual("AEESCBASEL")).toContain("2.0 credits of Technical Electives");
+    expect(progress("AEESCBASEL", "ECE352H1", "ECE419H1").earnedCredits).toBe(0.5);
+  });
+
+  it("distinguishes year-labelled electives and choices spanning multiple tables", () => {
+    expect(required("AEESCBASEJ")).toContain("ESC470H1");
+    expect(progress("AEESCBASEJ", "AER507H1", "CHE333H1").earnedCredits).toBe(0);
+    expect(manual("AEESCBASEJ")).toContain("in place of CIV401H1");
+    expect(progress("AEESCBASET", "MIE439H1", "BME530H1").earnedCredits).toBe(0.5);
+    expect(progress("AEMMSBASC", "MSE401H1", "MSE543H1").earnedCredits).toBe(0.5);
+    expect(progress("AEMMSBASC", "MSE343H1", "MSE491Y1").metClauses).toBe(0);
+    expect(manual("AECHEBASC")).toContain("4 Technical Electives and CHE499Y1");
+    expect(progress("AECHEBASC", "CHE499Y1", "APS330H1").metClauses).toBe(0);
+    expect(manual("AEMECBASC")).toContain("5 Technical Electives");
+    expect(required("AEMECBASC")).not.toContain("MIE422H1");
+  });
+
+  it("preserves minor elective groups, exclusions, and cross-campus course codes", () => {
+    expect(required("AEMINAIEN")).toEqual(["APS360H1"]);
+    expect(manual("AEMINAIEN")).toMatch(/Director's approval.*bring credit weight to 3.0/);
+    expect(manual("AEMINRAM")).toContain("at least two must be from the Advanced category");
+    expect(
+      clauses("AEMINENR").find((c) => c.text.startsWith("Advanced Courses"))?.courses,
+    ).not.toContain("APS305H1");
+    expect(required("AEMINGLOB")).toEqual(["GLB201H5", "GLBC01H3", "GLB401Y1"]);
+    expect(manual("AEMINGLOB")).toContain("at least 1.0 FCE must come from List A");
+    expect(program("AEMINGLOB").enrolmentRawHtml).toContain("2.7");
+  });
+
+  it("keeps certificate choices distinct from seasonal offerings", () => {
+    expect(required("AECERPHEN")).toEqual(["APS470H1"]);
+    expect(progress("AECERPHEN", "HST209H1", "HST211H1").earnedCredits).toBe(0.5);
+    expect(progress("AECERBUS", "CHE249H1", "ECE472H1", "JRE300H1", "JRE410H1").earnedCredits).toBe(1.5);
+    expect(manual("AECERJEDI")).toContain("at least one course must be FASE affiliated");
+    expect(manual("AECERCYSE")).toContain("approval of Director");
+    expect(required("AECERCYSE")).toEqual(["ECE381H1"]);
+  });
+});

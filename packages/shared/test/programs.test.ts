@@ -946,6 +946,18 @@ describe("evaluateProgram: claiming under a cap", () => {
 });
 
 describe("evaluateRequirement", () => {
+  it("distinguishes course completion from the credits earned", () => {
+    const course = { kind: "course", code: "CIV382Y1" } as const;
+    const weights = { CIV382Y1: 0 };
+    expect(evaluateRequirement(course, [course.code], weights)).toBe("met");
+    expect(evaluateRequirement(course, [], weights)).toBe("unmet");
+    expect(evaluateRequirement(
+      { kind: "chooseCredits", credits: 0.5, from: [course] },
+      [course.code],
+      weights,
+    )).toBe("unmet");
+  });
+
   it("is not held back by a label, nor met by a list that asks for nothing", () => {
     const algebra: ProgramReq = {
       kind: "allOf",

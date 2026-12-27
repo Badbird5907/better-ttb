@@ -38,3 +38,13 @@ export function programInYear(id: string, year: CalendarYear): string {
   const key = programKey(id);
   return year === CURRENT_CALENDAR ? key : `${key}@${year}`;
 }
+
+export type CatalogKey = CalendarYear | "engineering";
+
+export function isEngineeringProgram(id: string): boolean {
+  return /^AE[A-Z0-9]+$/.test(programKey(id));
+}
+
+export function programCatalogKey(id: string): CatalogKey {
+  return isEngineeringProgram(id) ? "engineering" : programYear(id);
+}

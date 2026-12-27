@@ -254,6 +254,7 @@ type Assignments = ReadonlyMap<ProgramReq, readonly string[]>;
 
 interface ReqContextValue {
   assignments: Assignments | undefined;
+  creditWeights: Readonly<Record<string, number | null>>;
   graph: RequisiteGraph | null;
   onOpenCourse: (code: string) => void;
 }
@@ -262,13 +263,14 @@ const ReqContext = React.createContext<ReqContextValue | null>(null);
 
 export function ReqProvider({
   assignments,
+  creditWeights,
   graph,
   onOpenCourse,
   children,
 }: ReqContextValue & { children: React.ReactNode }): React.ReactElement {
   const value = React.useMemo<ReqContextValue>(
-    () => ({ graph, onOpenCourse, assignments }),
-    [graph, onOpenCourse, assignments],
+    () => ({ graph, onOpenCourse, assignments, creditWeights }),
+    [graph, onOpenCourse, assignments, creditWeights],
   );
 
   return <ReqContext.Provider value={value}>{children}</ReqContext.Provider>;
@@ -300,10 +302,14 @@ function assignedCodes(req: ProgramReq, assignments: Assignments): readonly stri
 }
 
 function useReqStatus(req: ProgramReq): ClauseStatus {
-  const { assignments } = useReqContext();
+  const { assignments, creditWeights } = useReqContext();
   return React.useMemo(
-    () => evaluateRequirement(req, assignments ? assignedCodes(req, assignments) : []),
-    [assignments, req],
+    () => evaluateRequirement(
+      req,
+      assignments ? assignedCodes(req, assignments) : [],
+      creditWeights,
+    ),
+    [assignments, creditWeights, req],
   );
 }
 

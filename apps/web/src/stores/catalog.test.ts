@@ -103,6 +103,19 @@ describe("catalog store", () => {
         { code: "ECE496Y1" },
       ],
     });
+
+    const fullYear = useCatalogStore.getState().catalog!.courses[0]!;
+    stubFetch(async () => Response.json({
+      course: { ...fullYear, name: "Updated placement", sessions: ["20269"] },
+      updatedAt: "2026-07-10T13:00:00.000Z",
+      cached: true,
+    }));
+    await useCatalogStore.getState().refreshCourse(fullYear);
+    const expected = { name: "Updated placement", sessions: ["20269", "20271"] };
+    expect(useCatalogStore.getState().catalog?.courses[0]).toMatchObject(expected);
+    expect(catalogCache.get("20269")).toMatchObject({
+      body: { courses: [expected, { code: "ECE496Y1" }] },
+    });
   });
 
   it("loads Engineering alongside a live Arts & Science preview and refreshes its rooms", async () => {

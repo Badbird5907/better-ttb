@@ -130,6 +130,7 @@ describe("countProgramsByType", () => {
       minor: 1,
       focus: 0,
       certificate: 0,
+      engineering: 0,
     });
   });
 
@@ -141,6 +142,7 @@ describe("countProgramsByType", () => {
       minor: 0,
       focus: 0,
       certificate: 0,
+      engineering: 0,
     });
   });
 });

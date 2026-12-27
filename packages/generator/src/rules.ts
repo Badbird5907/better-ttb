@@ -713,10 +713,12 @@ function daysForMeetings(meetings: ScheduledMeeting[]): DayNumber[] {
 }
 
 function isOnCampusMeeting(meeting: ScheduledMeeting): boolean {
-  return (
-    meeting.meeting.building.buildingCode.trim().length > 0 &&
-    !isNonGeographicMeetingBuilding(meeting.meeting.building)
-  );
+  const { building } = meeting.meeting;
+  // Multiple room assignments can imply campus attendance without a single
+  // known destination for the walking-time calculation.
+  const physical = (room: MeetingTime["building"]) =>
+    room.buildingCode.trim().length > 0 && !isNonGeographicMeetingBuilding(room);
+  return physical(building) || !!building.roomOptions?.some(physical);
 }
 
 function compareScheduledMeetings(first: ScheduledMeeting, second: ScheduledMeeting): number {

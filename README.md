@@ -11,18 +11,20 @@ the University of Toronto (St. George), running on Cloudflare Workers.
   remembered between visits.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course
   detail sheet, and per-plan course pinning with section selection and conflict
-  detection. Filter by teaching faculty or find Engineering electives from either
-  faculty under **Electives** (CS, HSS and NSC).
-- **Fits my schedule** checks a complete combination of sections against the
+  detection. Choose Arts & Science or Engineering under **More → Faculty**.
+  Browse the other faculty from the results header or type to search both.
+  Engineering students can filter electives from either faculty by CS, HSS or NSC.
+- **Schedule → Fits my schedule** checks a complete combination of sections against the
   sections you've chosen. Select your assigned ACORN sections first. Auto choices
   remain flexible. Check enrolment restrictions and program eligibility separately.
 - **Timetable** (`/timetable`) — week grid for the chosen term and a schedule generator
   with a rule editor, candidate gallery, and preview/apply.
 - **Map** (`/map`) — Leaflet campus map with day-by-day walking routes and tight
   transfer warnings.
-- **Degree Planner** (`/degree`) — for Arts & Science programs. Choose a calendar year for each program when
-  adding it or from its card. Completed courses are shared across years. Manual
-  checks and collapsed requirements are separate for each edition.
+- **Degree Planner** (`/degree`) — switch faculties to see each set of saved programs.
+  The timetable and completed courses are shared. Arts & Science programs support
+  individual calendar years. Engineering uses the current calendar with
+  checklists for degrees, Engineering Science majors, minors and certificates.
 - **Shared plans** (`/p/$id`) — read-only view of a shared plan.
 - Share links, plan files (JSON), and calendar (ICS) export from the header.
 - Optional accounts that sync plans, completed courses and programs between
@@ -213,6 +215,12 @@ The first sign-in in a browser adds what was already there to the account.
 Signing out clears the browser's copy.
 
 ### Degree program calendars
+
+Run `pnpm programs:engineering` to rebuild `apps/web/public/programs/engineering.json`
+from the [Engineering Calendar](https://engineering.calendar.utoronto.ca/).
+The importer reads 2026–27 curriculum tables and keeps program-specific rules
+such as approval conditions and elective allocations available for manual review.
+Check updated tables and the calendar tests before publishing a new edition.
 
 The current 2026–27 Arts & Science calendar uses `apps/web/public/programs.json`
 (`pnpm programs:refresh`). The planner loads earlier editions from individual

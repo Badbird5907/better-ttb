@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 /** Shared presentational atoms for the degree planner. */
 
 export const PROGRAM_TYPE_LABELS: Readonly<Record<ProgramType, string>> = {
+  engineering: "Degree",
   specialist: "Specialist",
   major: "Major",
   minor: "Minor",
@@ -18,6 +19,8 @@ export const PROGRAM_TYPE_LABELS: Readonly<Record<ProgramType, string>> = {
  * reserved for "satisfied" everywhere in the app, so it is not used here.
  */
 const PROGRAM_TYPE_CLASSES: Readonly<Record<ProgramType, string>> = {
+  engineering:
+    "border-indigo-300 bg-indigo-100 text-indigo-800 dark:border-indigo-500/40 dark:bg-indigo-500/20 dark:text-indigo-200",
   specialist:
     "border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-500/40 dark:bg-violet-500/20 dark:text-violet-200",
   major:

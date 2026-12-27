@@ -317,6 +317,20 @@ describe("rule evaluation", () => {
     expect(blocked.candidates).toHaveLength(0);
   });
 
+  it("counts a meeting with rooms in different buildings as a campus day", () => {
+    const lab = meeting(1, ms(10), ms(11));
+    lab.building.buildingCode = "";
+    lab.building.roomOptions = ["WB", "MB"].map((buildingCode) => ({
+      ...lab.building,
+      buildingCode,
+    }));
+    const inputs = [{ course: course("AER210H1", "F", [section("PRA0101", "PRA", [lab])]) }];
+    expect(generate(inputs, { rules: [] }).candidates[0]?.extras.daysOnCampus.fall).toEqual([1]);
+    expect(generate(inputs, {
+      rules: [{ id: "off", kind: "days-off", mode: "hard", weight: 1, days: [1] }],
+    }).candidates).toHaveLength(0);
+  });
+
   it("handles blocked windows, earliest/latest bounds, days off, and lunch breaks", () => {
     const blockedCourse = course("BLK100H1", "F", [
       section("LEC0101", "LEC", [meeting(1, ms(10), ms(11))]),

@@ -133,7 +133,7 @@ export function PathCourseChip({
       <span className="block">{courseName ?? code}</span>
       {!inCatalog && (
         <span className="block opacity-70">
-          Not in the Arts &amp; Science catalog
+          Not in the current course catalog
         </span>
       )}
       {isCompleted && (

@@ -21,6 +21,7 @@ import {
   formatCredits,
   pluralize,
   totalCredits,
+  useCreditWeights,
   useCourseNamesByCode,
 } from "./utils";
 
@@ -282,10 +283,11 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
 
 /** "6 courses, 3.0 credits", for the heading beside the editor. */
 export function CompletedCoursesTotal() {
+  const weights = useCreditWeights();
   const courses = useCompletedCoursesStore((state) => state.courses);
   const codes = Object.keys(courses);
 
   return codes.length === 0
     ? null
-    : `${pluralize(codes.length, "course")}, ${formatCredits(totalCredits(codes))} credits`;
+    : `${pluralize(codes.length, "course")}, ${formatCredits(totalCredits(codes, weights))} credits`;
 }
