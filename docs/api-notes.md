@@ -119,6 +119,12 @@ sections whose net demand fell by at least the entered position. The archive
 doesn't record individual promotions, departures or new arrivals, so this
 frequency cannot establish the probability of getting a seat.
 
+The UI turns that frequency into a rough rating. High means at least 3 in 4
+sections, low means 1 in 4 or fewer, and medium is anything between. These
+We chose these cutoffs as a rule of thumb. With three or four sections,
+one result moves the share by 25 points or more, so the UI says "Not enough
+history" and shows the counts only under "How this works".
+
 ## TTB semantics
 
 No results use HTTP 404 with the internal 4404 shape:

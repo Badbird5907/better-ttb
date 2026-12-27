@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { daysToClose, waitlistComparison } from "@/lib/waitlist-outlook";
+import { daysToClose, outlookLevel, waitlistComparison } from "@/lib/waitlist-outlook";
 import { demandSamples } from "./waitlist-outlook";
 
 const section = (date: string, count: number) => [
@@ -38,7 +38,12 @@ describe("winter waitlist outlook", () => {
       { session: "20249", initial: 125, decline: -2 },
       { session: "20239", initial: 126, decline: 45 },
     ];
-    expect(waitlistComparison(samples, 100, 5)).toEqual({ hits: 2, total: 3, winters: 2 });
+    expect(waitlistComparison(samples, 100, 5)).toEqual({
+      hits: 2,
+      total: 3,
+      winters: 2,
+      level: "limited",
+    });
     expect(waitlistComparison(samples, 100, 7)?.hits).toBe(1);
     expect(waitlistComparison(samples, 100, 8)?.hits).toBe(0);
     expect(waitlistComparison(samples, 100, 0)).toBeNull();
@@ -51,5 +56,27 @@ describe("winter waitlist outlook", () => {
         2,
       ),
     ).toBeNull();
+  });
+
+  it("rates the share of sections and leaves sparse history unrated", () => {
+    expect(outlookLevel(9, 19)).toBe("medium");
+    expect(outlookLevel(15, 20)).toBe("high");
+    expect(outlookLevel(14, 20)).toBe("medium");
+    expect(outlookLevel(6, 20)).toBe("medium");
+    expect(outlookLevel(5, 20)).toBe("low");
+    expect(outlookLevel(5, 5)).toBe("high");
+    expect(outlookLevel(0, 5)).toBe("low");
+    expect(outlookLevel(4, 4)).toBe("limited");
+    expect(outlookLevel(0, 3)).toBe("limited");
+  });
+
+  it("never improves the rating for a later spot", () => {
+    const samples = [60, 45, 30, 20, 10, -5].map((decline, i) => ({
+      session: i % 2 ? "20259" : "20249",
+      initial: 300,
+      decline,
+    }));
+    const levels = [1, 20, 30, 46, 61].map((p) => waitlistComparison(samples, 300, p)?.level);
+    expect(levels).toEqual(["high", "medium", "medium", "low", "low"]);
   });
 });
