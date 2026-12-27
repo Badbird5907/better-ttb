@@ -134,6 +134,28 @@ describe("variations in the plan store", () => {
     expect(names()).toEqual([["Berni", "a", "b"]]);
   });
 
+  it("deletes several plans at once, whatever order they are given in", () => {
+    const good = { ...createPlan("Good"), id: "good" };
+    const plans = [berni, variation("a", berni), variation("b", berni), good];
+    const history = {
+      berni: { past: [berni.pinned], future: [] },
+      good: { past: [good.pinned], future: [] },
+    };
+
+    for (const ids of [["berni", "a"], ["a", "berni"]]) {
+      usePlanStore.setState({ plans, activePlanId: "a", history });
+      store().deletePlans(ids);
+
+      expect(names()).toEqual([["b"], ["Good"]]);
+      expect(store().activePlanId).toBe("b");
+      expect(Object.keys(store().history)).toEqual(["good"]);
+    }
+
+    store().deletePlans(["b", "good"]);
+    expect(store().plans).toHaveLength(1);
+    expect(store().activePlanId).toBe(store().plans[0]!.id);
+  });
+
   it("keeps the open plan open when another plan's variation is promoted", () => {
     const good = { ...createPlan("Good"), id: "good" };
     usePlanStore.setState({

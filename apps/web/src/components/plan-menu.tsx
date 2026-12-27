@@ -1,9 +1,10 @@
 import { usePostHog } from "@posthog/react";
-import { CalendarDays, ChevronDown, GitBranch, Layers2, Plus } from "lucide-react";
+import { CalendarDays, ChevronDown, GitBranch, Layers2, Pencil, Plus } from "lucide-react";
 import * as React from "react";
 
 import { SignInItem } from "@/components/more-menu";
 import { PlanLabel, PlansDialog } from "@/components/plans-dialog";
+import { RenamePlanDialog } from "@/components/rename-plan-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,6 +36,7 @@ export function PlanMenu() {
   const canSignIn = useCanSignIn();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [renameOpen, setRenameOpen] = React.useState(false);
   const mainPlan = mainPlanOf(plans, activePlan);
   const groups = groupPlans(plans);
   const mains = groups.map((group) => group.main);
@@ -123,6 +125,10 @@ export function PlanMenu() {
             New plan
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
+            <Pencil />
+            <span className="truncate">Rename {activePlan.name}</span>
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDialogOpen(true)}>
             <Layers2 />
             Compare and manage plans
@@ -143,6 +149,12 @@ export function PlanMenu() {
       <PlansDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
+        returnFocusRef={triggerRef}
+      />
+      <RenamePlanDialog
+        plan={activePlan}
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
         returnFocusRef={triggerRef}
       />
     </>

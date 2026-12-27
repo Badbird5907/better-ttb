@@ -2,12 +2,14 @@ import { usePostHog } from "@posthog/react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { formatDay, millisofdayToHHMM, type Course } from "@better-ttb/shared";
 import {
+  Check,
   ChevronLeft,
   Copy,
   Download,
   Ellipsis,
   GitBranch,
   ListTree,
+  Pencil,
   Plus,
   Trash2,
   Unlink,
@@ -95,7 +97,10 @@ export function PlansDialog({ open, onOpenChange, returnFocusRef }: PlansDialogP
         }}
         onEscapeKeyDown={(event) => {
           // Radix listens on the document, so the name field can't stop this itself.
-          if (event.target instanceof HTMLElement && event.target.dataset.edited) {
+          if (
+            event.target instanceof HTMLElement &&
+            (event.target.dataset.edited || escapeStopsTicking(event.target))
+          ) {
             event.preventDefault();
           }
         }}
@@ -114,6 +119,18 @@ export function PlansDialog({ open, onOpenChange, returnFocusRef }: PlansDialogP
 
 function focusSelectedRow(container: HTMLElement | null) {
   container?.querySelector<HTMLElement>("[data-plan-row][aria-current]")?.focus();
+}
+
+/**
+ * Whether Escape pressed on `target` leaves ticking mode instead of closing the
+ * dialog. An edited name keeps it for itself, as do menus, which sit outside.
+ */
+function escapeStopsTicking(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLElement &&
+    !target.dataset.edited &&
+    target.closest("[data-ticking]") !== null
+  );
 }
 
 interface UndoStep {
@@ -135,12 +152,18 @@ function PlansManager({ onClose }: { onClose: () => void }) {
   const [namingId, setNamingId] = React.useState<string | null>(null);
   const [undoStep, setUndoStep] = React.useState<UndoStep | null>(null);
   const [importFailed, setImportFailed] = React.useState(false);
+  /** The plans ticked for deletion, or null when the list isn't being ticked. */
+  const [ticked, setTicked] = React.useState<ReadonlySet<string> | null>(null);
+  const lastTickedRef = React.useRef<string | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const backRef = React.useRef<HTMLButtonElement>(null);
   const importInputRef = React.useRef<HTMLInputElement>(null);
   const selected = plans.find((plan) => plan.id === selectedId) ?? activePlan;
   const groups = groupPlans(plans);
   const copies = findUngroupedCopies(plans);
+  const listed = groups.flatMap((group) => [group.main, ...group.variations]);
+  const toDelete = ticked ? listed.filter((plan) => ticked.has(plan.id)) : [];
+  const allTicked = toDelete.length === plans.length;
 
   /** Runs a change to the list of plans and offers to undo it. */
   function change(message: string, action: () => void) {
@@ -181,6 +204,55 @@ function PlansManager({ onClose }: { onClose: () => void }) {
     });
   }
 
+  function stopTicking() {
+    setTicked(null);
+    lastTickedRef.current = null;
+  }
+
+  /** Ticks or unticks a plan, or with `extend` everything since the last one. */
+  function tick(planId: string, extend: boolean) {
+    const ids = listed.map((plan) => plan.id);
+    const to = ids.indexOf(planId);
+    const from = extend && lastTickedRef.current ? ids.indexOf(lastTickedRef.current) : -1;
+    const range = from === -1 ? [planId] : ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+    const next = new Set(ticked);
+    const add = !next.has(planId);
+
+    range.forEach((id) => (add ? next.add(id) : next.delete(id)));
+    lastTickedRef.current = planId;
+    setTicked(next);
+    // Wider screens show the plan alongside, to check it's the right one.
+    setNamingId(null);
+    setSelectedId(planId);
+  }
+
+  function deleteTicked() {
+    const ids = toDelete.map((plan) => plan.id);
+
+    change(
+      toDelete.length === 1 ? `${toDelete[0]!.name} deleted.` : `${toDelete.length} plans deleted.`,
+      () => usePlanStore.getState().deletePlans(ids),
+    );
+    stopTicking();
+
+    if (ids.includes(selected.id)) {
+      setSelectedId(usePlanStore.getState().activePlanId);
+    }
+
+    keepFocus();
+  }
+
+  function rowProps(plan: Plan) {
+    return {
+      plan,
+      current: plan.id === activePlan.id,
+      selected: plan.id === selected.id,
+      ticked: ticked && ticked.has(plan.id),
+      onSelect: (event: React.MouseEvent) =>
+        ticked ? tick(plan.id, event.shiftKey) : openPane(plan.id),
+    };
+  }
+
   function openPane(planId: string) {
     setNamingId(null);
     setSelectedId(planId);
@@ -214,7 +286,16 @@ function PlansManager({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
+    <div
+      ref={rootRef}
+      data-ticking={ticked ? "" : undefined}
+      className="flex min-h-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        if (ticked && event.key === "Escape" && escapeStopsTicking(event.target)) {
+          stopTicking();
+        }
+      }}
+    >
       <div className="min-h-0 flex-1 md:grid md:grid-cols-[14rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div
           className={cn(
@@ -222,26 +303,43 @@ function PlansManager({ onClose }: { onClose: () => void }) {
             pane === "list" ? "flex" : "hidden",
           )}
         >
+          {plans.length > 1 && (
+            <div className="flex items-center justify-between gap-2 px-2 pt-2">
+              {ticked ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="px-2.5"
+                  onClick={() => setTicked(new Set(allTicked ? [] : listed.map((plan) => plan.id)))}
+                >
+                  {allTicked ? "Select none" : "Select all"}
+                </Button>
+              ) : (
+                <span className="px-2.5 text-sm text-muted-foreground">{plans.length} plans</span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="px-2.5"
+                onClick={() => (ticked ? stopTicking() : setTicked(new Set()))}
+              >
+                {ticked ? "Cancel" : "Select"}
+              </Button>
+            </div>
+          )}
           <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" aria-label="Plans">
             {groups.map(({ main, variations }) => (
               <li key={main.id}>
-                <PlanRow
-                  plan={main}
-                  detail={describeCourseCount(main)}
-                  current={main.id === activePlan.id}
-                  selected={main.id === selected.id}
-                  onSelect={() => openPane(main.id)}
-                />
+                <PlanRow {...rowProps(main)} detail={describeCourseCount(main)} />
                 {variations.length > 0 && (
                   <ul className="ml-4 border-l pl-1.5" aria-label={`Variations of ${main.name}`}>
                     {variations.map((variation) => (
                       <li key={variation.id}>
                         <PlanRow
-                          plan={variation}
+                          {...rowProps(variation)}
                           detail={describeVariation(main, variation)}
-                          current={variation.id === activePlan.id}
-                          selected={variation.id === selected.id}
-                          onSelect={() => openPane(variation.id)}
                         />
                       </li>
                     ))}
@@ -251,7 +349,7 @@ function PlansManager({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
 
-          {copies.length > 0 && (
+          {!ticked && copies.length > 0 && (
             <div className="border-t px-4 py-3 text-xs text-muted-foreground">
               {copies.length === 1
                 ? "1 plan looks like a copy of another. "
@@ -276,13 +374,35 @@ function PlansManager({ onClose }: { onClose: () => void }) {
           )}
 
           <div className="border-t p-2">
-            {importFailed && (
+            {!ticked && importFailed && (
               <p role="alert" className="px-2 pt-1 pb-2 text-xs">
                 That isn&apos;t a Better TTB plan. Choose a .json file saved with
                 &ldquo;Save plan file&rdquo;.
               </p>
             )}
-            <div className="flex flex-wrap gap-1">
+            {ticked && (
+              <>
+                {allTicked && (
+                  <p className="px-2 pt-1 pb-2 text-xs text-muted-foreground">
+                    Leave at least one plan unselected.
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="w-full"
+                  disabled={toDelete.length === 0 || allTicked}
+                  onClick={deleteTicked}
+                >
+                  <Trash2 />
+                  {toDelete.length === 0
+                    ? "Delete"
+                    : `Delete ${toDelete.length} ${toDelete.length === 1 ? "plan" : "plans"}`}
+                </Button>
+              </>
+            )}
+            <div className={cn("flex flex-wrap gap-1", ticked && "hidden")}>
               <Button
                 type="button"
                 variant="ghost"
@@ -368,31 +488,49 @@ function PlanRow({
   detail,
   current,
   selected,
+  ticked,
   onSelect,
 }: {
   plan: Plan;
   detail: string;
   current: boolean;
   selected: boolean;
-  onSelect: () => void;
+  /** Null when the list isn't being ticked. */
+  ticked: boolean | null;
+  onSelect: (event: React.MouseEvent) => void;
 }) {
   return (
     <button
       type="button"
       data-plan-row
+      role={ticked === null ? undefined : "checkbox"}
+      aria-checked={ticked ?? undefined}
       aria-current={selected || undefined}
       title={`${plan.name}\n${detail}`}
       onClick={onSelect}
       className={cn(
-        "w-full rounded-md px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left outline-none select-none transition-colors hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50",
         selected && "md:bg-muted md:hover:bg-muted",
       )}
     >
-      <span className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{plan.name}</span>
-        {current && <span className="shrink-0 text-xs text-foreground/70">Current</span>}
+      {ticked !== null && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-muted-foreground",
+            ticked && "border-primary bg-primary text-primary-foreground",
+          )}
+        >
+          {ticked && <Check className="size-3" strokeWidth={3} />}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{plan.name}</span>
+          {current && <span className="shrink-0 text-xs text-foreground/70">Current</span>}
+        </span>
+        <span className="block truncate text-xs text-foreground/70">{detail}</span>
       </span>
-      <span className="block truncate text-xs text-foreground/70">{detail}</span>
     </button>
   );
 }
@@ -418,6 +556,7 @@ function PlanDetail({
 }) {
   const posthog = usePostHog();
   const store = usePlanStore.getState;
+  const nameRef = React.useRef<HTMLInputElement>(null);
   const coursesByKey = useCoursesByKey();
   const appTerm = useTermStore((state) => state.term);
   const main = mainPlanOf(plans, plan);
@@ -495,7 +634,7 @@ function PlanDetail({
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pt-3 pb-5 md:pt-5">
       <div className="flex flex-wrap items-center gap-2">
-        <PlanNameInput plan={plan} naming={naming} />
+        <PlanNameInput plan={plan} naming={naming} inputRef={nameRef} />
         <Button type="button" size="sm" onClick={openPlan}>
           Open plan
         </Button>
@@ -506,6 +645,7 @@ function PlanDetail({
         <PlanActionsMenu
           plan={plan}
           plans={plans}
+          nameRef={nameRef}
           onSelect={onSelect}
           onAdded={onAdded}
           onChange={onChange}
@@ -586,9 +726,16 @@ function PlanDetail({
 }
 
 /** The plan's name, saved on Enter or when focus leaves. */
-function PlanNameInput({ plan, naming }: { plan: Plan; naming: boolean }) {
+function PlanNameInput({
+  plan,
+  naming,
+  inputRef,
+}: {
+  plan: Plan;
+  naming: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+}) {
   const [name, setName] = React.useState(plan.name);
-  const inputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => setName(plan.name), [plan.name]);
 
@@ -597,7 +744,7 @@ function PlanNameInput({ plan, naming }: { plan: Plan; naming: boolean }) {
       inputRef.current?.focus();
       inputRef.current?.select();
     }
-  }, [naming]);
+  }, [inputRef, naming]);
 
   function save() {
     if (name.trim() && name.trim() !== plan.name) {
@@ -631,6 +778,7 @@ function PlanNameInput({ plan, naming }: { plan: Plan; naming: boolean }) {
 function PlanActionsMenu({
   plan,
   plans,
+  nameRef,
   onSelect,
   onAdded,
   onChange,
@@ -638,6 +786,7 @@ function PlanActionsMenu({
 }: {
   plan: Plan;
   plans: Plan[];
+  nameRef: React.RefObject<HTMLInputElement | null>;
   onSelect: (planId: string) => void;
   onAdded: (planId: string) => void;
   onChange: (message: string, action: () => void) => void;
@@ -647,6 +796,7 @@ function PlanActionsMenu({
   const store = usePlanStore.getState;
   const main = mainPlanOf(plans, plan);
   const mains = groupPlans(plans).map((group) => group.main);
+  const renamingRef = React.useRef(false);
   const targets = mains.filter((target) => target !== plan && target !== main);
 
   function savePlanFile() {
@@ -672,7 +822,22 @@ function PlanActionsMenu({
           <span className="sr-only">More for {plan.name}</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent
+        align="end"
+        className="w-60"
+        onCloseAutoFocus={(event) => {
+          if (renamingRef.current) {
+            renamingRef.current = false;
+            event.preventDefault();
+            nameRef.current?.focus();
+            nameRef.current?.select();
+          }
+        }}
+      >
+        <DropdownMenuItem onSelect={() => (renamingRef.current = true)}>
+          <Pencil />
+          Rename
+        </DropdownMenuItem>
         {main && (
           <DropdownMenuItem
             onSelect={() =>

@@ -94,6 +94,8 @@ interface PlanActions {
   renamePlan: (planId: string, name: string) => void;
   newPlan: (sessions?: string[]) => void;
   deletePlan: (planId: string) => void;
+  /** Deletes several plans at once. One plan always stays. */
+  deletePlans: (planIds: readonly string[]) => void;
   /** Copies a plan, without its variations, into a separate plan. */
   duplicatePlan: (planId: string) => void;
   /**
@@ -231,15 +233,33 @@ export const usePlanStore = create<PlanStore>()(
             activePlanId: plan.id,
           };
         }),
-      deletePlan: (planId) =>
+      deletePlan: (planId) => get().deletePlans([planId]),
+      deletePlans: (planIds) =>
         set((state) => {
-          const next = deletePlanFromState(state, planId);
+          // Variations go before their main plans, so that a main plan isn't
+          // handed over to a variation that is about to go as well.
+          const isMain = (planId: string) =>
+            state.plans.some((plan) => plan.variantOf === planId);
+          const ordered = [...planIds].sort(
+            (left, right) => Number(isMain(left)) - Number(isMain(right)),
+          );
 
-          // Deleting the last remaining plan is refused, and that plan keeps
-          // its history.
-          return next.plans.some((plan) => plan.id === planId)
-            ? next
-            : { ...next, history: withoutPlanHistory(state.history, planId) };
+          return ordered.reduce<PersistedPlanState & PlanHistoryState>(
+            (current, planId) => {
+              const next = deletePlanFromState(current, planId);
+
+              // Deleting the last remaining plan is refused, and that plan
+              // keeps its history.
+              return {
+                plans: next.plans,
+                activePlanId: next.activePlanId,
+                history: next.plans.some((plan) => plan.id === planId)
+                  ? current.history
+                  : withoutPlanHistory(current.history, planId),
+              };
+            },
+            state,
+          );
         }),
       duplicatePlan: (planId) =>
         set((state) => duplicatePlanInState(state, planId)),
