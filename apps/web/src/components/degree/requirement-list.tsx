@@ -6,12 +6,27 @@ import type {
   ProgramProgress,
 } from "@better-ttb/shared";
 import { programClauseKey } from "@better-ttb/shared";
-import { Check, Circle, CircleCheck, CircleDashed, CircleDot } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Circle,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  ListTree,
+} from "lucide-react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { NO_OVERRIDES, useDegreePlanStore } from "@/stores/degree";
 import { formatCredits } from "./program-meta";
-import { ReqBlock } from "./req-view";
+import {
+  buildReqView,
+  hasSteps,
+  ReqBlock,
+  ReqSteps,
+  tidyText,
+} from "./req-view";
 
 /**
  * The requirements checklist for one program: sections -> clauses, each clause
@@ -46,16 +61,39 @@ const STATUS_LABELS: Readonly<Record<ClauseStatus, string>> = {
 };
 
 export function RequirementList({
+  programId,
   completion,
   progress,
   onToggleOverride,
 }: {
+  programId: string;
   completion: ProgramCompletion;
   progress: ProgramProgress;
   onToggleOverride: (clauseKey: string) => void;
 }): React.ReactElement {
+  const collapsed = useDegreePlanStore(
+    (state) => state.collapsedClauses[programId] ?? NO_OVERRIDES,
+  );
+  const setCollapsedClauses = useDegreePlanStore((state) => state.setCollapsedClauses);
+  // Notes have nothing to collapse.
+  const clauseKeys = completion.sections.flatMap((section, sectionIndex) =>
+    section.clauses.flatMap((clause, clauseIndex) =>
+      clause.advisory ? [] : programClauseKey(sectionIndex, clauseIndex),
+    ),
+  );
+  const allCollapsed = clauseKeys.every((key) => collapsed.includes(key));
+
   return (
     <div className="space-y-4">
+      {clauseKeys.length > 1 && (
+        <button
+          type="button"
+          onClick={() => setCollapsedClauses(programId, allCollapsed ? [] : clauseKeys)}
+          className="rounded-sm text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          {allCollapsed ? "Expand all" : "Collapse all"}
+        </button>
+      )}
       {completion.sections.map((section, sectionIndex) => (
         <section key={sectionIndex} className="space-y-2">
           {(section.label !== null || section.credits !== null) && (
@@ -83,6 +121,15 @@ export function RequirementList({
                   clause={clause}
                   clauseKey={key}
                   progress={progress.clauses[key]}
+                  collapsed={collapsed.includes(key)}
+                  onToggleCollapsed={() =>
+                    setCollapsedClauses(
+                      programId,
+                      collapsed.includes(key)
+                        ? collapsed.filter((entry) => entry !== key)
+                        : [...collapsed, key],
+                    )
+                  }
                   onToggleOverride={onToggleOverride}
                 />
               );
@@ -133,16 +180,30 @@ function ClauseRow({
   clause,
   clauseKey,
   progress,
+  collapsed,
+  onToggleCollapsed,
   onToggleOverride,
 }: {
   clause: ProgramClause;
   clauseKey: string;
   progress: ClauseProgress | undefined;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   onToggleOverride: (clauseKey: string) => void;
 }): React.ReactElement {
+  const bodyId = React.useId();
+  const [showSteps, setShowSteps] = React.useState(false);
+  const { heading, view } = React.useMemo(
+    () =>
+      clause.req === null
+        ? { heading: null, view: null }
+        : buildReqView(clause.req),
+    [clause.req],
+  );
+
   if (clause.advisory) {
     return (
-      <li className="flex gap-2 rounded-md border border-dashed border-border/70 bg-muted/30 px-2.5 py-1.5">
+      <li className="flex items-baseline gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
         <span className="shrink-0 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
           Note
         </span>
@@ -154,8 +215,17 @@ function ClauseRow({
   const status = progress?.status ?? "unknown";
   const manual = progress?.manual ?? false;
   const StatusIcon = STATUS_ICONS[status];
-  const requiredCredits = progress?.requiredCredits ?? clause.credits;
+  // The parser reads some credit counts as 0, which says nothing useful.
+  const requiredCredits =
+    (progress?.requiredCredits ?? clause.credits) || null;
   const earnedCredits = progress?.earnedCredits ?? 0;
+  const canShowSteps = hasSteps(view);
+  // Without its text, the header would otherwise be just an icon.
+  const untitled =
+    !collapsed &&
+    heading === null &&
+    clause.index === null &&
+    requiredCredits === null;
   const showHint = status === "unknown" && !manual;
 
   return (
@@ -167,51 +237,103 @@ function ClauseRow({
           : "border-border bg-card",
       )}
     >
-      <div className="flex gap-2">
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        aria-controls={bodyId}
+        onClick={onToggleCollapsed}
+        className="group/clause flex w-full items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
         <StatusIcon
-          className={cn("mt-0.5 size-4 shrink-0", STATUS_CLASSES[status])}
+          className={cn("size-4 shrink-0", STATUS_CLASSES[status])}
           aria-hidden
         />
+        <span className={cn(!untitled && "sr-only", "text-xs text-muted-foreground")}>
+          {STATUS_LABELS[status]}
+        </span>
+        {clause.index !== null && (
+          <span className="shrink-0 text-xs font-semibold text-muted-foreground">
+            {clause.index}.
+          </span>
+        )}
+        {requiredCredits !== null && (
+          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+            {formatCredits(earnedCredits)} / {formatCredits(requiredCredits)} cr
+          </span>
+        )}
+        {manual && (
+          <span className="shrink-0 rounded-full border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300">
+            manual
+          </span>
+        )}
+        <span
+          className={cn(
+            "min-w-0 flex-1 text-xs",
+            collapsed ? "truncate text-muted-foreground" : "font-medium",
+          )}
+        >
+          {collapsed ? tidyText(clause.text) : heading}
+        </span>
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform group-hover/clause:text-foreground",
+            collapsed && "-rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
 
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {clause.index !== null && (
-              <span className="text-xs font-semibold text-muted-foreground">
-                {clause.index}.
-              </span>
-            )}
-            <span className="sr-only">{STATUS_LABELS[status]}</span>
-            {requiredCredits !== null && (
-              <span className="text-[11px] text-muted-foreground tabular-nums">
-                {formatCredits(earnedCredits)} / {formatCredits(requiredCredits)} cr
-              </span>
-            )}
-            {manual && (
-              <span className="rounded-full border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300">
-                manual
-              </span>
-            )}
-          </div>
-
-          {clause.req === null ? (
+      <div id={bodyId} hidden={collapsed} className="group/body mt-1.5 space-y-2 pl-6">
+        {view === null ? (
+          // A heading with nothing after it is already in the header.
+          heading === null && (
             <p className="text-xs leading-relaxed text-muted-foreground">
               {clause.text}
             </p>
-          ) : (
-            <ReqBlock req={clause.req} />
-          )}
+          )
+        ) : showSteps && hasSteps(view) ? (
+          <ReqSteps view={view} />
+        ) : (
+          // The button below does the same; this makes the whole area a target.
+          <div
+            data-opens-steps={canShowSteps || undefined}
+            className={cn(canShowSteps && "cursor-pointer")}
+            onClick={(event) => {
+              if (
+                canShowSteps &&
+                !(event.target as Element).closest("button") &&
+                window.getSelection()?.isCollapsed !== false
+              ) {
+                setShowSteps(true);
+              }
+            }}
+          >
+            <ReqBlock view={view} />
+          </div>
+        )}
 
-          {showHint && (
-            <p className="text-[11px] text-muted-foreground">
-              Can&apos;t verify this one automatically — check it off yourself
-              once you&apos;ve done it.
-            </p>
-          )}
+        {showHint && (
+          <p className="text-[11px] text-muted-foreground">
+            We can&apos;t check this one for you. Mark it done yourself once you
+            have.
+          </p>
+        )}
 
+        <div className="-ml-1.5 flex flex-wrap items-center gap-3">
           <OverrideToggle
             checked={manual}
             onToggle={() => onToggleOverride(clauseKey)}
           />
+          {canShowSteps && (
+            <button
+              type="button"
+              onClick={() => setShowSteps((current) => !current)}
+              className="inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors group-has-[[data-opens-steps]:hover]/body:text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <ListTree className="size-3.5" aria-hidden />
+              {showSteps ? "Show compact" : "Show steps"}
+            </button>
+          )}
         </div>
       </div>
     </li>

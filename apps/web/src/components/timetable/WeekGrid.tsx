@@ -18,6 +18,12 @@ interface WeekGridProps {
   blockedWindows?: BlockedWindow[];
   blockoutEnabled?: boolean;
   compact?: boolean;
+  /** For a compact grid that is read on its own: day names, plus hours from `md` up. */
+  labelled?: boolean;
+  /** Blocks of another grid this one should line up with. */
+  alignWith?: readonly TimetableBlock[];
+  /** Sections drawn in grey, conflicts included, so the others stand out. */
+  mutedSectionKeys?: ReadonlySet<string>;
   className?: string;
   highlightSectionKey?: string | null;
   onBlockAltAction?: (block: TimetableBlock) => void;
@@ -50,6 +56,9 @@ export function WeekGrid({
   blockedWindows = [],
   blockoutEnabled = false,
   compact = false,
+  labelled = false,
+  alignWith,
+  mutedSectionKeys,
   className,
   highlightSectionKey = null,
   onBlockAltAction,
@@ -67,13 +76,17 @@ export function WeekGrid({
     () => (compact ? [] : buildWalkConnectors(laidOutBlocks)),
     [compact, laidOutBlocks],
   );
+  const framedBlocks = React.useMemo(
+    () => (alignWith ? [...blocks, ...alignWith] : blocks),
+    [alignWith, blocks],
+  );
   const days = React.useMemo(
-    () => visibleDays(blocks, blockedWindows),
-    [blockedWindows, blocks],
+    () => visibleDays(framedBlocks, blockedWindows),
+    [blockedWindows, framedBlocks],
   );
   const { startMillis, endMillis } = React.useMemo(
-    () => visibleTimeBounds(blocks, blockedWindows),
-    [blockedWindows, blocks],
+    () => visibleTimeBounds(framedBlocks, blockedWindows),
+    [blockedWindows, framedBlocks],
   );
   const rowHeight = compact ? 18 : 56;
   const height = ((endMillis - startMillis) / HOUR_MILLIS) * rowHeight;
@@ -82,7 +95,10 @@ export function WeekGrid({
   const gridTemplateColumns = compact
     ? `repeat(${days.length}, minmax(0, 1fr))`
     : `56px repeat(${days.length}, minmax(128px, 1fr))`;
-  const fluidGridTemplateColumns = compact
+  const compactAxis = compact && labelled;
+  const fluidGridTemplateColumns = compactAxis
+    ? `36px ${gridTemplateColumns}`
+    : compact
     ? gridTemplateColumns
     : `56px repeat(${days.length}, minmax(0, 1fr))`;
   // Non-compact grids can be wider than a phone; allow horizontal scrolling with
@@ -187,15 +203,17 @@ export function WeekGrid({
           className="grid border-b [grid-template-columns:var(--week-grid-columns)] md:[grid-template-columns:var(--week-grid-fluid-columns)]"
         >
           {!compact && <div className="sticky left-0 z-40 bg-background" />}
+          {compactAxis && <div className="hidden md:block" />}
           {days.map((day) => (
             <div
               key={day}
               className={cn(
                 "border-l px-2 py-2 text-center text-xs font-medium text-muted-foreground",
                 compact && "border-l-0 px-0 py-0.5 text-[7px] leading-none",
+                compactAxis && "py-1 text-[10px]",
               )}
             >
-              {compact ? formatDay(day).charAt(0) : formatDay(day)}
+              {compact && !labelled ? formatDay(day).charAt(0) : formatDay(day)}
             </div>
           ))}
         </div>
@@ -221,6 +239,29 @@ export function WeekGrid({
                 {formatHour12(hour)}
               </div>
             ))}
+          </div>
+        )}
+
+        {compactAxis && (
+          <div className="relative hidden md:block" style={{ height }}>
+            {hours
+              .filter((hour) => hour % (2 * HOUR_MILLIS) === 0)
+              .map((hour) => (
+                <div
+                  key={hour}
+                  className={cn(
+                    "absolute right-1 text-[10px] leading-none tabular-nums text-muted-foreground",
+                    hour === startMillis
+                      ? "translate-y-0.5"
+                      : hour === endMillis
+                        ? "-translate-y-full"
+                        : "-translate-y-1/2",
+                  )}
+                  style={{ top: percent(hour, startMillis, endMillis) }}
+                >
+                  {millisofdayToHHMM(hour)}
+                </div>
+              ))}
           </div>
         )}
 
@@ -297,6 +338,7 @@ export function WeekGrid({
                   !block.draft &&
                   highlightSectionKey !== null &&
                   block.sectionKey === highlightSectionKey;
+                const muted = mutedSectionKeys?.has(block.sectionKey) ?? false;
                 const left = `${(block.lane / block.laneCount) * 100}%`;
                 const width = `${100 / block.laneCount}%`;
                 const optionCount = block.draftOptions?.length ?? 0;
@@ -308,7 +350,7 @@ export function WeekGrid({
                     className={cn(
                       "absolute z-30 overflow-hidden rounded-md border p-2 text-left text-white transition-opacity",
                       "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-                      block.conflict && "border-red-600 ring-1 ring-red-600",
+                      block.conflict && !muted && "border-red-600 ring-1 ring-red-600",
                       !block.conflict && block.disallowed && "opacity-60 saturate-50 ring-1 ring-slate-500",
                       block.preview && "border-dashed",
                       block.draft &&
@@ -317,6 +359,7 @@ export function WeekGrid({
                       pulsed && "animate-pulse border-red-500 ring-2 ring-red-500",
                       faded && "opacity-35",
                       compact && "rounded-sm border p-0.5 shadow-none",
+                      muted && "text-foreground/70",
                     )}
                     style={{
                       top: percent(block.startMillis, startMillis, endMillis),
@@ -327,10 +370,14 @@ export function WeekGrid({
                       ),
                       left,
                       width,
-                      backgroundColor: block.draft
+                      backgroundColor: muted
+                        ? "var(--muted)"
+                        : block.draft
                         ? colorWithAlpha(block.color, 0.55)
                         : block.color,
-                      borderColor: pulsed
+                      borderColor: muted
+                        ? "var(--border)"
+                        : pulsed
                         ? "#ef4444"
                         : block.conflict
                         ? "#dc2626"
@@ -404,7 +451,13 @@ export function WeekGrid({
                     onPointerCancel={cancelLongPress}
                   >
                     {compact ? (
-                      <span className="block truncate font-semibold leading-none">
+                      <span
+                        className={cn(
+                          "block truncate font-semibold leading-none",
+                          // Part of a course code says more than an ellipsis.
+                          labelled && "text-clip",
+                        )}
+                      >
                         {block.courseCode.replace(/[A-Z]1$/, "")}
                       </span>
                     ) : block.draft ? (

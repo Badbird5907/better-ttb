@@ -299,6 +299,7 @@ export function ProgramCard({
               {completion.confidence !== "none" && (
                 <ReqProvider graph={graph} onOpenCourse={onOpenCourse}>
                   <RequirementList
+                    programId={program.id}
                     completion={completion}
                     progress={progress}
                     onToggleOverride={handleToggleOverride}

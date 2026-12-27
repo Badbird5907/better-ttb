@@ -73,9 +73,11 @@ function clampPercent(percent: number | null): number {
 export function ProgressBar({
   percent,
   projectedPercent,
+  label,
   className,
 }: {
   percent: number | null;
+  label?: string | undefined;
   /** Completed + in-progress. Defaults to `percent` (nothing in progress). */
   projectedPercent?: number | null | undefined;
   className?: string | undefined;
@@ -92,6 +94,7 @@ export function ProgressBar({
         className,
       )}
       role="progressbar"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       {...(percent === null ? {} : { "aria-valuenow": done })}

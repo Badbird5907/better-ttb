@@ -7,6 +7,7 @@ import type { Course } from "@better-ttb/shared";
 import {
   Check,
   ChevronDown,
+  GitBranch,
   Paintbrush,
   Wand2,
   X,
@@ -60,6 +61,8 @@ export interface GeneratePanelContentProps {
   onPreviewCandidate: (candidate: CandidateTimetable) => void;
   onApplyPreview: () => void;
   onDiscardPreview: () => void;
+  /** Saves an option as a variation and returns its name. */
+  onSaveVariation: (candidate: CandidateTimetable) => string | null;
   onSortChange: (sort: GeneratorSortKey) => void;
 }
 
@@ -92,6 +95,7 @@ export function GeneratePanelBody({
   onPreviewCandidate,
   onApplyPreview,
   onDiscardPreview,
+  onSaveVariation,
   onSortChange,
 }: GeneratePanelContentProps) {
   return (
@@ -155,6 +159,7 @@ export function GeneratePanelBody({
             onPreviewCandidate={onPreviewCandidate}
             onApplyPreview={onApplyPreview}
             onDiscardPreview={onDiscardPreview}
+            onSaveVariation={onSaveVariation}
           />
         </section>
       )}
@@ -202,6 +207,7 @@ function CandidateList({
   onPreviewCandidate,
   onApplyPreview,
   onDiscardPreview,
+  onSaveVariation,
 }: {
   plan: Plan;
   courses: Course[];
@@ -211,6 +217,7 @@ function CandidateList({
   onPreviewCandidate: (candidate: CandidateTimetable) => void;
   onApplyPreview: () => void;
   onDiscardPreview: () => void;
+  onSaveVariation: (candidate: CandidateTimetable) => string | null;
 }) {
   const [showAll, setShowAll] = React.useState(false);
   const coursesByKey = React.useMemo(
@@ -233,6 +240,7 @@ function CandidateList({
           onPreview={() => onPreviewCandidate(candidate)}
           onApply={onApplyPreview}
           onDiscard={onDiscardPreview}
+          onSaveVariation={() => onSaveVariation(candidate)}
         />
       ))}
       {visible.length < candidates.length && (
@@ -254,6 +262,7 @@ function CandidateCard({
   onPreview,
   onApply,
   onDiscard,
+  onSaveVariation,
 }: {
   plan: Plan;
   coursesByKey: Map<string, Course>;
@@ -264,7 +273,9 @@ function CandidateCard({
   onPreview: () => void;
   onApply: () => void;
   onDiscard: () => void;
+  onSaveVariation: () => string | null;
 }) {
+  const [savedAs, setSavedAs] = React.useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = React.useState(false);
   const { blocks } = React.useMemo(
     () =>
@@ -292,7 +303,11 @@ function CandidateCard({
       )}
       onClick={onPreview}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        // The buttons inside the card handle their own keys.
+        if (
+          event.target === event.currentTarget &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
           event.preventDefault();
           onPreview();
         }
@@ -347,6 +362,31 @@ function CandidateCard({
             Discard
           </Button>
         </div>
+      )}
+      {selected && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className={cn(
+            "mt-1 w-full",
+            savedAs && "text-muted-foreground hover:bg-transparent hover:text-muted-foreground",
+          )}
+          // Not `disabled`, which would drop keyboard focus and fade the message.
+          aria-disabled={savedAs !== null}
+          onClick={(event) => {
+            event.stopPropagation();
+
+            if (!savedAs) {
+              setSavedAs(onSaveVariation());
+            }
+          }}
+        >
+          <GitBranch />
+          <span aria-live="polite">
+            {savedAs ? `Saved as ${savedAs}` : "Save as variation"}
+          </span>
+        </Button>
       )}
 
       <button

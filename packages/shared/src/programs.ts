@@ -496,12 +496,32 @@ const ADVISORY_RE =
 const ALTERNATIVE_LEAD_RE =
   /\b(?:either|any\s+one\s+of|one\s+of\s+the\s+following)\s*:?\s*$/i;
 
+/** "STA130H1 is also strongly recommended.": advice, not a requirement. */
+const RECOMMENDED_RE = new RegExp(
+  `^[\\s(]*${COURSE_CODE_SOURCE}(?:\\s*(?:,|/|and|or)\\s*${COURSE_CODE_SOURCE}){0,2}[\\s)]*(?:(?:is|are)\\s+)?(?:(?:also|strongly|highly)\\s+)*recommended(?:\\s+but\\s+not\\s+required)?[\\s.)]*$`,
+  "i",
+);
+
+/** A note on one course in a list: "MAT133Y1 (70%)/", "CHM135H1 (recommended)". */
+const COURSE_NOTE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE})\\s*\\((?:\\d{2}%\\+?|(?:strongly\\s+|highly\\s+)?recommended)\\)`,
+  "gi",
+);
+
+/** "1.0 credit from A, OR 0.5 credit from B"; "two of the following selections". */
+const ALTERNATIVE_QUANTITIES_RE = /\bor\s+\d|\bfollowing\s+selections\b/i;
+
+/** "Any 2 courses (1.0 credit) from A, B": the quantity sits in brackets. */
+const COUNTED_CREDITS_RE =
+  /\b(?:any\s+)?(?:(?:\d|one|two|three|four)\s+)?courses?\s*\((\d+(?:\.\d+)?)\s*credits?\)\s*(?=from\b(?!\s+Group\b))/gi;
+
 const TOTAL_CREDITS_RE = /^\((\d+(?:\.\d+)?)\s*credits?\b/i;
 const ANY_CREDITS_RE = /(\d+(?:\.\d+)?)\s*credits?\b/i;
 
 function isAdvisoryText(text: string, hasCourses: boolean): boolean {
   if (ADVISORY_RE.test(text)) return true;
   if (RESTATEMENT_RE.test(text)) return true;
+  if (RECOMMENDED_RE.test(text)) return true;
   // Prose with neither a course nor a credit figure cannot be a requirement.
   if (!hasCourses && !ANY_CREDITS_RE.test(text)) return true;
   return false;
@@ -865,7 +885,11 @@ class ReqParser {
   private readonly tokens: Token[];
   private pos = 0;
 
-  constructor(tokens: Token[]) {
+  constructor(
+    tokens: Token[],
+    /** Whether a second "N credits from" adds to the first or replaces it. */
+    private readonly quantitiesAddUp = true,
+  ) {
     this.tokens = tokens;
   }
 
@@ -928,6 +952,10 @@ class ReqParser {
     const parts: ProgramReq[] = [];
 
     while (!this.atSegmentEnd()) {
+      // "0.5 credit from: A / B 0.5 credit from: C" is two requirements, not a
+      // second one inside the options of the first.
+      if (optionMode && this.startsNewRequirement(parts[parts.length - 1])) break;
+
       parts.push(this.parseOr(optionMode));
 
       const separator = this.peek();
@@ -941,6 +969,17 @@ class ReqParser {
     }
 
     return combine(optionMode ? "oneOf" : "allOf", mergeDanglingCredits(parts));
+  }
+
+  private startsNewRequirement(previous: ProgramReq | undefined): boolean {
+    return (
+      this.quantitiesAddUp &&
+      previous !== undefined &&
+      previous.kind !== "text" &&
+      previous.kind !== "pool" &&
+      this.peek()?.k === "credits" &&
+      this.tokens[this.pos + 1]?.k === "from"
+    );
   }
 
   /** A `/`-joined OR chain. */
@@ -1403,7 +1442,14 @@ function reparseClause(text: string): ProgramReq | null {
   if (trimmed.length === 0) return null;
 
   try {
-    const req = new ReqParser(tokenize(trimmed)).parseSequence();
+    const req = new ReqParser(
+      tokenize(
+        trimmed
+          .replace(COURSE_NOTE_RE, "$1 ")
+          .replace(COUNTED_CREDITS_RE, "$1 credits "),
+      ),
+      !ALTERNATIVE_QUANTITIES_RE.test(trimmed),
+    ).parseSequence();
     if (req.kind === "text" && req.text.trim().length === 0) {
       return { kind: "text", text: trimmed };
     }
@@ -1782,7 +1828,14 @@ function statusOf(
       return matched.has(req.code) ? "met" : "unmet";
 
     case "allOf": {
-      const statuses = req.items.map((item) =>
+      // A leading label ("Algebra: MAT223H1") and an optional "0 credits from"
+      // list ask for nothing, so neither can hold the rest back.
+      const needed = req.items.filter(
+        (item, index) =>
+          !(item.kind === "text" && index === 0) &&
+          !(item.kind === "chooseCredits" && item.credits <= 0),
+      );
+      const statuses = (needed.length > 0 ? needed : req.items).map((item) =>
         statusOf(item, matched, completed),
       );
       if (statuses.every((s) => s === "met")) return "met";
@@ -1802,6 +1855,7 @@ function statusOf(
     }
 
     case "chooseCredits": {
+      if (req.credits <= 0) return "unknown";
       const earned = creditsFromMatched(req, matched, completed);
       if (earned >= req.credits) return "met";
       return earned > 0 ? "partial" : "unmet";
@@ -1847,6 +1901,25 @@ function reqAccepts(req: ProgramReq, code: string): boolean {
     case "text":
       return false;
   }
+}
+
+/** Whether a course could ever count towards a requirement. */
+export function requirementAccepts(req: ProgramReq, code: string): boolean {
+  return reqAccepts(req, code);
+}
+
+/**
+ * Whether completed courses fulfil one requirement on its own, using the same
+ * claiming rules as `evaluateProgram`. It ignores that a course may already
+ * count towards a different clause.
+ */
+export function evaluateRequirement(
+  req: ProgramReq,
+  completedCodes: Iterable<string>,
+): ClauseStatus {
+  const claimed = claimMatches(req, new Set(completedCodes), {}, null);
+
+  return statusOf(req, new Set(claimed), {});
 }
 
 /**

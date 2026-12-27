@@ -2,13 +2,6 @@ import * as React from "react";
 
 import { useCatalogStore } from "@/stores/catalog";
 
-/**
- * Unanchored twin of the store's course-code regex, used to scrape codes out of
- * pasted transcript text (uppercase the haystack before matching).
- */
-const COURSE_CODE_IN_TEXT = /[A-Z]{3,4}\d{2,3}[HY]\d/g;
-const SUBJECT_PREFIX = /^[A-Z]{3,4}/;
-
 const HALF_CREDIT = 0.5;
 const FULL_CREDIT = 1;
 
@@ -46,26 +39,8 @@ export function formatCredits(credits: number): string {
   return credits.toFixed(1);
 }
 
-export function subjectPrefix(code: string): string {
-  return code.match(SUBJECT_PREFIX)?.[0] ?? code;
-}
-
-/** Extracts unique course codes (in first-seen order) from arbitrary text. */
-export function extractCourseCodes(text: string): string[] {
-  const matches = text.toUpperCase().match(COURSE_CODE_IN_TEXT) ?? [];
-  const seen = new Set<string>();
-  const codes: string[] = [];
-
-  matches.forEach((match) => {
-    if (seen.has(match)) {
-      return;
-    }
-
-    seen.add(match);
-    codes.push(match);
-  });
-
-  return codes;
+export function pluralize(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 /**

@@ -1,136 +1,196 @@
 import { X } from "lucide-react";
 import * as React from "react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   useCompletedCoursesStore,
   type CompletedCourseGrade,
 } from "@/stores/completed-courses";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  creditWeightForCode,
-  formatCredits,
-  subjectPrefix,
-  totalCredits,
-  useCourseNamesByCode,
-} from "./utils";
+import { CourseName } from "./course-label";
+import { pluralize } from "./utils";
 
-interface SubjectGroup {
-  subject: string;
-  codes: string[];
-  credits: number;
+/** Courses just taken off the list, kept with their grades so undo is exact. */
+export interface RemovedCourses {
+  courses: Readonly<Record<string, CompletedCourseGrade>>;
+  /** Cleared together, rather than removed one at a time. */
+  all: boolean;
 }
 
-/** Completed courses grouped by subject prefix, newest state straight from the store. */
+/** Hidden until the row is hovered or focused, except where nothing hovers. */
+const QUIET_IN_ROW =
+  "[@media(hover:hover)]:group-[:not(:hover):not(:focus-within)]/row:opacity-0";
+
+/** Completed courses in code order, which keeps each subject together. */
 export function CompletedCoursesList({
-  className,
+  namesByCode,
+  catalogReady,
+  recent,
+  removed,
+  onRemove,
+  onClear,
+  onUndo,
 }: {
-  className?: string | undefined;
+  namesByCode: ReadonlyMap<string, string>;
+  catalogReady: boolean;
+  /** Briefly tinted and scrolled to, to show where an added course went. */
+  recent: ReadonlySet<string>;
+  removed: RemovedCourses | null;
+  onRemove: (code: string) => void;
+  onClear: () => void;
+  onUndo: () => void;
 }) {
   const courses = useCompletedCoursesStore((state) => state.courses);
-  const namesByCode = useCourseNamesByCode();
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const [restored, setRestored] = React.useState<string | null>(null);
+  const footnoteId = React.useId();
 
-  const groups = React.useMemo(
-    () => groupBySubject(Object.keys(courses)),
-    [courses],
-  );
+  React.useEffect(() => {
+    const [first] = [...recent].sort();
+    const list = listRef.current;
+    const row = first
+      ? list?.querySelector<HTMLElement>(`[data-code="${first}"]`)
+      : null;
 
-  if (groups.length === 0) {
-    return (
-      <div
-        className={cn(
-          "rounded-md border border-dashed px-3 py-8 text-center",
-          className,
-        )}
-      >
-        <p className="text-sm text-muted-foreground">
-          No courses yet — search above, or paste your transcript to add them all
-          at once.
-        </p>
-      </div>
-    );
+    // Only this list scrolls. Moving the page as well would push the search
+    // box away while courses are being entered one after another.
+    if (list && row && list.scrollHeight > list.clientHeight) {
+      const top =
+        row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+
+      if (top < 0 || top + row.offsetHeight > list.clientHeight) {
+        list.scrollTop += top - list.clientHeight / 3;
+      }
+    }
+  }, [recent]);
+
+  const removedCode =
+    removed && !removed.all ? (Object.keys(removed.courses)[0] ?? null) : null;
+  const count = Object.keys(courses).length;
+  const codes = Object.keys(courses);
+
+  if (removedCode !== null && !(removedCode in courses)) {
+    codes.push(removedCode);
+  }
+
+  codes.sort((left, right) => left.localeCompare(right));
+
+  function undo() {
+    setRestored(removedCode);
+    onUndo();
   }
 
   return (
-    <div
-      className={cn(
-        "max-h-80 overflow-y-auto rounded-md border",
-        className,
+    <div ref={listRef} className="@container -mx-2 min-h-0 overflow-y-auto">
+      {removed?.all && (
+        <UndoRow
+          message={`Cleared ${pluralize(Object.keys(removed.courses).length, "course")}`}
+          undoLabel="Undo clearing all courses"
+          onUndo={undo}
+        />
       )}
-    >
-      {groups.map((group) => (
-        <div key={group.subject}>
-          <div className="sticky top-0 z-10 flex items-baseline justify-between gap-2 border-b bg-muted/70 px-3 py-1 backdrop-blur-sm">
-            <span className="font-mono text-xs font-semibold">
-              {group.subject}
-            </span>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {group.codes.length} · {formatCredits(group.credits)} FCE
-            </span>
-          </div>
-          {group.codes.map((code) => (
-            <CompletedCourseRow
-              key={code}
-              code={code}
-              grade={courses[code] ?? null}
-              name={namesByCode.get(code) ?? null}
-            />
-          ))}
+
+      {codes.length === 0 ? (
+        <div className="space-y-2 px-2 py-1 text-sm text-muted-foreground">
+          <p>
+            Add the courses you&apos;ve passed to see which requirements and
+            prerequisites you&apos;ve met.
+          </p>
+          <p>
+            To add them all at once, copy your academic history from ACORN and
+            paste it above. Grades come along too.
+          </p>
         </div>
-      ))}
+      ) : (
+        <>
+          <ul aria-label="Completed courses">
+            {codes.map((code) => (
+              <li key={code} data-code={code}>
+                {code in courses ? (
+                  <CourseRow
+                    code={code}
+                    name={
+                      namesByCode.get(code) ??
+                      (catalogReady ? "Not in the current catalog" : null)
+                    }
+                    grade={courses[code] ?? null}
+                    recent={recent.has(code)}
+                    autoFocusRemove={code === restored}
+                    footnoteId={footnoteId}
+                    onRemove={() => onRemove(code)}
+                  />
+                ) : (
+                  <UndoRow
+                    message={`Removed ${code}`}
+                    undoLabel={`Undo removing ${code}`}
+                    onUndo={undo}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-start justify-between gap-4 px-2 pt-2 pb-0.5 text-xs text-muted-foreground">
+            <p id={footnoteId}>
+              Grades are optional. They&apos;re only used for prerequisites with a
+              minimum grade.
+            </p>
+            {count > 1 && (
+              <button
+                type="button"
+                className="-my-1 shrink-0 rounded-sm py-1 underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:-my-3 pointer-coarse:py-3"
+                onClick={onClear}
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function CompletedCourseRow({
+function CourseRow({
   code,
-  grade,
   name,
+  grade,
+  recent,
+  autoFocusRemove,
+  footnoteId,
+  onRemove,
 }: {
   code: string;
-  grade: CompletedCourseGrade;
   name: string | null;
+  grade: CompletedCourseGrade;
+  recent: boolean;
+  autoFocusRemove: boolean;
+  footnoteId: string;
+  onRemove: () => void;
 }) {
-  const setCourse = useCompletedCoursesStore((state) => state.setCourse);
-  const removeCourse = useCompletedCoursesStore((state) => state.removeCourse);
-
-  function handleGradeChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const value = event.target.value.trim();
-
-    setCourse(code, value === "" ? null : Number(value));
-  }
-
   return (
-    <div className="flex items-center gap-2 border-b px-3 py-1.5 last:border-b-0">
-      <span className="w-[5.5rem] shrink-0 font-mono text-sm font-medium">
-        {code}
+    <div
+      className={cn(
+        // Narrow, the name gets a line of its own so it isn't squeezed by the
+        // controls; wide, everything shares one line.
+        "group/row grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-1 rounded-md px-2 py-0.5 text-sm leading-5 transition-colors duration-500 hover:bg-muted/50 hover:duration-0 @md:grid-cols-[5.25rem_minmax(0,1fr)_auto_auto]",
+        recent && "bg-muted [&_.text-muted-foreground]:text-foreground",
+      )}
+    >
+      <span className="py-1 font-medium tabular-nums pointer-coarse:py-2.5">{code}</span>
+      <span className="order-last col-span-full -mt-1 pb-1 text-muted-foreground pointer-coarse:-mt-2.5 pointer-coarse:pb-2 @md:order-none @md:col-span-1 @md:mt-0 @md:py-1 pointer-coarse:@md:py-2.5">
+        <CourseName code={code} name={name} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-        {name ?? <span className="italic opacity-70">Not in loaded catalog</span>}
-      </span>
-      <Badge variant="outline" className="shrink-0 tabular-nums">
-        {formatCredits(creditWeightForCode(code))}
-      </Badge>
-      <Input
-        type="number"
-        min={0}
-        max={100}
-        step={1}
-        inputMode="numeric"
-        value={grade === null ? "" : String(grade)}
-        placeholder="%"
-        aria-label={`Grade for ${code}`}
-        className="h-7 w-14 shrink-0 px-2 text-xs tabular-nums md:text-xs"
-        onChange={handleGradeChange}
-      />
+      <GradeInput code={code} grade={grade} describedBy={footnoteId} />
       <Button
         type="button"
         variant="ghost"
         size="icon-xs"
-        className="shrink-0 text-muted-foreground hover:text-destructive"
-        onClick={() => removeCourse(code)}
+        autoFocus={autoFocusRemove}
+        className={cn(
+          "-mr-1 size-7 text-muted-foreground pointer-coarse:size-10",
+          QUIET_IN_ROW,
+        )}
+        onClick={onRemove}
       >
         <X />
         <span className="sr-only">Remove {code}</span>
@@ -139,25 +199,112 @@ function CompletedCourseRow({
   );
 }
 
-function groupBySubject(codes: readonly string[]): SubjectGroup[] {
-  const bySubject = new Map<string, string[]>();
+/**
+ * Reads as plain text until it's hovered or focused. Saves on every keystroke,
+ * so closing the dialog mid-edit can't lose a grade; Escape puts it back and
+ * Enter goes on to the next course.
+ */
+function GradeInput({
+  code,
+  grade,
+  describedBy,
+}: {
+  code: string;
+  grade: CompletedCourseGrade;
+  describedBy: string;
+}) {
+  const setCourse = useCompletedCoursesStore((state) => state.setCourse);
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const [gradeOnFocus, setGradeOnFocus] = React.useState(grade);
+  const editing = draft !== null;
+  const changed = editing && grade !== gradeOnFocus;
 
-  codes.forEach((code) => {
-    const subject = subjectPrefix(code);
-    const group = bySubject.get(subject);
+  function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const next = event.target.value.replace(/[^\d.]/g, "");
+    const value = Number(next);
 
-    if (group) {
-      group.push(code);
-    } else {
-      bySubject.set(subject, [code]);
+    if (Number.isNaN(value) || value > 100) {
+      return;
     }
-  });
 
-  return [...bySubject.entries()]
-    .map(([subject, group]) => {
-      const sorted = [...group].sort((left, right) => left.localeCompare(right));
+    setDraft(next);
+    setCourse(code, /\d/.test(next) ? value : null);
+  }
 
-      return { subject, codes: sorted, credits: totalCredits(sorted) };
-    })
-    .sort((left, right) => left.subject.localeCompare(right.subject));
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") {
+      event.currentTarget
+        .closest("li")
+        ?.nextElementSibling?.querySelector("input")
+        ?.focus();
+    } else if (event.key === "Escape" && changed) {
+      setCourse(code, gradeOnFocus);
+      setDraft(gradeText(gradeOnFocus));
+    }
+  }
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      enterKeyHint="next"
+      autoComplete="off"
+      value={draft ?? (grade === null ? "" : `${grade}%`)}
+      placeholder={editing ? "%" : "Add grade"}
+      aria-label={`Grade for ${code}, in percent`}
+      aria-describedby={describedBy}
+      data-keeps-escape={changed || undefined}
+      className={cn(
+        "h-7 w-[4.75rem] shrink-0 rounded-md border border-transparent bg-transparent px-1.5 pb-0.5 text-right text-sm tabular-nums outline-none transition-colors placeholder:text-xs placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-[3px] focus:ring-ring/50 pointer-coarse:h-10 pointer-coarse:focus:text-base",
+        grade === null && !editing && QUIET_IN_ROW,
+      )}
+      onFocus={(event) => {
+        const input = event.currentTarget;
+        setGradeOnFocus(grade);
+        setDraft(gradeText(grade));
+        // After the click has placed its caret. Selecting also focuses, so skip
+        // it if focus has already moved on.
+        requestAnimationFrame(() => {
+          if (document.activeElement === input) {
+            input.select();
+          }
+        });
+      }}
+      onBlur={() => setDraft(null)}
+      onChange={handleChange}
+      onKeyDown={handleKeyDown}
+    />
+  );
+}
+
+function gradeText(grade: CompletedCourseGrade): string {
+  return grade === null ? "" : String(grade);
+}
+
+/** Takes the place of what was removed. Focused, since the button that did it is gone. */
+function UndoRow({
+  message,
+  undoLabel,
+  onUndo,
+}: {
+  message: string;
+  undoLabel: string;
+  onUndo: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-2 py-0.5 text-sm text-muted-foreground">
+      {message}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        autoFocus
+        aria-label={undoLabel}
+        className="-mr-1 h-7 px-2 text-foreground pointer-coarse:h-10"
+        onClick={onUndo}
+      >
+        Undo
+      </Button>
+    </div>
+  );
 }

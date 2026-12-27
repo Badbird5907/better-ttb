@@ -1,16 +1,8 @@
 import { usePostHog } from "@posthog/react";
-import {
-  CalendarDays,
-  ChevronDown,
-  Copy,
-  Download,
-  Pencil,
-  Plus,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { CalendarDays, ChevronDown, GitBranch, Layers2, Plus } from "lucide-react";
 import * as React from "react";
 
+import { PlanLabel, PlansDialog } from "@/components/plans-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,39 +13,32 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { downloadText, fileStem } from "@/lib/download";
 import { buildIcsCalendar } from "@/lib/ics";
-import { parsePlanJson } from "@/lib/plan-io";
+import { describeVariation, groupPlans, mainPlanOf } from "@/lib/plan-variations";
 import { selectedSectionsFromPlan } from "@/lib/timetable";
 import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
 import { usePlanStore } from "@/stores/plan";
 
-/** Everything that acts on a whole plan: switch, create, edit, import, export. */
+/** Switches plans and starts new ones. Everything else is in the plans dialog. */
 export function PlanMenu() {
   const posthog = usePostHog();
   const plans = usePlanStore((state) => state.plans);
   const setActivePlan = usePlanStore((state) => state.setActivePlan);
   const newPlan = usePlanStore((state) => state.newPlan);
-  const renamePlan = usePlanStore((state) => state.renamePlan);
-  const duplicatePlan = usePlanStore((state) => state.duplicatePlan);
-  const deletePlan = usePlanStore((state) => state.deletePlan);
-  const importPlan = usePlanStore((state) => state.importPlan);
+  const createVariation = usePlanStore((state) => state.createVariation);
   const activePlan = useActivePlan();
   const coursesByKey = useCoursesByKey();
-  const importInputRef = React.useRef<HTMLInputElement | null>(null);
-  const fileStem = activePlan.name.replace(/\W+/g, "-").toLowerCase();
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const mainPlan = mainPlanOf(plans, activePlan);
+  const groups = groupPlans(plans);
+  const mains = groups.map((group) => group.main);
+  const fullName = mainPlan ? `${mainPlan.name} / ${activePlan.name}` : activePlan.name;
 
-  function handleRename() {
-    const nextName = window.prompt("Rename plan", activePlan.name);
-
-    if (nextName !== null) {
-      renamePlan(activePlan.id, nextName);
-    }
-  }
-
-  function handleDelete() {
-    if (plans.length > 1 && window.confirm(`Delete ${activePlan.name}?`)) {
-      deletePlan(activePlan.id);
-    }
+  function addVariation() {
+    createVariation(activePlan.id);
+    posthog.capture("plan_variation_created", { source: "menu" });
   }
 
   function exportCalendar() {
@@ -61,7 +46,7 @@ export function PlanMenu() {
       pinned_course_count: activePlan.pinned.length,
     });
     downloadText(
-      `${fileStem}-timetable.ics`,
+      `${fileStem(activePlan.name)}-timetable.ics`,
       "text/calendar;charset=utf-8",
       buildIcsCalendar({
         calendarName: activePlan.name,
@@ -70,119 +55,86 @@ export function PlanMenu() {
     );
   }
 
-  function exportPlan() {
-    posthog.capture("plan_exported_json", {
-      pinned_course_count: activePlan.pinned.length,
-    });
-    downloadText(
-      `${fileStem}-plan.json`,
-      "application/json",
-      JSON.stringify(activePlan, null, 2),
-    );
-  }
-
-  async function importPlanFile(file: File) {
-    const plan = parsePlanJson(await file.text());
-
-    if (!plan) {
-      window.alert("That file isn't a Better TTB plan. Choose a .json file saved with “Save plan file”.");
-      return;
-    }
-
-    importPlan(plan, `${plan.name} Import`);
-    posthog.capture("plan_imported", {
-      pinned_course_count: plan.pinned.length,
-    });
-  }
-
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={triggerRef}
             type="button"
             variant="ghost"
             size="sm"
             className="min-w-0 shrink gap-1 px-2.5"
+            title={fullName}
           >
             <span className="sr-only">Plan: </span>
+            {mainPlan && (
+              <span className="hidden shrink-0 gap-1 font-normal text-muted-foreground lg:flex">
+                <span className="max-w-20 truncate xl:max-w-28">{mainPlan.name}</span>/
+              </span>
+            )}
             <span className="max-w-24 truncate sm:max-w-40">{activePlan.name}</span>
             <ChevronDown className="text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuRadioGroup value={activePlan.id} onValueChange={setActivePlan}>
-            {plans.map((plan) => (
-              <DropdownMenuRadioItem key={plan.id} value={plan.id}>
-                <span className="truncate">{plan.name}</span>
-              </DropdownMenuRadioItem>
+        <DropdownMenuContent
+          align="end"
+          collisionPadding={8}
+          className="flex w-72 flex-col overflow-hidden"
+        >
+          <DropdownMenuRadioGroup
+            value={activePlan.id}
+            onValueChange={setActivePlan}
+            className="min-h-0 overflow-y-auto"
+          >
+            {groups.map(({ main, variations }) => (
+              <React.Fragment key={main.id}>
+                <DropdownMenuRadioItem value={main.id}>
+                  <PlanLabel plan={main} among={mains} />
+                </DropdownMenuRadioItem>
+                {variations.map((variation) => (
+                  <DropdownMenuRadioItem
+                    key={variation.id}
+                    value={variation.id}
+                    className="pl-12"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate">{variation.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {describeVariation(main, variation)}
+                      </span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </React.Fragment>
             ))}
           </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={addVariation}>
+            <GitBranch />
+            <span className="truncate">New variation of {(mainPlan ?? activePlan).name}</span>
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => newPlan(activePlan.sessions)}>
             <Plus />
             New plan
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={handleRename}>
-            <Pencil />
-            Rename
+          <DropdownMenuItem onSelect={() => setDialogOpen(true)}>
+            <Layers2 />
+            Compare and manage plans
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => duplicatePlan(activePlan.id)}>
-            <Copy />
-            Duplicate
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={plans.length <= 1}
-            onSelect={handleDelete}
-          >
-            <Trash2 />
-            Delete
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={coursesByKey.size === 0}
-            onSelect={exportCalendar}
-          >
+          <DropdownMenuItem disabled={coursesByKey.size === 0} onSelect={exportCalendar}>
             <CalendarDays />
             Export calendar (.ics)
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={exportPlan}>
-            <Download />
-            Save plan file
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => importInputRef.current?.click()}>
-            <Upload />
-            Open plan file
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <input
-        ref={importInputRef}
-        type="file"
-        accept="application/json"
-        aria-label="Plan file"
-        className="hidden"
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-
-          if (file) {
-            void importPlanFile(file);
-          }
-        }}
+      <PlansDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        returnFocusRef={triggerRef}
       />
     </>
   );
-}
-
-function downloadText(filename: string, type: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
