@@ -54,7 +54,8 @@ export const insertSnapshots = `
   ON CONFLICT(code, session, section_code, day) DO NOTHING
 `;
 
-interface DailyEnrolment {
+export interface DailyEnrolment {
+  roster: string;
   day: string;
   observed_at: number;
   source: "archive" | "ttb";
@@ -73,6 +74,7 @@ export async function readEnrolmentPage(
   const limit = 100;
   const { results } = await db.prepare(`
     SELECT day, observed_at, source, SUM(enrolled) AS enrolled,
+           GROUP_CONCAT(section_name, ',' ORDER BY section_name) AS roster,
            CASE WHEN COUNT(waitlist) = COUNT(*) THEN SUM(waitlist) END AS waitlist,
            CASE WHEN COUNT(capacity) = COUNT(*) THEN SUM(capacity) END AS capacity,
            SUM(combined_count) AS combined_count

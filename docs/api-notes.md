@@ -87,6 +87,38 @@ are unknown. For drop estimates use comparable observations after enrolment
 closes, check section changes, and report missing baselines as unavailable.
 Net enrolment change cannot identify individual withdrawals.
 
+### Course details
+
+`GET /api/course-history?code=CSC108H1&term=S` returns a list of offerings
+and daily totals for one offering, or `null` if no history exists. The default
+prefers a matching fall, winter or full-year offering after enrolment closes.
+Pass `offering=20259F` to select a specific cycle and term. The server pages
+through the selected offering in 100-day batches. The graph distinguishes
+archive counts that include the waitlist from enrolled-only counts.
+
+The estimated drop rate is the net decrease divided by the starting count.
+The window runs from the day after enrolment ends through the late withdrawal
+deadline, or today for an ongoing term. Both endpoints require observations
+within seven days. Missing data, changes in lecture roster and net increases
+suppress the estimate. Update the ARTSC windows in `server/course-history.ts`
+for new cycles.
+
+`GET /api/waitlist-history?code=CSC108H1` returns historical changes in
+combined enrolment and waitlist counts. The browser keeps the student's
+position local. For Winter 2027 the [ARTSC calendar](https://csb.utoronto.ca/events/?mo=1&yr=2027)
+lists January 20 as the final waitlist day and January 24 as the final day
+to enrol. Update `lib/waitlist-outlook.ts` and the accompanying UI copy for
+future terms.
+
+The comparison aligns earlier winters by days until waitlist closure, using
+a starting observation within three days (less near closure) and a final
+observation within two days before closure. It excludes the queue purge.
+Starting demand must be within 25% of the chosen lecture's current total.
+At least three sections across two winters must qualify. The result counts
+sections whose net demand fell by at least the entered position. The archive
+doesn't record individual promotions, departures or new arrivals, so this
+frequency cannot establish the probability of getting a seat.
+
 ## TTB semantics
 
 No results use HTTP 404 with the internal 4404 shape:

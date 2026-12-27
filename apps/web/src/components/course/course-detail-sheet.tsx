@@ -20,6 +20,8 @@ import {
 import { ChevronDown, ChevronRight, Pin, PinOff, RefreshCw } from "lucide-react";
 import * as React from "react";
 
+import { CourseHistoryPanel } from "./course-history";
+import { DEMO_MODE } from "@/lib/demo/mode";
 import buildings from "@/data/buildings.json";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
@@ -317,6 +319,8 @@ export function CourseDetailBody({
           onOpenCourse={onOpenCourse}
         />
       </div>
+
+      {!DEMO_MODE && <CourseHistoryPanel key={courseKeyValue} course={course} />}
 
       {graph && (
         <MiniPrereqTree

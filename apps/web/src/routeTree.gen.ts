@@ -16,11 +16,13 @@ import { Route as DegreeRouteImport } from './routes/degree'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PIdRouteImport } from './routes/p.$id'
 import { Route as ApiWalkRouteRouteImport } from './routes/api/walk-route'
+import { Route as ApiWaitlistHistoryRouteImport } from './routes/api/waitlist-history'
 import { Route as ApiShareRouteImport } from './routes/api/share'
 import { Route as ApiReferenceDataRouteImport } from './routes/api/reference-data'
 import { Route as ApiProfRatingRouteImport } from './routes/api/prof-rating'
 import { Route as ApiLibraryRouteImport } from './routes/api/library'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiCourseHistoryRouteImport } from './routes/api/course-history'
 import { Route as ApiCatalogRouteImport } from './routes/api/catalog'
 import { Route as ApiAccountRouteImport } from './routes/api/account'
 import { Route as ApiShareIdRouteImport } from './routes/api/share.$id'
@@ -64,6 +66,11 @@ const ApiWalkRouteRoute = ApiWalkRouteRouteImport.update({
   path: '/api/walk-route',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWaitlistHistoryRoute = ApiWaitlistHistoryRouteImport.update({
+  id: '/api/waitlist-history',
+  path: '/api/waitlist-history',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiShareRoute = ApiShareRouteImport.update({
   id: '/api/share',
   path: '/api/share',
@@ -87,6 +94,11 @@ const ApiLibraryRoute = ApiLibraryRouteImport.update({
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCourseHistoryRoute = ApiCourseHistoryRouteImport.update({
+  id: '/api/course-history',
+  path: '/api/course-history',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCatalogRoute = ApiCatalogRouteImport.update({
@@ -133,11 +145,13 @@ export interface FileRoutesByFullPath {
   '/tree': typeof TreeRoute
   '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
+  '/api/course-history': typeof ApiCourseHistoryRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
+  '/api/waitlist-history': typeof ApiWaitlistHistoryRoute
   '/api/walk-route': typeof ApiWalkRouteRoute
   '/p/$id': typeof PIdRoute
   '/api/admin/scrape': typeof ApiAdminScrapeRoute
@@ -154,11 +168,13 @@ export interface FileRoutesByTo {
   '/tree': typeof TreeRoute
   '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
+  '/api/course-history': typeof ApiCourseHistoryRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
+  '/api/waitlist-history': typeof ApiWaitlistHistoryRoute
   '/api/walk-route': typeof ApiWalkRouteRoute
   '/p/$id': typeof PIdRoute
   '/api/admin/scrape': typeof ApiAdminScrapeRoute
@@ -176,11 +192,13 @@ export interface FileRoutesById {
   '/tree': typeof TreeRoute
   '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
+  '/api/course-history': typeof ApiCourseHistoryRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
+  '/api/waitlist-history': typeof ApiWaitlistHistoryRoute
   '/api/walk-route': typeof ApiWalkRouteRoute
   '/p/$id': typeof PIdRoute
   '/api/admin/scrape': typeof ApiAdminScrapeRoute
@@ -199,11 +217,13 @@ export interface FileRouteTypes {
     | '/tree'
     | '/api/account'
     | '/api/catalog'
+    | '/api/course-history'
     | '/api/health'
     | '/api/library'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
+    | '/api/waitlist-history'
     | '/api/walk-route'
     | '/p/$id'
     | '/api/admin/scrape'
@@ -220,11 +240,13 @@ export interface FileRouteTypes {
     | '/tree'
     | '/api/account'
     | '/api/catalog'
+    | '/api/course-history'
     | '/api/health'
     | '/api/library'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
+    | '/api/waitlist-history'
     | '/api/walk-route'
     | '/p/$id'
     | '/api/admin/scrape'
@@ -241,11 +263,13 @@ export interface FileRouteTypes {
     | '/tree'
     | '/api/account'
     | '/api/catalog'
+    | '/api/course-history'
     | '/api/health'
     | '/api/library'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
+    | '/api/waitlist-history'
     | '/api/walk-route'
     | '/p/$id'
     | '/api/admin/scrape'
@@ -263,11 +287,13 @@ export interface RootRouteChildren {
   TreeRoute: typeof TreeRoute
   ApiAccountRoute: typeof ApiAccountRoute
   ApiCatalogRoute: typeof ApiCatalogRouteWithChildren
+  ApiCourseHistoryRoute: typeof ApiCourseHistoryRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiLibraryRoute: typeof ApiLibraryRoute
   ApiProfRatingRoute: typeof ApiProfRatingRoute
   ApiReferenceDataRoute: typeof ApiReferenceDataRoute
   ApiShareRoute: typeof ApiShareRouteWithChildren
+  ApiWaitlistHistoryRoute: typeof ApiWaitlistHistoryRoute
   ApiWalkRouteRoute: typeof ApiWalkRouteRoute
   PIdRoute: typeof PIdRoute
   ApiAdminScrapeRoute: typeof ApiAdminScrapeRoute
@@ -326,6 +352,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWalkRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/waitlist-history': {
+      id: '/api/waitlist-history'
+      path: '/api/waitlist-history'
+      fullPath: '/api/waitlist-history'
+      preLoaderRoute: typeof ApiWaitlistHistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/share': {
       id: '/api/share'
       path: '/api/share'
@@ -359,6 +392,13 @@ declare module '@tanstack/react-router' {
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/course-history': {
+      id: '/api/course-history'
+      path: '/api/course-history'
+      fullPath: '/api/course-history'
+      preLoaderRoute: typeof ApiCourseHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/catalog': {
@@ -445,11 +485,13 @@ const rootRouteChildren: RootRouteChildren = {
   TreeRoute: TreeRoute,
   ApiAccountRoute: ApiAccountRoute,
   ApiCatalogRoute: ApiCatalogRouteWithChildren,
+  ApiCourseHistoryRoute: ApiCourseHistoryRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiLibraryRoute: ApiLibraryRoute,
   ApiProfRatingRoute: ApiProfRatingRoute,
   ApiReferenceDataRoute: ApiReferenceDataRoute,
   ApiShareRoute: ApiShareRouteWithChildren,
+  ApiWaitlistHistoryRoute: ApiWaitlistHistoryRoute,
   ApiWalkRouteRoute: ApiWalkRouteRoute,
   PIdRoute: PIdRoute,
   ApiAdminScrapeRoute: ApiAdminScrapeRoute,
