@@ -101,7 +101,7 @@ export async function loadAccount(): Promise<AccountUser | null> {
       methods: { google: boolean; email: boolean };
     };
 
-    useAccountStore.setState({ user, methods, expired: !user && readSyncRecord() !== null });
+    useAccountStore.setState({ user, methods, sessionStatus: "checked", expired: !user && readSyncRecord() !== null });
 
     if (user) {
       await checkNow();
@@ -174,7 +174,7 @@ export async function signOut({ discard = false } = {}): Promise<"done" | "unsav
   }
 
   await oneTabAtATime(async () => {
-    useAccountStore.setState({ user: null, expired: false, sync: "saved" });
+    useAccountStore.setState({ user: null, sessionStatus: "signed-out", expired: false, sync: "saved" });
     clearDevice();
   });
   return "done";

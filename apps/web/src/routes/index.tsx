@@ -344,6 +344,43 @@ function Home() {
     });
   }
 
+  // Wait for typing to settle, but count fast selections before opening the sheet.
+  const lastSearch = React.useRef("");
+  const trackSearch = React.useCallback(() => {
+    if (status !== "ready" || !searchIndex || query !== debouncedQuery) return;
+    const text = debouncedQuery.trim();
+    const key = JSON.stringify([text, filters, term, bothTerms]);
+    if (!narrowed) {
+      lastSearch.current = "";
+    } else if (key !== lastSearch.current) {
+      lastSearch.current = key;
+      posthog.capture("course_searched", {
+        query_length: text.length,
+        filter_count: countActiveFilters(filters),
+        result_count: results.length,
+        both_terms: bothTerms,
+        term,
+      });
+    }
+  }, [status, searchIndex, query, debouncedQuery, filters, term, bothTerms, narrowed, results.length, posthog]);
+
+  React.useEffect(() => {
+    const timer = setTimeout(trackSearch, 400);
+    return () => clearTimeout(timer);
+  }, [trackSearch]);
+
+  function openResult(course: Course, index: number) {
+    trackSearch();
+    posthog.capture("search_result_opened", {
+      course_code: course.code,
+      section_code: course.sectionCode,
+      position: index + 1,
+      result_count: results.length,
+      narrowed,
+    });
+    setSelectedCourseKey(courseKey(course));
+  }
+
   function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (results.length === 0) {
       return;
@@ -369,7 +406,7 @@ function Home() {
     if (event.key === "Enter" && activeCourse) {
       event.preventDefault();
       event.stopPropagation();
-      setSelectedCourseKey(courseKey(activeCourse));
+      openResult(activeCourse, activeIndex);
       return;
     }
   }
@@ -451,7 +488,7 @@ function Home() {
                 activePlan={activePlan}
                 activeIndex={activeIndex}
                 onRetry={() => void loadCatalog(activePlan.sessions)}
-                onOpenCourse={(course) => setSelectedCourseKey(courseKey(course))}
+                onOpenCourse={openResult}
                 onPinCourse={(course) => {
                   pinCourse(course.code, course.sectionCode);
                   posthog.capture("course_pinned", {
@@ -833,7 +870,7 @@ function CourseResults({
   activePlan: Plan;
   activeIndex: number;
   onRetry: () => void;
-  onOpenCourse: (course: Course) => void;
+  onOpenCourse: (course: Course, index: number) => void;
   onPinCourse: (course: Course) => void;
   onUnpinCourse: (course: Course) => void;
 }) {
@@ -949,7 +986,7 @@ function CourseResults({
                     pinned={pinned}
                     showTerm={bothTerms}
                     active={startIndex + offset === activeIndex}
-                    onOpen={() => onOpenCourse(course)}
+                    onOpen={() => onOpenCourse(course, startIndex + offset)}
                     onPin={() => onPinCourse(course)}
                     onUnpin={() => onUnpinCourse(course)}
                   />

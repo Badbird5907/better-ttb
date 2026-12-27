@@ -1,3 +1,4 @@
+import { usePostHog } from "@posthog/react";
 import "leaflet/dist/leaflet.css";
 
 import * as L from "leaflet";
@@ -55,6 +56,7 @@ const CARTO_TILE_URLS = {
  * the other routes. This component only renders on the client.
  */
 export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
+  const posthog = usePostHog();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const mapRef = React.useRef<L.Map | null>(null);
   const layerRef = React.useRef<L.LayerGroup | null>(null);
@@ -140,6 +142,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
 
       const leafletMarker = L.marker(position, { icon: buildMarkerIcon(marker) })
         .bindPopup(buildPopupHtml(marker))
+        .on("popupopen", () => posthog.capture("map_marker_opened"))
         .addTo(layer);
       markerRefs.current.push(leafletMarker);
     });
@@ -205,7 +208,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
     return () => {
       controller.abort();
     };
-  }, [itinerary]);
+  }, [itinerary, posthog]);
 
   // Hover isolation and theme colours: deliberately separate from the route-fetch
   // effect so neither triggers a refetch or a layer rebuild. Restyles existing

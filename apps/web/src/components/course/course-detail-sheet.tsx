@@ -1,3 +1,4 @@
+import { usePostHog } from "@posthog/react";
 import type {
   Course,
   DeliveryMode,
@@ -121,7 +122,18 @@ export function CourseDetailSheet({
   graph?: RequisiteGraph | null;
 }) {
   const openedCourseKey = course ? courseKey(course) : null;
+  const posthog = usePostHog();
   const coursesByKey = useCoursesByKey();
+  const lastViewed = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (course && openedCourseKey !== lastViewed.current) {
+      posthog.capture("course_detail_viewed", {
+        course_code: course.code,
+        section_code: course.sectionCode,
+      });
+    }
+    lastViewed.current = openedCourseKey;
+  }, [course, openedCourseKey, posthog]);
   const otherOffering =
     course && course.sectionCode !== "Y"
       ? coursesByKey.get(

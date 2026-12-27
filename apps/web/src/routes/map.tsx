@@ -1,3 +1,4 @@
+import { usePostHog } from "@posthog/react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { DayNumber } from "@better-ttb/shared";
 import { formatDay, millisofdayToHHMM } from "@better-ttb/shared";
@@ -63,6 +64,7 @@ function parseDay(value: unknown): DayNumber | null {
 }
 
 function MapRoute() {
+  const posthog = usePostHog();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const catalogReady = useCatalogStore((state) => state.catalog !== null);
@@ -122,6 +124,7 @@ function MapRoute() {
   );
 
   function setDay(nextDay: DayNumber) {
+    posthog.capture("map_day_selected", { day: nextDay, term });
     setPickedIn(term);
     void navigate({ search: { day: nextDay } });
   }

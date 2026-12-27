@@ -87,10 +87,10 @@ export default function SignInForm() {
   }
 
   async function finish(method: "code" | "password") {
-    posthog.capture("signed_in", { method });
     setBusy(true);
 
     if (await loadAccount()) {
+      posthog.capture("signed_in", { method });
       closeDialog();
     } else {
       setBusy(false);
@@ -175,13 +175,15 @@ export default function SignInForm() {
 
   function continueWithGoogle() {
     const { pathname, search } = window.location;
+    const success = new URLSearchParams(search);
+    success.set("sign-in", "google");
     const failed = new URLSearchParams(search);
     failed.set("sign-in", "failed");
 
     void attempt(() =>
       authClient.signIn.social({
         provider: "google",
-        callbackURL: pathname + search,
+        callbackURL: `${pathname}?${success}`,
         errorCallbackURL: `${pathname}?${failed}`,
       }),
     );

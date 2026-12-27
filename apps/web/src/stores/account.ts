@@ -20,6 +20,8 @@ export type AccountDialog = "sign-in" | "account";
 interface AccountStore {
   /** `null` while signed out, and until the page has asked. */
   user: AccountUser | null;
+  /** Distinguish an unchecked session from a confirmed guest or explicit logout. */
+  sessionStatus: "loading" | "checked" | "signed-out";
   methods: { google: boolean; email: boolean };
   sync: SyncStatus;
   /** The session ended on its own, so this browser's copy still has an owner. */
@@ -36,6 +38,7 @@ interface AccountStore {
 /** Who is signed in and how syncing is going. Kept in memory only. */
 export const useAccountStore = create<AccountStore>()((set) => ({
   user: null,
+  sessionStatus: "loading",
   methods: { google: false, email: false },
   sync: "saved",
   expired: false,

@@ -444,9 +444,19 @@ function TimetableRoute() {
   function runGenerator() {
     const courses = buildGeneratorCourseInputs(activePlan, coursesByKey, term);
 
-    if (courses.length === 0) {
+    const started = performance.now();
+    const context = { course_count: courses.length, term, rule_count: generatorPrefs.rules.length };
+    const duration = () => Math.round(performance.now() - started);
+    function fail(reason: string, message: string) {
+      posthog.capture("timetable_generation_failed", { ...context, reason, duration_ms: duration() });
+      setWorkerError(message);
       setWorkerState("error");
-      setWorkerError(`Pin a ${TERM_LABELS[term].toLowerCase()} course before generating.`);
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    }
+
+    if (courses.length === 0) {
+      fail("no_courses", `Pin a ${TERM_LABELS[term].toLowerCase()} course before generating.`);
       setGenerationResult(null);
       return;
     }
@@ -467,9 +477,16 @@ function TimetableRoute() {
         walkSeconds,
       } satisfies GeneratorConfig,
     };
-    const worker = new Worker(new URL("../workers/generator.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    posthog.capture("timetable_generated", context);
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("../workers/generator.worker.ts", import.meta.url), {
+        type: "module",
+      });
+    } catch {
+      fail("startup", "Could not start the timetable generator.");
+      return;
+    }
 
     workerRef.current = worker;
     setWorkerState("running");
@@ -477,14 +494,14 @@ function TimetableRoute() {
     setGenerationResult(null);
     setPreviewCandidate(null);
 
-    posthog.capture("timetable_generated", {
-      course_count: courses.length,
-      term,
-      rule_count: request.config.rules.length,
-    });
+    function workerFailed() {
+      if (workerRef.current === worker) fail("worker", "The timetable generator stopped unexpectedly.");
+    }
+    worker.addEventListener("error", workerFailed);
+    worker.addEventListener("messageerror", workerFailed);
 
     worker.addEventListener("message", (event: MessageEvent<GeneratorWorkerMessage>) => {
-      if (event.data.id !== request.id) {
+      if (workerRef.current !== worker || event.data.id !== request.id) {
         return;
       }
 
@@ -494,6 +511,11 @@ function TimetableRoute() {
       }
 
       if (event.data.type === "done") {
+        posthog.capture("timetable_generation_completed", {
+          ...context,
+          duration_ms: duration(),
+          result_count: event.data.result.candidates.length,
+        });
         setGenerationResult(event.data.result);
         setWorkerState("done");
         worker.terminate();
@@ -501,13 +523,14 @@ function TimetableRoute() {
         return;
       }
 
-      setWorkerError(event.data.message);
-      setWorkerState("error");
-      worker.terminate();
-      workerRef.current = null;
+      fail("generator", event.data.message);
     });
 
-    worker.postMessage(request);
+    try {
+      worker.postMessage(request);
+    } catch {
+      workerFailed();
+    }
   }
 
   function applyPreview() {

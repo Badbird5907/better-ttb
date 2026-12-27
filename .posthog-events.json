@@ -1,5 +1,87 @@
 [
   {
+    "event_name": "signed_in",
+    "event_description": "Account confirmed after a code, password or Google sign-in.",
+    "file": "apps/web/src/components/account/sign-in-form.tsx",
+    "additional_files": [
+      "apps/web/src/lib/account-analytics.ts"
+    ]
+  },
+  {
+    "event_name": "plan_shared",
+    "event_description": "User successfully shares their plan and receives a share URL.",
+    "file": "apps/web/src/components/app-header.tsx"
+  },
+  {
+    "event_name": "course_detail_viewed",
+    "event_description": "A course detail sheet opens or switches to a different offering.",
+    "file": "apps/web/src/components/course/course-detail-sheet.tsx"
+  },
+  {
+    "event_name": "map_marker_opened",
+    "event_description": "User opens a map marker popup.",
+    "file": "apps/web/src/components/map/CampusMap.tsx"
+  },
+  {
+    "event_name": "plan_variation_created",
+    "event_description": "User creates a plan variation from the menu, manager or generator.",
+    "file": "apps/web/src/components/plan-menu.tsx",
+    "additional_files": [
+      "apps/web/src/components/plans-dialog.tsx",
+      "apps/web/src/routes/timetable.tsx"
+    ]
+  },
+  {
+    "event_name": "plan_exported_ics",
+    "event_description": "User exports their timetable as an ICS calendar file.",
+    "file": "apps/web/src/components/plan-menu.tsx"
+  },
+  {
+    "event_name": "plan_imported",
+    "event_description": "User imports a plan from a JSON file.",
+    "file": "apps/web/src/components/plans-dialog.tsx"
+  },
+  {
+    "event_name": "plan_variation_promoted",
+    "event_description": "User promotes a variation to the main plan.",
+    "file": "apps/web/src/components/plans-dialog.tsx"
+  },
+  {
+    "event_name": "plan_exported_json",
+    "event_description": "User exports their plan as a JSON backup file.",
+    "file": "apps/web/src/components/plans-dialog.tsx"
+  },
+  {
+    "event_name": "signed_out",
+    "event_description": "User explicitly signs out successfully.",
+    "file": "apps/web/src/lib/account-analytics.ts"
+  },
+  {
+    "event_name": "share_created",
+    "event_description": "Server successfully creates a shareable plan link and stores it in KV.",
+    "file": "apps/web/src/routes/api/share.ts"
+  },
+  {
+    "event_name": "degree_program_added",
+    "event_description": "User adds a program to the degree explorer. Includes calendar year.",
+    "file": "apps/web/src/routes/degree.tsx"
+  },
+  {
+    "event_name": "degree_course_opened",
+    "event_description": "User opens a course in the degree explorer.",
+    "file": "apps/web/src/routes/degree.tsx"
+  },
+  {
+    "event_name": "course_searched",
+    "event_description": "A narrowed search settles or a result is opened. Includes query length, filter count, term scope and result count, without the query text.",
+    "file": "apps/web/src/routes/index.tsx"
+  },
+  {
+    "event_name": "search_result_opened",
+    "event_description": "A result is opened by pointer or keyboard. Position starts at one.",
+    "file": "apps/web/src/routes/index.tsx"
+  },
+  {
     "event_name": "course_pinned",
     "event_description": "User pins a course to their active plan from the search results.",
     "file": "apps/web/src/routes/index.tsx"
@@ -10,8 +92,33 @@
     "file": "apps/web/src/routes/index.tsx"
   },
   {
+    "event_name": "requisite_course_opened",
+    "event_description": "User clicks a course chip in a requisite view or mini prereq tree to open that course's detail sheet.",
+    "file": "apps/web/src/routes/index.tsx"
+  },
+  {
+    "event_name": "map_day_selected",
+    "event_description": "User selects a day on the walking map.",
+    "file": "apps/web/src/routes/map.tsx"
+  },
+  {
+    "event_name": "shared_plan_imported",
+    "event_description": "User imports a shared plan into their own plans from the shared view.",
+    "file": "apps/web/src/routes/p.$id.tsx"
+  },
+  {
+    "event_name": "timetable_generation_failed",
+    "event_description": "Generation failed validation, worker startup, communication or computation. Includes reason and duration_ms.",
+    "file": "apps/web/src/routes/timetable.tsx"
+  },
+  {
     "event_name": "timetable_generated",
     "event_description": "User runs the auto-generator to find candidate timetables.",
+    "file": "apps/web/src/routes/timetable.tsx"
+  },
+  {
+    "event_name": "timetable_generation_completed",
+    "event_description": "The worker returned candidates. A result_count of zero means no matches. Includes duration_ms.",
     "file": "apps/web/src/routes/timetable.tsx"
   },
   {
@@ -20,39 +127,24 @@
     "file": "apps/web/src/routes/timetable.tsx"
   },
   {
-    "event_name": "plan_shared",
-    "event_description": "User successfully shares their plan and receives a share URL.",
+    "event_name": "section_switched_via_grid",
+    "event_description": "User switches sections on the timetable grid.",
     "file": "apps/web/src/routes/timetable.tsx"
   },
   {
-    "event_name": "plan_exported_ics",
-    "event_description": "User exports their timetable as an ICS calendar file.",
+    "event_name": "timetable_selection_undone",
+    "event_description": "User undoes a timetable selection.",
     "file": "apps/web/src/routes/timetable.tsx"
   },
   {
-    "event_name": "plan_exported_json",
-    "event_description": "User exports their plan as a JSON backup file.",
+    "event_name": "timetable_selection_redone",
+    "event_description": "User redoes a timetable selection.",
     "file": "apps/web/src/routes/timetable.tsx"
   },
   {
-    "event_name": "plan_imported",
-    "event_description": "User imports a plan from a JSON file.",
-    "file": "apps/web/src/routes/timetable.tsx"
-  },
-  {
-    "event_name": "shared_plan_imported",
-    "event_description": "User imports a shared plan into their own plans from the shared view.",
-    "file": "apps/web/src/routes/p.$id.tsx"
-  },
-  {
-    "event_name": "share_created",
-    "event_description": "Server successfully creates a shareable plan link and stores it in KV.",
-    "file": "apps/web/src/routes/api/share.ts"
-  },
-  {
-    "event_name": "requisite_course_opened",
-    "event_description": "User clicks a course chip in a requisite view or mini prereq tree to open that course's detail sheet.",
-    "file": "apps/web/src/routes/index.tsx"
+    "event_name": "tree_course_sheet_opened",
+    "event_description": "User opens a course sheet from the prerequisite tree.",
+    "file": "apps/web/src/routes/tree.tsx"
   },
   {
     "event_name": "prereq_tree_course_focused",

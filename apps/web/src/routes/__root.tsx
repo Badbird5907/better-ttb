@@ -5,8 +5,9 @@ import {
   Scripts,
   createRootRoute,
 } from "@tanstack/react-router";
-import { PostHogProvider } from "@posthog/react";
+import { PostHogProvider, usePostHog } from "@posthog/react";
 
+import { observeAccountAnalytics } from "@/lib/account-analytics";
 import { DeveloperTools } from "@/components/developer-tools";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import { AccountDialogs } from "@/components/account/account-dialogs";
@@ -31,6 +32,22 @@ export const Route = createRootRoute({
   component: RootComponent,
 });
 
+function AccountAnalytics() {
+  const posthog = usePostHog();
+  useEffect(() => {
+    if (DEMO_MODE) return;
+    const url = new URL(window.location.href);
+    const googleReturn = url.searchParams.get("sign-in") === "google";
+    if (googleReturn) {
+      url.searchParams.delete("sign-in");
+      window.history.replaceState(window.history.state, "", url);
+    }
+
+    return observeAccountAnalytics(posthog, googleReturn);
+  }, [posthog]);
+  return null;
+}
+
 function RootComponent() {
   // Client-only: keep plans in sync with other tabs, and with the account.
   useEffect(() => {
@@ -54,6 +71,7 @@ function RootComponent() {
 
   return (
     <RootDocument>
+      <AccountAnalytics />
       <Outlet />
       <AccountDialogs />
       <DeveloperTools />

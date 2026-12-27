@@ -1,3 +1,4 @@
+import { usePostHog } from "@posthog/react";
 import { createFileRoute } from "@tanstack/react-router";
 import type { DegreeProgram } from "@better-ttb/shared";
 import { Plus } from "lucide-react";
@@ -63,6 +64,7 @@ export const Route = createFileRoute("/degree")({
 });
 
 function DegreeRoute() {
+  const posthog = usePostHog();
   const search = Route.useSearch();
 
   // Course names, requisite chips and the path view all need the course
@@ -108,10 +110,13 @@ function DegreeRoute() {
 
   const [focusProgramId, setFocusProgramId] = React.useState<string | null>(deepLinkParam);
   const showProgram = React.useCallback((id: string) => {
+    if (!selectedIds.includes(id)) {
+      posthog.capture("degree_program_added", { calendar_year: programYear(id) });
+    }
     addProgram(id);
     setPendingProgram(null);
     setFocusProgramId(id);
-  }, [addProgram]);
+  }, [addProgram, selectedIds, posthog]);
 
   const requestProgram = React.useCallback((program: DegreeProgram) => {
     // Archived editions can only be matched by program code.
@@ -142,8 +147,11 @@ function DegreeRoute() {
   const [focusCode, setFocusCode] = React.useState<string | null>(null);
 
   const openCourse = React.useCallback(
-    (code: string) => setFocusCode(code),
-    [],
+    (code: string) => {
+      posthog.capture("degree_course_opened", { course_code: code });
+      setFocusCode(code);
+    },
+    [posthog],
   );
 
   const hasPrograms = selectedPrograms.length > 0;
