@@ -19,11 +19,14 @@ import { Route as ApiWalkRouteRouteImport } from './routes/api/walk-route'
 import { Route as ApiShareRouteImport } from './routes/api/share'
 import { Route as ApiReferenceDataRouteImport } from './routes/api/reference-data'
 import { Route as ApiProfRatingRouteImport } from './routes/api/prof-rating'
+import { Route as ApiLibraryRouteImport } from './routes/api/library'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiCatalogRouteImport } from './routes/api/catalog'
+import { Route as ApiAccountRouteImport } from './routes/api/account'
 import { Route as ApiShareIdRouteImport } from './routes/api/share.$id'
 import { Route as ApiCourseCodeRouteImport } from './routes/api/course.$code'
 import { Route as ApiCatalogUpdatesRouteImport } from './routes/api/catalog.updates'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiAdminScrapeRouteImport } from './routes/api/admin.scrape'
 
 const TreeRoute = TreeRouteImport.update({
@@ -76,6 +79,11 @@ const ApiProfRatingRoute = ApiProfRatingRouteImport.update({
   path: '/api/prof-rating',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLibraryRoute = ApiLibraryRouteImport.update({
+  id: '/api/library',
+  path: '/api/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -84,6 +92,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const ApiCatalogRoute = ApiCatalogRouteImport.update({
   id: '/api/catalog',
   path: '/api/catalog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAccountRoute = ApiAccountRouteImport.update({
+  id: '/api/account',
+  path: '/api/account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShareIdRoute = ApiShareIdRouteImport.update({
@@ -101,6 +114,11 @@ const ApiCatalogUpdatesRoute = ApiCatalogUpdatesRouteImport.update({
   path: '/updates',
   getParentRoute: () => ApiCatalogRoute,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdminScrapeRoute = ApiAdminScrapeRouteImport.update({
   id: '/api/admin/scrape',
   path: '/api/admin/scrape',
@@ -113,14 +131,17 @@ export interface FileRoutesByFullPath {
   '/map': typeof MapRoute
   '/timetable': typeof TimetableRoute
   '/tree': typeof TreeRoute
+  '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
   '/api/health': typeof ApiHealthRoute
+  '/api/library': typeof ApiLibraryRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
   '/api/walk-route': typeof ApiWalkRouteRoute
   '/p/$id': typeof PIdRoute
   '/api/admin/scrape': typeof ApiAdminScrapeRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/catalog/updates': typeof ApiCatalogUpdatesRoute
   '/api/course/$code': typeof ApiCourseCodeRoute
   '/api/share/$id': typeof ApiShareIdRoute
@@ -131,14 +152,17 @@ export interface FileRoutesByTo {
   '/map': typeof MapRoute
   '/timetable': typeof TimetableRoute
   '/tree': typeof TreeRoute
+  '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
   '/api/health': typeof ApiHealthRoute
+  '/api/library': typeof ApiLibraryRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
   '/api/walk-route': typeof ApiWalkRouteRoute
   '/p/$id': typeof PIdRoute
   '/api/admin/scrape': typeof ApiAdminScrapeRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/catalog/updates': typeof ApiCatalogUpdatesRoute
   '/api/course/$code': typeof ApiCourseCodeRoute
   '/api/share/$id': typeof ApiShareIdRoute
@@ -150,14 +174,17 @@ export interface FileRoutesById {
   '/map': typeof MapRoute
   '/timetable': typeof TimetableRoute
   '/tree': typeof TreeRoute
+  '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
   '/api/health': typeof ApiHealthRoute
+  '/api/library': typeof ApiLibraryRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
   '/api/walk-route': typeof ApiWalkRouteRoute
   '/p/$id': typeof PIdRoute
   '/api/admin/scrape': typeof ApiAdminScrapeRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/catalog/updates': typeof ApiCatalogUpdatesRoute
   '/api/course/$code': typeof ApiCourseCodeRoute
   '/api/share/$id': typeof ApiShareIdRoute
@@ -170,14 +197,17 @@ export interface FileRouteTypes {
     | '/map'
     | '/timetable'
     | '/tree'
+    | '/api/account'
     | '/api/catalog'
     | '/api/health'
+    | '/api/library'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
     | '/api/walk-route'
     | '/p/$id'
     | '/api/admin/scrape'
+    | '/api/auth/$'
     | '/api/catalog/updates'
     | '/api/course/$code'
     | '/api/share/$id'
@@ -188,14 +218,17 @@ export interface FileRouteTypes {
     | '/map'
     | '/timetable'
     | '/tree'
+    | '/api/account'
     | '/api/catalog'
     | '/api/health'
+    | '/api/library'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
     | '/api/walk-route'
     | '/p/$id'
     | '/api/admin/scrape'
+    | '/api/auth/$'
     | '/api/catalog/updates'
     | '/api/course/$code'
     | '/api/share/$id'
@@ -206,14 +239,17 @@ export interface FileRouteTypes {
     | '/map'
     | '/timetable'
     | '/tree'
+    | '/api/account'
     | '/api/catalog'
     | '/api/health'
+    | '/api/library'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
     | '/api/walk-route'
     | '/p/$id'
     | '/api/admin/scrape'
+    | '/api/auth/$'
     | '/api/catalog/updates'
     | '/api/course/$code'
     | '/api/share/$id'
@@ -225,14 +261,17 @@ export interface RootRouteChildren {
   MapRoute: typeof MapRoute
   TimetableRoute: typeof TimetableRoute
   TreeRoute: typeof TreeRoute
+  ApiAccountRoute: typeof ApiAccountRoute
   ApiCatalogRoute: typeof ApiCatalogRouteWithChildren
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiLibraryRoute: typeof ApiLibraryRoute
   ApiProfRatingRoute: typeof ApiProfRatingRoute
   ApiReferenceDataRoute: typeof ApiReferenceDataRoute
   ApiShareRoute: typeof ApiShareRouteWithChildren
   ApiWalkRouteRoute: typeof ApiWalkRouteRoute
   PIdRoute: typeof PIdRoute
   ApiAdminScrapeRoute: typeof ApiAdminScrapeRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiCourseCodeRoute: typeof ApiCourseCodeRoute
 }
 
@@ -308,6 +347,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiProfRatingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/library': {
+      id: '/api/library'
+      path: '/api/library'
+      fullPath: '/api/library'
+      preLoaderRoute: typeof ApiLibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -320,6 +366,13 @@ declare module '@tanstack/react-router' {
       path: '/api/catalog'
       fullPath: '/api/catalog'
       preLoaderRoute: typeof ApiCatalogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/account': {
+      id: '/api/account'
+      path: '/api/account'
+      fullPath: '/api/account'
+      preLoaderRoute: typeof ApiAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/share/$id': {
@@ -342,6 +395,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/catalog/updates'
       preLoaderRoute: typeof ApiCatalogUpdatesRouteImport
       parentRoute: typeof ApiCatalogRoute
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/admin/scrape': {
       id: '/api/admin/scrape'
@@ -383,16 +443,28 @@ const rootRouteChildren: RootRouteChildren = {
   MapRoute: MapRoute,
   TimetableRoute: TimetableRoute,
   TreeRoute: TreeRoute,
+  ApiAccountRoute: ApiAccountRoute,
   ApiCatalogRoute: ApiCatalogRouteWithChildren,
   ApiHealthRoute: ApiHealthRoute,
+  ApiLibraryRoute: ApiLibraryRoute,
   ApiProfRatingRoute: ApiProfRatingRoute,
   ApiReferenceDataRoute: ApiReferenceDataRoute,
   ApiShareRoute: ApiShareRouteWithChildren,
   ApiWalkRouteRoute: ApiWalkRouteRoute,
   PIdRoute: PIdRoute,
   ApiAdminScrapeRoute: ApiAdminScrapeRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiCourseCodeRoute: ApiCourseCodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}

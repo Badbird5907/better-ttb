@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { PostHogProvider } from "@posthog/react";
 
+import { AccountDialogs } from "@/components/account/account-dialogs";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import appCss from "../styles/app.css?url";
@@ -29,26 +30,29 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-  // Client-only: keep plan state in sync with edits made in other tabs.
+  // Client-only: keep plans in sync with other tabs, and with the account.
   useEffect(() => {
     let disposed = false;
-    let unsubscribe: (() => void) | undefined;
+    const unsubscribers: Array<() => void> = [];
 
-    void import("@/stores/plan").then(({ subscribeToPlanStorageSync }) => {
-      if (!disposed) {
-        unsubscribe = subscribeToPlanStorageSync();
-      }
-    });
+    void Promise.all([import("@/stores/plan"), import("@/lib/sync/session")]).then(
+      ([{ subscribeToPlanStorageSync }, { startAccountSync }]) => {
+        if (!disposed) {
+          unsubscribers.push(subscribeToPlanStorageSync(), startAccountSync());
+        }
+      },
+    );
 
     return () => {
       disposed = true;
-      unsubscribe?.();
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
     };
   }, []);
 
   return (
     <RootDocument>
       <Outlet />
+      <AccountDialogs />
     </RootDocument>
   );
 }

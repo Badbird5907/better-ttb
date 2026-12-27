@@ -6,7 +6,8 @@ import { bindings, defineConfig } from "cf/config";
  *
  * Previews read and write the live database and KV namespace. They have no
  * ADMIN_TOKEN, so the admin scrape endpoint rejects every request, and cron
- * triggers never run on a preview.
+ * triggers never run on a preview. Accounts are off too: there is no
+ * ACCOUNTS_DB, so unreviewed code can't reach people's saved plans.
  */
 export default defineConfig({
   accountId: "17b9ede6e77357f4ccea0f728476081d",

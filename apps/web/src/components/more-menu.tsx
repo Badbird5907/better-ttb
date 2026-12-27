@@ -1,6 +1,7 @@
-import { GraduationCap, MoreHorizontal, Share2 } from "lucide-react";
+import { CircleUserRound, GraduationCap, MoreHorizontal, Share2 } from "lucide-react";
 import * as React from "react";
 
+import { describeSync } from "@/components/account/sync-label";
 import { CompletedCoursesDialog } from "@/components/completed-courses-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { THEMES, isTheme, type Theme } from "@/lib/theme";
 import { useTheme } from "@/lib/use-theme";
+import { useAccountStore, useCanSignIn } from "@/stores/account";
 
 const THEME_LABELS: Record<Theme, string> = {
   light: "Light",
@@ -22,7 +24,7 @@ const THEME_LABELS: Record<Theme, string> = {
   system: "Match system",
 };
 
-/** Settings and rarely used actions that would otherwise crowd the header. */
+/** The account, settings and rarely used actions that would otherwise crowd the header. */
 export function MoreMenu({
   onShare,
   sharing = false,
@@ -33,6 +35,11 @@ export function MoreMenu({
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const { theme, setTheme } = useTheme();
+  const user = useAccountStore((state) => state.user);
+  const sync = useAccountStore((state) => state.sync);
+  const openDialog = useAccountStore((state) => state.openDialog);
+  const canSignIn = useCanSignIn();
+  const syncStopped = user !== null && (sync === "offline" || sync === "outdated");
   const [coursesOpen, setCoursesOpen] = React.useState(false);
   const ownTriggerRef = React.useRef<HTMLButtonElement>(null);
   const buttonRef = triggerRef ?? ownTriggerRef;
@@ -41,12 +48,60 @@ export function MoreMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button ref={buttonRef} type="button" variant="ghost" size="icon-sm">
-            <MoreHorizontal />
-            <span className="sr-only">More</span>
+          <Button
+            ref={buttonRef}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="relative"
+          >
+            {user ? (
+              <span
+                aria-hidden="true"
+                className="flex size-6 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background uppercase"
+              >
+                {user.email.charAt(0)}
+              </span>
+            ) : canSignIn ? (
+              <CircleUserRound className="size-5" />
+            ) : (
+              <MoreHorizontal />
+            )}
+            {syncStopped && (
+              <span
+                aria-hidden="true"
+                className="absolute right-0.5 bottom-0.5 size-2.5 rounded-full border-2 border-background bg-amber-500"
+              />
+            )}
+            <span className="sr-only">More{syncStopped && ", not syncing"}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuContent align="end" className="w-60">
+          {user ? (
+            <>
+              <DropdownMenuItem
+                onSelect={() => openDialog("account", buttonRef.current)}
+                className="items-start"
+              >
+                <CircleUserRound className="mt-0.5" />
+                <span className="min-w-0">
+                  <span className="sr-only">Account: </span>
+                  <span className="block truncate">{user.email}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {describeSync(sync)}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          ) : (
+            canSignIn && (
+              <>
+                <SignInItem returnFocusRef={buttonRef} />
+                <DropdownMenuSeparator />
+              </>
+            )
+          )}
           {onShare && (
             <DropdownMenuItem className="md:hidden" disabled={sharing} onSelect={onShare}>
               <Share2 />
@@ -88,5 +143,32 @@ export function MoreMenu({
         returnFocusRef={buttonRef}
       />
     </>
+  );
+}
+
+/** Says where plans are kept while signed out, and offers to sync them. */
+export function SignInItem({
+  returnFocusRef,
+}: {
+  returnFocusRef: React.RefObject<HTMLElement | null>;
+}) {
+  const expired = useAccountStore((state) => state.expired);
+  const openDialog = useAccountStore((state) => state.openDialog);
+
+  return (
+    <DropdownMenuItem
+      onSelect={() => openDialog("sign-in", returnFocusRef.current)}
+      className="items-start"
+    >
+      <CircleUserRound className="mt-0.5" />
+      <span>
+        <span className="block">{expired ? "Sign in again" : "Sign in to sync"}</span>
+        <span className="block text-xs text-muted-foreground">
+          {expired
+            ? "You were signed out. New changes are only in this browser."
+            : "Plans are only saved in this browser."}
+        </span>
+      </span>
+    </DropdownMenuItem>
   );
 }
