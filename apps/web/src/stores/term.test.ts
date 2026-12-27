@@ -35,6 +35,19 @@ describe("useTermStore", () => {
     expect((await loadStore()).getState().term).toBe("fall");
   });
 
+  it("searches one term until both are asked for, then remembers", async () => {
+    storage.set(KEY, JSON.stringify({ state: { term: "fall" }, version: 1 }));
+
+    const first = await loadStore();
+    expect(first.getState()).toMatchObject({ term: "fall", searchBothTerms: false });
+    first.getState().setSearchBothTerms(true);
+
+    expect((await loadStore()).getState()).toMatchObject({
+      term: "fall",
+      searchBothTerms: true,
+    });
+  });
+
   it("ignores a stored value that isn't a term", async () => {
     storage.set(KEY, JSON.stringify({ state: { term: "summer" }, version: 1 }));
 
