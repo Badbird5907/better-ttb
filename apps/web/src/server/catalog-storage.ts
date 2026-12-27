@@ -90,14 +90,17 @@ export async function readCatalogSummary(
     : null;
 }
 
+type PublishableCatalog = Omit<CatalogArtifact, "courses"> & {
+  courses: Course[] | AsyncIterable<string>;
+};
+
 export async function publishCatalog(
   kv: CatalogKeyValue,
-  catalog: CatalogArtifact,
+  catalog: PublishableCatalog,
   runId: number,
   publishedAt: string,
 ): Promise<CatalogManifest> {
-  const json = JSON.stringify(catalog);
-  const compressed = await gzip(json);
+  const { compressed, uncompressedBytes } = await gzipCatalog(catalog);
   const previousManifest = await readCatalogManifest(kv, catalog.sessions);
   const active: CatalogVersion = {
     key: catalogBlobKey(catalog.sessions, runId),
@@ -107,7 +110,7 @@ export async function publishCatalog(
     total: catalog.total,
     encoding: "gzip",
     compressedBytes: compressed.byteLength,
-    uncompressedBytes: new TextEncoder().encode(json).byteLength,
+    uncompressedBytes,
   };
   const manifest: CatalogManifest = {
     version: 1,
@@ -305,11 +308,39 @@ function normalizeSessions(sessions: readonly string[]): string[] {
   return normalized;
 }
 
-async function gzip(value: string): Promise<ArrayBuffer> {
-  const stream = new Blob([value])
-    .stream()
-    .pipeThrough(new CompressionStream("gzip"));
-  return await new Response(stream).arrayBuffer();
+// Stream the D1 pages into gzip. Only the compressed artifact needs to fit
+// in memory at once. The stored rows already contain serialized course JSON.
+async function gzipCatalog({ courses, ...metadata }: PublishableCatalog) {
+  const encoder = new TextEncoder();
+  let uncompressedBytes = 0;
+  async function* chunks() {
+    yield JSON.stringify(metadata).slice(0, -1) + ',"courses":[';
+    if (Array.isArray(courses)) {
+      yield courses.map((course) => JSON.stringify(course)).join(",");
+    } else {
+      let first = true;
+      for await (const page of courses) {
+        yield first ? page : "," + page;
+        first = false;
+      }
+    }
+    yield "]}";
+  }
+  const iterator = chunks();
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      const chunk = await iterator.next();
+      if (chunk.done) {
+        controller.close();
+        return;
+      }
+      const bytes = encoder.encode(chunk.value);
+      uncompressedBytes += bytes.byteLength;
+      controller.enqueue(bytes);
+    },
+  }).pipeThrough(new CompressionStream("gzip"));
+  const compressed = await new Response(stream).arrayBuffer();
+  return { compressed, uncompressedBytes };
 }
 
 async function gunzip(value: ArrayBuffer): Promise<ArrayBuffer> {

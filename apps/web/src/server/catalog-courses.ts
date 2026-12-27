@@ -9,12 +9,12 @@ import type {
 
 import { extractLiveCourse } from "@/lib/live-course";
 import type { Env } from "./env";
+import { readCoursePage } from "./course-page";
 import { sessionKey } from "./catalog-storage";
 import { getCoursesByCode } from "./ttb-client";
 
 const LIVE_REFRESH_COOLDOWN_MS = 30 * 60_000;
 const LIVE_REFRESH_CLAIM_MS = 120_000;
-const DELTA_LIMIT = 500;
 
 export class CourseRefreshAdmissionError extends Error {
   constructor(
@@ -36,12 +36,6 @@ interface StoredCourseRow {
   updated_at: string;
   live_refreshed_at: string | null;
   live_refresh_claimed_at: string | null;
-}
-
-interface DeltaCourseRow {
-  id: string;
-  data_json: string;
-  updated_at: string;
 }
 
 export type RefreshCourseResult =
@@ -217,24 +211,7 @@ export async function readCatalogUpdates(
   sessions: string[],
   cursor: CatalogDeltaCursor,
 ): Promise<CatalogUpdatesResponse> {
-  const result = await db
-    .prepare(
-      `SELECT id, data_json, updated_at
-       FROM courses
-       WHERE session = ?
-         AND (updated_at > ? OR (updated_at = ? AND id > ?))
-       ORDER BY updated_at, id
-       LIMIT ?`,
-    )
-    .bind(
-      sessionKey(sessions),
-      cursor.updatedAt,
-      cursor.updatedAt,
-      cursor.id,
-      DELTA_LIMIT + 1,
-    )
-    .all<DeltaCourseRow>();
-  const rows = result.results.slice(0, DELTA_LIMIT);
+  const { rows, hasMore } = await readCoursePage(db, sessionKey(sessions), cursor);
   const last = rows.at(-1);
   return {
     sessions,
@@ -242,7 +219,7 @@ export async function readCatalogUpdates(
     nextCursor: last
       ? { updatedAt: last.updated_at, id: last.id }
       : cursor,
-    hasMore: result.results.length > DELTA_LIMIT,
+    hasMore,
   };
 }
 

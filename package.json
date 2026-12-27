@@ -10,6 +10,7 @@
     "buildings:matrix": "tsx tools/build-walk-matrix.mjs",
     "buildings:refresh": "node tools/refresh-buildings.mjs",
     "dev": "turbo dev",
+    "enrolment:backfill": "tsx tools/backfill-enrolment.ts",
     "programs:refresh": "tsx tools/refresh-programs.ts",
     "typecheck": "turbo typecheck",
     "test": "turbo test && node --test tools/building-refresh-lib.test.mjs tools/building-doors-lib.test.mjs",

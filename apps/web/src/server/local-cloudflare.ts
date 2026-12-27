@@ -10,7 +10,12 @@ interface StoredKvValue {
 const kvStore = new Map<string, StoredKvValue>();
 
 export const env = {
-  DB: createUnsupportedD1(),
+  DB: createLocalD1(
+    process.env.VITEST
+      ? ":memory:"
+      : fileURLToPath(new URL("../../.wrangler/local-catalog.sqlite", import.meta.url)),
+    fileURLToPath(new URL("../../migrations", import.meta.url)),
+  ),
   KV: createMemoryKv(),
   COURSE_REFRESH_RATE_LIMIT: {
     async limit(): Promise<{ success: boolean }> {
@@ -88,12 +93,4 @@ function createMemoryKv(): KVNamespace {
       kvStore.delete(key);
     },
   } as unknown as KVNamespace;
-}
-
-function createUnsupportedD1(): D1Database {
-  return {
-    prepare(): D1PreparedStatement {
-      throw new Error("Local D1 mock is not implemented");
-    },
-  } as unknown as D1Database;
 }

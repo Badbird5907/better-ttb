@@ -1,7 +1,6 @@
 import type { Course, DivisionalEnrolmentIndicators } from "@better-ttb/shared";
 
 import {
-  type CatalogArtifact,
   type CatalogKeyValue,
   publishCatalog,
   sessionKey,
@@ -13,6 +12,8 @@ import {
   TtbApiError,
   type TtbFetch,
 } from "../ttb-client";
+import { readCoursePage } from "../course-page";
+import { insertSnapshots, snapshotRows, torontoDay } from "../enrolment-history";
 import { captureServerEvent } from "../telemetry";
 
 export {
@@ -103,10 +104,6 @@ export interface ScrapeRunRecord {
   lease_expires_at: string | null;
   trigger_source: string | null;
   indicators_json: string | null;
-}
-
-interface CourseDataRow {
-  data_json: string;
 }
 
 interface CountRow {
@@ -517,6 +514,16 @@ async function commitPage(
         runStartedAt,
       ),
   );
+  const observedAt = Math.floor(Date.parse(updatedAt) / 1000);
+  statements.push(
+    db.prepare(insertSnapshots).bind(
+      torontoDay(observedAt),
+      observedAt,
+      JSON.stringify(snapshotRows(courses)),
+      runId,
+      leaseExpiresAt,
+    ),
+  );
   statements.push(
     db
       .prepare(
@@ -548,19 +555,16 @@ async function completeRun(
   publishedAt: string,
   leaseExpiresAt: string,
 ): Promise<void> {
-  const courses = await readCoursesForRun(deps.db, sessions, run.id);
-  const total = run.total_courses ?? courses.length;
+  if (run.total_courses === null) throw new Error("Missing total for completed scrape");
+  const total = run.total_courses;
   const indicators = parseIndicators(run.indicators_json);
-  const catalog: CatalogArtifact = {
+  const catalog = {
     sessions,
     scrapedAt: snapshotCutoff,
     total,
-    courses,
+    courses: readCoursesForRun(deps.db, sessions, run.id, leaseExpiresAt),
     ...(indicators ? { divisionalEnrolmentIndicators: indicators } : {}),
   };
-  if (!(await ownsLease(deps.db, run.id, leaseExpiresAt))) {
-    throw new ScrapeLeaseLostError();
-  }
   const manifest = await publishCatalog(deps.kv, catalog, run.id, publishedAt);
   const completed = await deps.db
     .prepare(
@@ -594,20 +598,24 @@ async function completeRun(
   });
 }
 
-async function readCoursesForRun(
+async function* readCoursesForRun(
   db: ScraperDatabase,
   sessions: string[],
   runId: number,
-): Promise<Course[]> {
-  const result = await db
-    .prepare(
-      `SELECT data_json FROM courses
-       WHERE session = ? AND scrape_run_id = ?
-       ORDER BY code, section_code`,
-    )
-    .bind(sessionKey(sessions), runId)
-    .all<CourseDataRow>();
-  return result.results.map((row) => JSON.parse(row.data_json) as Course);
+  leaseExpiresAt: string,
+): AsyncGenerator<string> {
+  const session = sessionKey(sessions);
+  let cursor = { runId, code: "", term: "", id: "" };
+  for (;;) {
+    const { rows, hasMore } = await readCoursePage(db, session, cursor);
+    const last = rows.at(-1);
+    if (!last) break;
+    yield rows.map((row) => row.data_json).join(",");
+    if (!hasMore) break;
+    cursor = { runId, code: last.code, term: last.section_code, id: last.id };
+  }
+  // Compression consumes this generator before any KV writes.
+  if (!(await ownsLease(db, runId, leaseExpiresAt))) throw new ScrapeLeaseLostError();
 }
 
 async function readActiveRun(

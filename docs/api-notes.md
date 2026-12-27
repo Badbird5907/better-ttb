@@ -20,7 +20,7 @@ The scraper runs in D1-backed chunks:
 
 No rate limit was observed in testing, but bursts should stay modest. Avoid proxying bulk user traffic live when a nightly artifact is enough.
 
-The Cloudflare cron trigger is declared in `alchemy.run.ts` and handled by `apps/web/src/server.ts`. It resumes active work hourly and starts complete runs on a 24-hour cadence based on the prior successful run's start time.
+The Cloudflare cron trigger is declared in `alchemy.run.ts` and handled by `apps/web/src/server.ts`. It resumes active work every 15 minutes. The next pass is eligible four hours after the previous successful pass started.
 
 ## Catalog publication and deltas
 
@@ -32,8 +32,10 @@ strong `If-None-Match` forms.
 
 Every scraper page updates complete course JSON in D1. `GET
 /api/catalog/updates` exposes rows newer than a `(updated_at, id)` cursor in
-pages of 500. Clients merge these deltas with the base catalog and persist the
-result in IndexedDB.
+pages of up to 500. Both the delta feed and catalog publication stop each D1
+query at 8 MB of serialized course data. Publication pages by
+`(code, section_code, id)` inside a single scrape run and streams the pages into
+gzip. Clients merge deltas with the base catalog and persist them in IndexedDB.
 
 `POST /api/course/{code}` performs a shared durable refresh. It replaces the
 entire course payload—including rooms, times, instructors, section topology,
@@ -41,6 +43,49 @@ requisites, notes, enrolment controls, and seat/waitlist state—while preservin
 the row's scrape-run ownership. Refreshes have a per-course 30-minute freshness
 window. Fresh cached reads bypass the per-IP limiter; only the request that wins
 the refresh claim and contacts TTB consumes rate-limit capacity.
+
+## Enrolment history
+
+Each leased page transaction saves one snapshot per course offering and
+Toronto day, including unchanged counts. The first observation wins. Only
+active primary sections count. The key uses the academic cycle (e.g. `20269`
+for fall 2026 and winter 2027, `20265` for summer 2026), course code and
+F/S/Y section code. A whole offering is stored together to avoid mixing
+different rosters on the same day. Failed or skipped days are never interpolated.
+
+`readEnrolmentPage` in `apps/web/src/server/enrolment-history.ts` returns up to
+100 daily totals for one offering. Pass its non-null `nextDay` as the next
+`afterDay`. For section-level analysis, filter the `enrolment_history` view by
+code, session and section code before reading. The view prefers our snapshots
+over archive data for overlapping days. All observation times are Unix seconds.
+
+### Historical import
+
+Download the [Enrollment-Data archive](https://github.com/ICPRplshelp/Enrollment-Data)
+over HTTPS, following the maintainer's request to avoid Git. Extract the
+tarball and pass the directory containing the session folders. The repository
+has no explicit licence. Keep the downloaded files outside the project.
+
+```sh
+pnpm enrolment:backfill /path/to/Enrollment-Data-master
+# After catalog migrations, with Alchemy credentials for better-ttb-db
+pnpm enrolment:backfill /path/to/Enrollment-Data-master --remote --account "$CLOUDFLARE_ACCOUNT_ID" --database "$CATALOG_DB_ID"
+```
+
+The default destination is the development catalog at
+`apps/web/.wrangler/local-catalog.sqlite`. Remote imports also accept
+`--profile`. Replays can add missing days and preserve existing observations.
+Each series records the archive's ARTSC waitlist and enrolment deadlines.
+Unknown faculty codes are included only when another archive record confirms
+the course as ARTSC. The importer skips cancelled lectures, ambiguous log
+lengths, pre-creation padding and invalid measurements.
+
+The [archive collector](https://github.com/ICPRplshelp/Enrollment-Data/blob/master/retriever_updater.py)
+can combine waitlists and enrolments before the waitlist cutoff. Those values
+appear only as `combined_count`. Separate historic capacity and waitlist counts
+are unknown. For drop estimates use comparable observations after enrolment
+closes, check section changes, and report missing baselines as unavailable.
+Net enrolment change cannot identify individual withdrawals.
 
 ## TTB semantics
 

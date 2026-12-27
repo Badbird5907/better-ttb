@@ -86,8 +86,8 @@ Note: deploy must go through the `alchemy` CLI (the pnpm script does), not plain
 `tsx alchemy.run.ts` — the CLI generates `.alchemy/local/wrangler.jsonc`, which
 the Alchemy Vite plugin requires during the build.
 After the first deploy the catalog is empty — populate it by calling the admin
-scrape endpoint. The configured hourly cron resumes a leased D1 scrape run and
-starts a new complete run every 24 hours, measured from the prior run's start:
+scrape endpoint. The cron resumes a leased D1 scrape every 15 minutes. A new
+pass can start four hours after the previous pass started. To start one manually, run
 
 ```sh
 curl -X POST https://<your-worker>/api/admin/scrape \
@@ -106,6 +106,13 @@ curl https://<your-worker>/api/admin/scrape \
 
 `GET /api/health` returns HTTP 503 when the catalog is older than 36 hours or
 an active scrape has not progressed for two hours.
+
+### Enrolment history
+
+The scraper saves the first observation of each offering per Toronto day in
+the catalog database. This runs alongside normal catalog refreshes without
+additional TTB requests. The [API notes](docs/api-notes.md#enrolment-history)
+describe coverage, waitlists, pagination and the archive import.
 
 ### Accounts
 

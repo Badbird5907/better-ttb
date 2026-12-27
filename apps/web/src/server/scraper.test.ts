@@ -4,8 +4,10 @@ import type {
   TtbPageableCourse,
   TtbPageableCoursesResponse,
 } from "@better-ttb/shared";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { createLocalD1 } from "./local-d1";
 import { readCatalogManifest } from "./catalog-storage";
 import {
   abandonActiveRun,
@@ -21,6 +23,42 @@ import type { TtbFetch } from "./ttb-client";
 import { csc108Course } from "./__fixtures__/ttb-pageable-csc108";
 
 describe("D1-backed catalog scraper", () => {
+  it("records daily counts even for unchanged courses and publishes across D1 pages", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const kv = new MemoryKv();
+    const courses = makeCourses(1, 501);
+    const pages = Array.from({ length: 26 }, (_, page) =>
+      makePage(courses.slice(page * 20, page * 20 + 20), courses.length, page + 1),
+    );
+    const deps = {
+      db, kv, fetchImpl: createPageFetch(pages),
+      sleep: async () => undefined,
+      now: () => new Date("2026-07-11T03:59:00Z"),
+    };
+    const options = { sessions: ["20269"] };
+    expect((await runScheduledScrape(options, deps))?.status).toBe("running");
+    expect((await runScheduledScrape(options, deps))?.status).toBe("complete");
+    const manifest = await readCatalogManifest(kv, options.sessions);
+    const json = await gunzip(kv.binaryStore.get(manifest!.active.key)!);
+    expect(manifest?.active.uncompressedBytes).toBe(new TextEncoder().encode(json).length);
+    expect(JSON.parse(json).courses).toEqual(courses);
+
+    courses[0]!.sections[0]!.currentEnrolment = 7;
+    await runScrapeChunk({ ...options, maxPages: 1 }, deps);
+    deps.now = () => new Date("2026-07-11T04:01:00Z");
+    await runScrapeChunk({ ...options, maxPages: 1 }, {
+      ...deps, fetchImpl: createPageFetch([makePage(courses.slice(0, 20), 501, 2)]),
+    });
+    const result = await db.prepare(
+      "SELECT day, enrolled FROM enrolment_history WHERE code = 'CSC001H1' ORDER BY day",
+    ).all();
+    expect(result.results).toEqual([
+      { day: "2026-07-10", enrolled: 5 },
+      { day: "2026-07-11", enrolled: 7 },
+    ]);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM enrolment_snapshots").first("n")).toBe(521);
+  });
+
   it("resumes a leased run and publishes a compressed catalog", async () => {
     const sessions = ["20269"];
     const db = new MemoryD1();
@@ -665,6 +703,10 @@ class MemoryStatement implements ScraperStatement {
 
   async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
     const query = this.normalized;
+    if (query.startsWith("INSERT INTO enrolment_snapshots")) {
+      // Exercised against SQLite in the snapshot integration test.
+      return d1Result<T>([], 0);
+    }
     if (query.startsWith("INSERT INTO courses")) {
       const run = this.db.runs.get(Number(this.values[9]));
       if (
@@ -753,13 +795,13 @@ class MemoryStatement implements ScraperStatement {
 
   async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
     const query = this.normalized;
-    if (query.startsWith("SELECT data_json FROM courses")) {
+    if (query.startsWith("WITH candidates AS")) {
       const sessions = String(this.values[0]);
       const runId = Number(this.values[1]);
       return d1Result(
         [...this.db.courses.values()]
           .filter((row) => row.session === sessions && row.scrape_run_id === runId)
-          .map((row) => ({ data_json: row.data_json }) as T),
+          .map((row) => row as T),
       );
     }
     if (query.startsWith("SELECT * FROM scrape_runs WHERE sessions = ?")) {

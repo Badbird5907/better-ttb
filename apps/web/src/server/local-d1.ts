@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 /**
- * Enough of D1 on Node's SQLite to run accounts in local development and tests,
+ * Enough of D1 on Node's SQLite for the catalog, accounts, and tests,
  * with the real migrations applied. Never bundled for Workers.
  */
 export function createLocalD1(file: string, migrationsDir: string): D1Database {
