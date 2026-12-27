@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { EyeOff, RotateCcw, FilePlus2, Wrench, X } from "lucide-react";
 import * as React from "react";
 
@@ -7,24 +8,30 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 
 export function DeveloperTools() {
+  const navigate = useNavigate();
+  const requested = useLocation({
+    select: (location) => new URLSearchParams(location.searchStr).get("devtools") === "1",
+  });
   const [visible, setVisible] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(false);
 
   React.useEffect(() => {
-    setVisible(DEMO_MODE || tabFlag(TOOLS_KEY));
-    const listen = konamiListener(() => {
+    function unlock() {
       setVisible(true);
       try {
         sessionStorage.setItem(TOOLS_KEY, "1");
       } catch {
         // The wrench still works for this page if storage is unavailable.
       }
-    });
+    }
+    if (requested) unlock();
+    else if (DEMO_MODE || tabFlag(TOOLS_KEY)) setVisible(true);
+    const listen = konamiListener(unlock);
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);
-  }, []);
+  }, [requested]);
 
   async function switchWorkspace(action: "resume" | "reset" | "empty" | "exit") {
     setBusy(true);
@@ -138,6 +145,11 @@ export function DeveloperTools() {
                   sessionStorage.removeItem(TOOLS_KEY);
                 } catch {
                   /* Session storage blocked. */
+                }
+                if (requested) {
+                  const url = new URL(window.location.href);
+                  url.searchParams.delete("devtools");
+                  void navigate({ href: url.pathname + url.search + url.hash, replace: true, resetScroll: false });
                 }
               }}
             >

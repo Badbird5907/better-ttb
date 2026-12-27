@@ -27,9 +27,10 @@ Science course timetables, running on Cloudflare Workers.
 
 ## Developer tools
 
-Press **↑ ↑ ↓ ↓ ← → ← →** on any page, then open the wrench in the lower
-right. The shortcut works while course search has focus. Choose **Hide wrench**
-to hide it again after leaving Demo Mode.
+Press **↑ ↑ ↓ ↓ ← → ← →** or add `?devtools=1` to any page URL to reveal
+the wrench in the lower right for this tab. Use `&devtools=1` if the URL already
+has a query string. The shortcut works while course search has focus. Choose
+**Hide wrench** to hide it again after leaving Demo Mode.
 
 **Demo Mode** reloads the tab with sample plans, courses, grades and programs.
 It uses a simulated timetable catalog, the public program calendars and campus
