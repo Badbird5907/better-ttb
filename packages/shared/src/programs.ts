@@ -712,6 +712,14 @@ function matchPool(rest: string): { len: number; pool: PoolSpec } | null {
   };
 }
 
+/** Parse a complete subject/level qualifier. A prefix match could silently
+ * discard conditions such as a required grade or department approval. */
+export function parseCoursePool(qualifier: string): Extract<ProgramReq, { kind: "pool" }> | null {
+  const match = matchPool(qualifier);
+  if (!match || match.len !== qualifier.length) return null;
+  return { kind: "pool", ...match.pool };
+}
+
 const CREDITS_RE =
   /^(?:(?:at\s+least|to\s+a\s+total\s+of|a\s+total\s+of|to|an?\s+additional|a\s+further|up\s+to|any)\s+)*(\d+(?:\.\d+)?)\s*credits?\b/i;
 

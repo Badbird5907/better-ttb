@@ -347,7 +347,7 @@ function coreqCheck(
 
   const missing = [...missingLeaves(coreq.root, taken)];
 
-  return coreq.root.type === "and" && missing.length > 1
+  return missing.length === 0 || (coreq.root.type === "and" && missing.length > 1)
     ? "Check its corequisites"
     : `Take it with ${missing.slice(0, 2).join(" or ")}`;
 }

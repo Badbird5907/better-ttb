@@ -88,27 +88,6 @@ export function rowOptions(node: ReqNode): ReqNode[] | null {
   return isGroupNode(node) ? node.children : null;
 }
 
-/**
- * True when a row is "unverified": its outcome cannot be checked against the
- * completed-course list (free text or a credit-count requirement).
- */
-export function isUnverifiableNode(node: ReqNode): boolean {
-  return node.type === "credits" || node.type === "text";
-}
-
-export function unverifiableText(node: ReqNode): string {
-  if (node.type === "credits") {
-    return node.raw;
-  }
-
-  if (node.type === "text") {
-    return node.text;
-  }
-
-  return "";
-}
-
-/** Rows that are actually checkable, used for the "N requirements" summary. */
 export function summarizeRows(
   rows: readonly RequirementRow[],
   completed: CompletedCourses,
@@ -117,14 +96,9 @@ export function summarizeRows(
   let unverified = 0;
 
   for (const row of rows) {
-    if (isUnverifiableNode(row.node)) {
-      unverified += 1;
-      continue;
-    }
-
-    if (evaluateReq(row.node, completed) === "met") {
-      satisfied += 1;
-    }
+    const status = evaluateReq(row.node, completed);
+    if (status === "unknown") unverified += 1;
+    if (status === "met") satisfied += 1;
   }
 
   return { total: rows.length, satisfied, unverified };

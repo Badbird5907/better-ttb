@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { useInProgressCourses } from "@/lib/degree/in-progress";
 import type { ParsedRequisite, ReqNode } from "@/lib/requisites/ast";
+import { creditProgress } from "@/lib/requisites/credits";
 import { collectCourseLeaves, type RequisiteGraph } from "@/lib/requisites/graph";
 import {
   courseStatus,
@@ -25,12 +26,10 @@ import {
   flattenRequirementRows,
   formatCreditWeight,
   groupUnlocksByLevel,
-  isUnverifiableNode,
   rowLabel,
   rowOptions,
   sectionLabel,
   summarizeRows,
-  unverifiableText,
   type RequirementRow,
   type UnlockedCourse,
 } from "./path-utils";
@@ -525,19 +524,11 @@ function RequirementRowView({
   visited: ReadonlySet<string>;
 }): React.ReactElement {
   const completed = useCompletedCoursesStore((state) => state.courses);
-  const unverifiable = isUnverifiableNode(row.node);
-  const status: ReqStatus = unverifiable
-    ? "unknown"
-    : evaluateReq(row.node, completed);
+  const status = evaluateReq(row.node, completed);
 
   return (
     <li className="flex items-start gap-2">
-      <StepMarker
-        index={index}
-        numbered={numbered}
-        status={status}
-        unverifiable={unverifiable}
-      />
+      <StepMarker index={index} numbered={numbered} status={status} />
       <div className="min-w-0 flex-1 pt-px">
         <RowBody node={row.node} depth={depth} visited={visited} />
       </div>
@@ -549,12 +540,10 @@ function StepMarker({
   index,
   numbered,
   status,
-  unverifiable,
 }: {
   index: number;
   numbered: boolean;
   status: ReqStatus;
-  unverifiable: boolean;
 }): React.ReactElement {
   if (!numbered) {
     return (
@@ -574,7 +563,7 @@ function StepMarker({
         "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
         status === "met"
           ? EMERALD_PILL
-          : unverifiable || status === "unknown"
+          : status === "unknown"
             ? AMBER_PILL
             : MUTED_PILL,
       )}
@@ -690,10 +679,30 @@ function OptionView({
     );
   }
 
-  if (isUnverifiableNode(node)) {
+  if (node.type === "credits" || node.type === "text") {
+    const text = node.type === "credits" ? node.raw : node.text;
+    const progress = node.type === "credits" ? creditProgress(node.raw, completed) : null;
+    if (progress) {
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-sm">
+          {text}
+          <span
+            className={cn(
+              "rounded-full px-1.5 text-[11px] font-medium",
+              progress.met ? EMERALD_PILL : MUTED_PILL,
+            )}
+          >
+            {progress.earned !== null
+              ? `${progress.earned.toFixed(1)} earned`
+              : progress.met ? "Satisfied" : "Not met"}
+          </span>
+        </span>
+      );
+    }
+
     return (
       <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground italic">
-        {unverifiableText(node)}
+        {text}
         <span className="rounded-full bg-muted px-1.5 text-[10px] font-medium tracking-wide text-muted-foreground not-italic">
           unverified
         </span>

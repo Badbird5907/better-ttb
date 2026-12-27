@@ -1,4 +1,5 @@
 import type { ReqNode } from "./ast";
+import { creditProgress } from "./credits";
 
 export type ReqStatus = "met" | "unmet" | "unknown";
 export type CompletedCourses = Readonly<Record<string, number | null>>;
@@ -39,7 +40,13 @@ export function evaluateReq(
     return courseStatus(node.code, node.minGrade, completed);
   }
 
-  if (node.type === "credits" || node.type === "text") {
+  if (node.type === "credits") {
+    const progress = creditProgress(node.raw, completed);
+    if (!progress) return "unknown";
+    return progress.met ? "met" : "unmet";
+  }
+
+  if (node.type === "text") {
     return "unknown";
   }
 

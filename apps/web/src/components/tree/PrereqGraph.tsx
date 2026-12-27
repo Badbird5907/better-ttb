@@ -78,6 +78,7 @@ interface GateNodeData {
 interface ReqNodeData {
   kind: "req";
   text: string;
+  satisfied: boolean;
   [key: string]: unknown;
 }
 
@@ -411,7 +412,7 @@ function renderReqTree(
 
     if (isCreditsNode(current)) {
       const id = nextGateId();
-      nodes.push(reqFlowNode(id, current.raw));
+      nodes.push(reqFlowNode(id, current.raw, evaluateReq(current, completed) === "met"));
       return id;
     }
 
@@ -511,12 +512,12 @@ function directEdgeId(from: string, to: string, kind: EdgeKind): string {
   return `d:${from}->${to}:${kind}`;
 }
 
-function reqFlowNode(id: string, text: string): FlowNode {
+function reqFlowNode(id: string, text: string, satisfied = false): FlowNode {
   return {
     id,
     type: "req",
     position: { x: 0, y: 0 },
-    data: { kind: "req", text },
+    data: { kind: "req", text, satisfied },
   };
 }
 
@@ -740,7 +741,12 @@ function ReqFlowNode({ data }: NodeProps<FlowNode>) {
     <div
       title={data.text}
       style={{ width: REQ_W, height: REQ_H }}
-      className="flex items-center rounded-md border border-dashed bg-muted/50 px-2 py-1 text-[11px] leading-tight text-muted-foreground"
+      className={cn(
+        "flex items-center rounded-md border px-2 py-1 text-[11px] leading-tight",
+        data.satisfied
+          ? "border-emerald-400 bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+          : "border-dashed bg-muted/50 text-muted-foreground",
+      )}
     >
       <Handle type="target" position={Position.Top} className="!bg-muted-foreground" />
       <span className="line-clamp-2">{data.text}</span>

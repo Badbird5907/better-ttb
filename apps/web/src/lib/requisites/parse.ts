@@ -8,6 +8,7 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "./ast";
+import { CREDIT_HEAD } from "./credits";
 
 // UofT course codes: 3 or 4 letters, then 2-3 digits (UTSC/UTM 4-letter codes
 // use 2 digits, e.g. CSCC69H3), a session length H/Y, and a campus digit.
@@ -395,7 +396,7 @@ function tokenize(input: string): Token[] {
     }
 
     // Credit leaf: number + credit(s) + qualifier up to next top-level operator.
-    if (/^\d+(?:\.\d+)?\s*credits?\b/i.test(rest)) {
+    if (CREDIT_HEAD.test(rest)) {
       flushText();
       const raw = consumeCreditLeaf(rest);
       tokens.push({ kind: "credits", raw: raw.trim() });
@@ -453,7 +454,7 @@ const ANY_OF_MARKER = /^\s*(?:from\s+)?any(?:\s+one)?\s+of(?:\s+the\s+following)
  */
 function consumeCreditLeaf(rest: string): string {
   let depth = 0;
-  const head = rest.match(/^\d+(?:\.\d+)?\s*credits?\b/i);
+  const head = rest.match(CREDIT_HEAD);
   let i = head ? head[0].length : 0;
 
   while (i < rest.length) {
@@ -466,6 +467,14 @@ function consumeCreditLeaf(rest: string): string {
         break;
       }
       depth -= 1;
+    } else if (
+      depth === 0 && ch === "/" &&
+      /\b[A-Z]{3,4}\s*$/.test(rest.slice(0, i)) &&
+      /^\/\s*[A-Z]{3,4}\b/.test(rest.slice(i))
+    ) {
+      // A slash between subject prefixes belongs to the same credit pool.
+      i += 1;
+      continue;
     } else if (depth === 0 && (ch === ";" || ch === "/")) {
       break;
     } else if (depth === 0 && ANY_OF_MARKER.test(rest.slice(i))) {
@@ -675,6 +684,8 @@ class Parser {
     }
 
     if (token.kind === "credits") {
+      // A quantity introducing a course list isn't an unrestricted total.
+      if (this.peek()?.kind === "anyOf") return { type: "text", text: token.raw };
       return { type: "credits", raw: token.raw };
     }
 

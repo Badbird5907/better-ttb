@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-router", () => ({
 
 import { CoursePathView } from "./course-path-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import * as completedStore from "@/stores/completed-courses";
 import { getRequisiteGraph } from "@/lib/requisites/use-graph";
 import {
   computeUnlockedCourses,
@@ -60,7 +60,7 @@ const catalog: Course[] = [
 
 describe("CoursePathView", () => {
   it("renders before/after zones without crashing", () => {
-    useCompletedCoursesStore.setState({ courses: { CSC108H1: 88 } });
+    completedStore.useCompletedCoursesStore.setState({ courses: { CSC108H1: 88 } });
 
     const html = renderToStaticMarkup(
       React.createElement(
@@ -84,6 +84,41 @@ describe("CoursePathView", () => {
     // toggle; leaf courses without prerequisites do not.
     expect(html).toContain("Show prerequisites for CSC148H1");
     expect(html).not.toContain("Show prerequisites for MAT135H1");
+  });
+
+  it("shows verified credit progress in the header, summary and requirement row", () => {
+    const initial = completedStore.useCompletedCoursesStore.getInitialState();
+    const render = (courses: Record<string, number | null>, rule = "0.5 credit in CSC") => {
+      const spy = vi.spyOn(completedStore, "useCompletedCoursesStore")
+        .mockImplementation((select) => select({ ...initial, courses }));
+      try {
+        return renderToStaticMarkup(
+          <TooltipProvider>
+            <CoursePathView
+              code="CSC300H1"
+              courses={[course("CSC300H1", "Computers and Society", rule)]}
+            />
+          </TooltipProvider>,
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const html = render({ CSC148H1: null, CSC207H1: null });
+    expect(html).toContain("Prerequisites met");
+    expect(html).toContain("1 requirement · 1 satisfied");
+    expect(html).toContain("Requirement 1 satisfied");
+    expect(html).toContain("1.0 earned");
+    expect(html).not.toContain("unverified");
+
+    const missing = render({ MAT137Y1: null });
+    expect(missing).toContain("Prerequisites not met");
+    expect(missing).toContain("0.0 earned");
+    expect(missing).not.toContain("unverified");
+
+    const unclear = render({ CSC148H1: null }, "0.5 credit in CSC with permission");
+    expect(unclear).toContain("Prerequisites need review");
+    expect(unclear).toContain("1 unverified");
   });
 
   it("summarizes rows and unlocks against completed courses", () => {

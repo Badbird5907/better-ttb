@@ -232,7 +232,19 @@ export function ReqNodeView({
   }
 
   if (isCreditsNode(node)) {
-    return <span className="text-sm font-medium text-foreground">{node.raw}</span>;
+    const met = evaluateReq(node, courses) === "met";
+    return (
+      <span
+        className={cn(
+          "text-sm font-medium",
+          met && SATISFIED_GROUP_CLASSES,
+          met && "rounded-md px-1.5",
+        )}
+      >
+        {met && <span className="sr-only">Satisfied: </span>}
+        {node.raw}
+      </span>
+    );
   }
 
   if (isTextNode(node)) {
