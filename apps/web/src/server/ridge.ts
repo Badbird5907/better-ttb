@@ -34,8 +34,11 @@ export async function linkBrowser(request: Request): Promise<Response> {
     return respond(403);
   }
 
-  const { user, cookies } = await getSignedInUser(request, { fresh: true });
+  const { user, emailVerified, cookies } = await getSignedInUser(request, { fresh: true });
   if (!user) return respond(401, cookies);
+  // Ridge uses accountId as the graph label. Never truncate an address to fit.
+  const email = user.email.trim();
+  if (!emailVerified || !email || email.length > 128) return respond(422, cookies);
   if (request.headers.get("Content-Type")?.split(";")[0]?.trim() !== "application/json") {
     return respond(415, cookies);
   }
@@ -63,7 +66,7 @@ export async function linkBrowser(request: Request): Promise<Response> {
   }
 
   try {
-    const link = await ridge.linkAccount({ browserId: result.browserId, accountId: user.id });
+    const link = await ridge.linkAccount({ browserId: result.browserId, accountId: email });
     return respond(link?.ok === true ? 204 : 502, cookies);
   } catch {
     return respond(502, cookies);

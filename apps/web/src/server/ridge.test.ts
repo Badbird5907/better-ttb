@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", transport);
   vi.mocked(getSignedInUser).mockResolvedValue({
     user: { id: "session-user", email: "student@example.org", pictures: [] },
+    emailVerified: true,
     cookies: new Headers({ "Set-Cookie": "renewed=1; HttpOnly" }),
   });
 });
@@ -39,7 +40,7 @@ afterEach(() => {
 });
 
 describe("authenticated Ridge verification", () => {
-  it("verifies once against the configured origin and links only verified and session IDs", async () => {
+  it("verifies once and links the verified browser to the session email", async () => {
     transport
       .mockResolvedValueOnce(Response.json(verified))
       .mockResolvedValueOnce(Response.json({ ok: true }));
@@ -55,10 +56,27 @@ describe("authenticated Ridge verification", () => {
       ["https://edge.useridge.dev/v1/verify", { ...input, origin }],
       [
         "https://edge.useridge.dev/v1/link",
-        { browserId: verified.browserId, accountId: "session-user" },
+        { browserId: verified.browserId, accountId: "student@example.org" },
       ],
     ]);
   });
+
+  it.each([
+    ["student@example.org", false],
+    ["  ", true],
+    ["student@" + "a".repeat(60) + "." + "b".repeat(60) + ".org", true],
+  ] as const)(
+    "skips unverified or unsupported addresses before consuming a proof",
+    async (email, emailVerified) => {
+      vi.mocked(getSignedInUser).mockResolvedValueOnce({
+        user: { id: "session-user", email, pictures: [] },
+        emailVerified,
+        cookies: new Headers(),
+      });
+      expect((await linkBrowser(request())).status).toBe(422);
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a replay without linking or retrying", async () => {
     transport.mockResolvedValueOnce(Response.json({ ...verified, replayed: true }));
@@ -94,13 +112,18 @@ describe("authenticated Ridge verification", () => {
   it("rejects guest, cross-origin, unconfigured and client-supplied identity requests locally", async () => {
     expect((await linkBrowser(request(input, "https://other.example"))).status).toBe(403);
     expect((await linkBrowser(request(input, origin, "https://other.example"))).status).toBe(403);
-    vi.mocked(getSignedInUser).mockResolvedValueOnce({ user: null, cookies: new Headers() });
+    vi.mocked(getSignedInUser).mockResolvedValueOnce({
+      user: null,
+      emailVerified: false,
+      cookies: new Headers(),
+    });
     expect((await linkBrowser(request())).status).toBe(401);
     for (const body of [
       null,
       {},
       { ...input, eventId: "" },
       { ...input, accountId: "override" },
+      { ...input, email: "other@example.org" },
       { ...input, browserId: "spoof" },
       { ...input, origin },
     ]) {

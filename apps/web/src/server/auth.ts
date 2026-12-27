@@ -145,7 +145,7 @@ export interface SignedInUser {
 export async function getSignedInUser(
   request: Request,
   { fresh = false } = {},
-): Promise<{ user: SignedInUser | null; cookies: Headers }> {
+): Promise<{ user: SignedInUser | null; emailVerified: boolean; cookies: Headers }> {
   const session = await getAuth()?.api.getSession({
     headers: request.headers,
     query: { disableCookieCache: fresh },
@@ -161,6 +161,7 @@ export async function getSignedInUser(
     user: user
       ? { id: user.id, email: user.email, pictures: await profilePictures(user) }
       : null,
+    emailVerified: user?.emailVerified === true,
     cookies,
   };
 }

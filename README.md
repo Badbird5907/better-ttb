@@ -152,8 +152,11 @@ After the first successful account check on each page load, guests produce an
 identification event only. Signed-in visits and subsequent sign-ins each get a
 fresh proof. The app posts only the proof and event ID to `/api/link-browser`.
 The Worker checks the existing Better Auth session, verifies the proof once
-against the configured origin, rejects replays and links the verified browser
-to the session user. Browser recognition never grants account access.
+against the configured origin and rejects replays. It sends the verified email
+from that session to Ridge as `accountId`. Ridge owners and admins can see
+the address in the identity graph. Links previously made with internal IDs
+may remain separate. Unverified addresses and addresses longer than Ridge's
+128-character limit are skipped. Browser recognition never grants account access.
 The demo, local development server and previews skip identification.
 
 After deployment, open **Events** in the same Live environment to check the
