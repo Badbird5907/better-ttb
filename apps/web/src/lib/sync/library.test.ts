@@ -171,3 +171,21 @@ describe("normalizeLibrary", () => {
     expect(() => normalizeLibrary({ version: 2, plans: [] })).toThrow(NewerLibraryError);
   });
 });
+
+describe("calendar selections across devices", () => {
+  it("merges by program code while keeping each edition's checks separate", () => {
+    const base = library({ programs: ["ASMAJ1165", "ASMIN1333"] });
+    const local = library({
+      programs: ["ASMAJ1165@2025-26", "ASMIN1333"],
+      overrides: { "ASMAJ1165@2025-26": ["0.2"] },
+    });
+    const remote = library({
+      programs: ["ASMAJ1165@2024-25", "ASMIN1333@2023-24"],
+      overrides: { "ASMAJ1165@2024-25": ["0.3"] },
+    });
+    const merged = mergeLibraries(base, local, remote);
+    expect(merged.programs).toEqual(["ASMAJ1165@2025-26", "ASMIN1333@2023-24"]);
+    expect(merged.overrides).toEqual({ ...local.overrides, ...remote.overrides });
+    expect(addToAccount(local, remote).library.programs).toEqual(remote.programs);
+  });
+});

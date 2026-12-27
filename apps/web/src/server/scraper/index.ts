@@ -11,6 +11,7 @@ import {
   getPageableCourses,
   TTB_PAGE_SIZE,
   TtbApiError,
+  type TtbFetch,
 } from "../ttb-client";
 import { captureServerEvent } from "../telemetry";
 
@@ -81,7 +82,7 @@ export type ScraperKeyValue = CatalogKeyValue;
 export interface ScraperDeps {
   db: ScraperDatabase;
   kv: ScraperKeyValue;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: TtbFetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }
@@ -114,7 +115,7 @@ interface CountRow {
 
 export function createWorkerScraperDeps(
   bindings: { DB: D1Database; KV: KVNamespace },
-  fetchImpl?: typeof fetch,
+  fetchImpl?: TtbFetch,
 ): ScraperDeps {
   return {
     db: {
@@ -730,7 +731,7 @@ async function recordFailure(
 async function fetchPageWithRetry(
   sessions: string[],
   page: number,
-  fetchImpl: typeof fetch | undefined,
+  fetchImpl: TtbFetch | undefined,
   sleep: (ms: number) => Promise<void>,
   budget: { used: number },
 ) {

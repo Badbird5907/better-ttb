@@ -1,3 +1,4 @@
+import { programKey } from "@/lib/degree/calendar";
 import type { BreadthAssignments } from "@/lib/degree/breadth";
 import { groupPlans } from "@/lib/plan-variations";
 import { pinnedKey } from "@/lib/timetable";
@@ -92,7 +93,7 @@ export function mergeLibraries(base: Library, local: Library, remote: Library): 
       mergeList(base.plans, local.plans, remote.plans, (plan) => plan.id, mergePlan),
     ),
     completed: mergeRecord(base.completed, local.completed, remote.completed),
-    programs: mergeSet(base.programs, local.programs, remote.programs),
+    programs: mergeList(base.programs, local.programs, remote.programs, programKey, pick),
     overrides: withoutEmpty(
       mergeRecord(base.overrides, local.overrides, remote.overrides, (was, here, there) =>
         mergeSet(was ?? [], here, there),
@@ -219,6 +220,7 @@ export function addToAccount(
   remote: Library,
 ): { library: Library; planIds: Map<string, string> } {
   const { plans, planIds } = combinePlans(local.plans, remote.plans);
+  const remotePrograms = new Set(remote.programs.map(programKey));
   const programIds = new Set([
     ...Object.keys(remote.overrides),
     ...Object.keys(local.overrides),
@@ -237,7 +239,10 @@ export function addToAccount(
           ]),
         ),
       },
-      programs: union(remote.programs, local.programs),
+      programs: [
+        ...remote.programs,
+        ...local.programs.filter((id) => !remotePrograms.has(programKey(id))),
+      ],
       overrides: Object.fromEntries(
         [...programIds].map((id) => [
           id,

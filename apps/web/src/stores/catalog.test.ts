@@ -30,8 +30,12 @@ function makeArtifact(
   return artifact;
 }
 
-function mockCatalogFetch(artifact: Record<string, unknown>): typeof fetch {
-  return (async (input) => {
+function stubFetch(impl: (input: RequestInfo | URL) => Promise<Response>): void {
+  vi.stubGlobal("fetch", impl);
+}
+
+function mockCatalogFetch(artifact: Record<string, unknown>): void {
+  stubFetch(async (input) => {
     if (String(input).includes("/api/catalog/updates")) {
       return Response.json({
         sessions: artifact.sessions,
@@ -44,7 +48,7 @@ function mockCatalogFetch(artifact: Record<string, unknown>): typeof fetch {
       status: 200,
       headers: { "Content-Type": "application/json", ETag: '"run-1"' },
     });
-  }) as typeof fetch;
+  });
 }
 
 function resetStore(): void {
@@ -63,8 +67,6 @@ function resetStore(): void {
 }
 
 describe("catalog store", () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     catalogCache.clear();
     resetStore();
@@ -72,7 +74,7 @@ describe("catalog store", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    globalThis.fetch = originalFetch;
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -80,7 +82,7 @@ describe("catalog store", () => {
     const indicators: DivisionalEnrolmentIndicators = {
       ARTSC: [{ code: "P", name: "Priority enrolment." }],
     };
-    globalThis.fetch = mockCatalogFetch(makeArtifact(indicators));
+    mockCatalogFetch(makeArtifact(indicators));
 
     await useCatalogStore.getState().loadCatalog(["20269"]);
 
@@ -91,7 +93,7 @@ describe("catalog store", () => {
   });
 
   it("defaults to an empty map when the artifact omits the field", async () => {
-    globalThis.fetch = mockCatalogFetch(makeArtifact());
+    mockCatalogFetch(makeArtifact());
 
     await useCatalogStore.getState().loadCatalog(["20269"]);
 
@@ -102,7 +104,7 @@ describe("catalog store", () => {
   });
 
   it("filters malformed indicator entries when parsing the artifact", async () => {
-    globalThis.fetch = mockCatalogFetch(
+    mockCatalogFetch(
       makeArtifact({
         ARTSC: [
           { code: "P", name: "Priority enrolment." },
@@ -130,7 +132,7 @@ describe("catalog store", () => {
       ...makeArtifact(),
       courses: [base],
     };
-    globalThis.fetch = (async (input) => {
+    stubFetch(async (input) => {
       if (String(input).includes("/api/catalog/updates")) {
         return Response.json({
           sessions: ["20269"],
@@ -146,7 +148,7 @@ describe("catalog store", () => {
         status: 200,
         headers: { "Content-Type": "application/json", ETag: 'W/"catalog-1"' },
       });
-    }) as typeof fetch;
+    });
 
     await useCatalogStore.getState().loadCatalog(["20269"]);
 
@@ -167,7 +169,7 @@ describe("catalog store", () => {
     base.sections[0]!.currentEnrolment = 30;
     base.sections[0]!.maxEnrolment = 36;
 
-    globalThis.fetch = mockCatalogFetch({
+    mockCatalogFetch({
       ...makeArtifact(),
       sessions: ["20271"],
       courses: [base],
@@ -183,12 +185,13 @@ describe("catalog store", () => {
       sectionNumber: "0201",
     });
 
-    globalThis.fetch = (async () =>
+    stubFetch(async () =>
       Response.json({
         course: winter,
         updatedAt: "2026-07-10T13:00:00.000Z",
         cached: false,
-      })) as typeof fetch;
+      }),
+    );
 
     const response = await useCatalogStore.getState().refreshCourse(base);
 
@@ -208,7 +211,7 @@ describe("catalog store", () => {
     });
 
     resetStore();
-    globalThis.fetch = (async (input) => {
+    stubFetch(async (input) => {
       if (String(input).includes("/api/catalog/updates")) {
         return Response.json({
           sessions: ["20271"],
@@ -221,25 +224,25 @@ describe("catalog store", () => {
         });
       }
       return new Response(null, { status: 304 });
-    }) as typeof fetch;
+    });
     await useCatalogStore.getState().loadCatalog(["20271"]);
     expect(useCatalogStore.getState().catalog?.courses[0]?.sections).toHaveLength(2);
   });
 
   it("merges a refresh into the latest store without skipping unseen deltas", async () => {
     const base = structuredClone(csc108Course) as Course;
-    globalThis.fetch = mockCatalogFetch(makeArtifact());
+    mockCatalogFetch(makeArtifact());
     await useCatalogStore.getState().loadCatalog(["20269"]);
 
     const refreshed = structuredClone(base) as Course;
     refreshed.sections[0]!.currentEnrolment = 88;
     let resolveRefresh!: (response: Response) => void;
-    globalThis.fetch = vi.fn(
+    stubFetch(
       () =>
         new Promise<Response>((resolve) => {
           resolveRefresh = resolve;
         }),
-    ) as typeof fetch;
+    );
 
     const refresh = useCatalogStore.getState().refreshCourse(base);
     const concurrent = structuredClone(base) as Course;
@@ -281,7 +284,7 @@ describe("catalog store", () => {
 
   it("deduplicates concurrent refreshes for the same session and course", async () => {
     const base = structuredClone(csc108Course) as Course;
-    globalThis.fetch = mockCatalogFetch(makeArtifact());
+    mockCatalogFetch(makeArtifact());
     await useCatalogStore.getState().loadCatalog(["20269"]);
 
     let resolveRefresh!: (response: Response) => void;
@@ -291,7 +294,7 @@ describe("catalog store", () => {
           resolveRefresh = resolve;
         }),
     );
-    globalThis.fetch = fetchMock as typeof fetch;
+    stubFetch(fetchMock);
 
     const first = useCatalogStore.getState().refreshCourse(base);
     const second = useCatalogStore.getState().refreshCourse(base);
@@ -313,14 +316,14 @@ describe("catalog store", () => {
 
   it("surfaces refresh status and Retry-After metadata", async () => {
     const base = structuredClone(csc108Course) as Course;
-    globalThis.fetch = mockCatalogFetch(makeArtifact());
+    mockCatalogFetch(makeArtifact());
     await useCatalogStore.getState().loadCatalog(["20269"]);
-    globalThis.fetch = vi.fn(async () =>
+    stubFetch(async () =>
       Response.json(
         { error: "rate_limited" },
         { status: 429, headers: { "Retry-After": "45" } },
       ),
-    ) as typeof fetch;
+    );
 
     const refresh = useCatalogStore.getState().refreshCourse(base);
     await expect(refresh).rejects.toBeInstanceOf(CourseRefreshRequestError);
@@ -330,7 +333,7 @@ describe("catalog store", () => {
   });
 
   it("caps Retry-After delays before retrying a claimed refresh", async () => {
-    globalThis.fetch = mockCatalogFetch(makeArtifact());
+    mockCatalogFetch(makeArtifact());
     await useCatalogStore.getState().loadCatalog(["20269"]);
     vi.useFakeTimers();
 
@@ -350,7 +353,7 @@ describe("catalog store", () => {
           cached: false,
         }),
       );
-    globalThis.fetch = fetchMock;
+    stubFetch(fetchMock);
 
     const refresh = useCatalogStore.getState().refreshCourse(refreshed);
     await vi.advanceTimersByTimeAsync(9_999);

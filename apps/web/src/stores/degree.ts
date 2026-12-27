@@ -1,3 +1,4 @@
+import { programInYear, programKey, type CalendarYear } from "@/lib/degree/calendar";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -21,6 +22,7 @@ interface PersistedDegreePlanState {
 
 interface DegreePlanActions {
   addProgram: (id: string) => void;
+  setProgramYear: (id: string, year: CalendarYear) => void;
   /** Removes the program but keeps its overrides, so re-adding restores them. */
   removeProgram: (id: string) => void;
   toggleOverride: (programId: string, clauseKey: string) => void;
@@ -54,12 +56,20 @@ export const useDegreePlanStore = create<DegreePlanStore>()(
         set((state) => {
           const trimmed = id.trim();
 
-          if (trimmed.length === 0 || state.selectedPrograms.includes(trimmed)) {
+          if (trimmed.length === 0 || state.selectedPrograms.some((key) => programKey(key) === programKey(trimmed))) {
             return {};
           }
 
           return { selectedPrograms: [...state.selectedPrograms, trimmed] };
         }),
+      // Swap in place. A delayed download must not resurrect a removed program
+      // or copy one edition's positional clause keys into a different edition.
+      setProgramYear: (id, year) =>
+        set((state) => ({
+          selectedPrograms: state.selectedPrograms.map((key) =>
+            key === id ? programInYear(id, year) : key,
+          ),
+        })),
       removeProgram: (id) =>
         set((state) => {
           if (!state.selectedPrograms.includes(id)) {
@@ -147,7 +157,7 @@ export function migrateDegreePlanState(
   }
 
   const selectedPrograms = Array.isArray(persisted.selectedPrograms)
-    ? dedupeStrings(persisted.selectedPrograms)
+    ? dedupeStrings(persisted.selectedPrograms, programKey)
     : [];
 
   return {
@@ -180,16 +190,16 @@ function clauseKeysByProgram(value: unknown): Record<string, string[]> {
   return result;
 }
 
-function dedupeStrings(values: readonly unknown[]): string[] {
+function dedupeStrings(values: readonly unknown[], key = (value: string) => value): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
 
   values.forEach((value) => {
-    if (typeof value !== "string" || value.length === 0 || seen.has(value)) {
+    if (typeof value !== "string" || value.length === 0 || seen.has(key(value))) {
       return;
     }
 
-    seen.add(value);
+    seen.add(key(value));
     result.push(value);
   });
 

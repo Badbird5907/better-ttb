@@ -11,8 +11,10 @@ import type {
 const TTB_BASE_URL = "https://api.easi.utoronto.ca/ttb";
 export const TTB_PAGE_SIZE = 20;
 
+export type TtbFetch = (url: string, init: RequestInit) => Promise<Response>;
+
 export interface TtbClientOptions {
-  fetchImpl?: typeof fetch;
+  fetchImpl?: TtbFetch;
   baseUrl?: string;
   signal?: AbortSignal;
 }

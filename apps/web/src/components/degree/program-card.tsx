@@ -9,6 +9,15 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import {
+  calendarLabel,
+  CURRENT_CALENDAR,
+  programInYear,
+  programYear,
+  type CalendarYear,
+} from "@/lib/degree/calendar";
+import { loadProgramCatalog } from "@/lib/degree/use-programs";
+import { CalendarSelect } from "./calendar-select";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import {
   pendingInProgressCodes,
@@ -113,6 +122,39 @@ export function useProgramEvaluation(
   }, [program, creditWeights, overrideSet, inProgress]);
 }
 
+function ProgramCalendar({ program }: { program: DegreeProgram }) {
+  const setYear = useDegreePlanStore((state) => state.setProgramYear);
+  const [pending, setPending] = React.useState<CalendarYear | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const year = programYear(program.id);
+
+  const change = async (next: CalendarYear) => {
+    setPending(next);
+    setError(null);
+    try {
+      const catalog = await loadProgramCatalog(next);
+      const id = programInYear(program.id, next);
+      if (catalog.programs.some((entry) => entry.id === id)) {
+        setYear(program.id, next);
+      } else {
+        setError(`No entry for ${program.code} in ${calendarLabel(next)}. Your calendar is unchanged.`);
+      }
+    } catch {
+      setError(`Couldn’t load ${calendarLabel(next)}. Select it again to retry.`);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <>
+      <CalendarSelect year={pending ?? year} name={program.name} disabled={!!pending} onChange={change} />
+      {pending && <span role="status">Loading…</span>}
+      {error && <span role="alert" className="basis-full text-destructive">{error}</span>}
+    </>
+  );
+}
+
 export function ProgramCard({
   program,
   defaultExpanded,
@@ -209,6 +251,7 @@ export function ProgramCard({
                 {program.code ?? "calendar"}
                 <ExternalLink className="size-3" />
               </a>
+              {program.code && <ProgramCalendar key={program.id} program={program} />}
               {program.sections.length > 0 && (
                 <span className="truncate">{program.sections.join(" · ")}</span>
               )}
@@ -264,6 +307,14 @@ export function ProgramCard({
 
       {expanded && (
         <div className="space-y-3 border-t p-3">
+          {programYear(program.id) !== CURRENT_CALENDAR && (
+            <p className="text-xs text-muted-foreground">
+              Requirements extracted from the{" "}
+              <a href={program.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                {calendarLabel(programYear(program.id))} calendar PDF
+              </a>. Check the original for exceptions and formatting.
+            </p>
+          )}
           {program.enrolmentRawHtml !== null && (
             <Disclosure
               label="Enrolment requirements"
@@ -299,6 +350,7 @@ export function ProgramCard({
               {completion.confidence !== "none" && (
                 <ReqProvider graph={graph} onOpenCourse={onOpenCourse}>
                   <RequirementList
+                    key={program.id}
                     programId={program.id}
                     completion={completion}
                     progress={progress}

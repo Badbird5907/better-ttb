@@ -54,3 +54,37 @@ describe("setCollapsedClauses", () => {
     });
   });
 });
+
+describe("program calendar years", () => {
+  beforeEach(() => useDegreePlanStore.setState(EMPTY));
+
+  it("switches a single program in place with separate overrides and collapsed rows", () => {
+    const store = useDegreePlanStore.getState();
+    store.addProgram("ASMAJ1165");
+    store.addProgram("ASMIN1333");
+    store.toggleOverride("ASMAJ1165", "0.1");
+    store.setCollapsedClauses("ASMAJ1165", ["0.1"]);
+    store.setProgramYear("ASMAJ1165", "2025-26");
+    store.addProgram("ASMAJ1165");
+    const archived = "ASMAJ1165@2025-26";
+    const saved = migrateDegreePlanState(useDegreePlanStore.getState());
+    expect(saved.selectedPrograms).toEqual([archived, "ASMIN1333"]);
+    expect(saved.manualOverrides[archived]).toBeUndefined();
+    expect(saved.collapsedClauses[archived]).toBeUndefined();
+    store.toggleOverride(archived, "0.2");
+    store.setProgramYear(archived, "2026-27");
+    expect(useDegreePlanStore.getState()).toMatchObject({
+      selectedPrograms: ["ASMAJ1165", "ASMIN1333"],
+      manualOverrides: { ASMAJ1165: ["0.1"], [archived]: ["0.2"] },
+      collapsedClauses: { ASMAJ1165: ["0.1"] },
+    });
+  });
+
+  it("ignores a switch finishing after removal", () => {
+    const store = useDegreePlanStore.getState();
+    store.addProgram("ASMAJ1165");
+    store.removeProgram("ASMAJ1165");
+    store.setProgramYear("ASMAJ1165", "2025-26");
+    expect(useDegreePlanStore.getState().selectedPrograms).toEqual([]);
+  });
+});

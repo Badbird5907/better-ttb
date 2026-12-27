@@ -4,13 +4,14 @@ import {
   buildPageableCoursesBody,
   getCoursesByCode,
   getPageableCourses,
+  type TtbFetch,
 } from "./ttb-client";
 import { csc108PageableResponse } from "./__fixtures__/ttb-pageable-csc108";
 
 describe("ttb-client", () => {
   it("normalizes pageable course requests and parses successful responses", async () => {
     const requestBodies: unknown[] = [];
-    const fetchImpl: typeof fetch = async (_input, init) => {
+    const fetchImpl: TtbFetch = async (_input, init) => {
       requestBodies.push(JSON.parse(String(init?.body)) as unknown);
 
       return new Response(JSON.stringify(csc108PageableResponse), {
@@ -43,7 +44,7 @@ describe("ttb-client", () => {
   });
 
   it("treats the verified 404/4404 no-results shape as an empty page", async () => {
-    const fetchImpl: typeof fetch = async () =>
+    const fetchImpl: TtbFetch = async () =>
       new Response(
         JSON.stringify({
           payload: null,
@@ -85,7 +86,7 @@ describe("ttb-client", () => {
       },
       status: [],
     };
-    const fetchImpl: typeof fetch = async () =>
+    const fetchImpl: TtbFetch = async () =>
       new Response(JSON.stringify(response), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -121,7 +122,7 @@ describe("ttb-client", () => {
       },
       status: [],
     };
-    const fetchImpl: typeof fetch = async () =>
+    const fetchImpl: TtbFetch = async () =>
       new Response(JSON.stringify(response), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -138,7 +139,7 @@ describe("ttb-client", () => {
   });
 
   it("returns null for course-code lookups with the verified 404/4404 shape", async () => {
-    const fetchImpl: typeof fetch = async () =>
+    const fetchImpl: TtbFetch = async () =>
       new Response(
         JSON.stringify({
           payload: null,

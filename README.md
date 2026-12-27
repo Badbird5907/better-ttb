@@ -16,6 +16,9 @@ Science course timetables, running on Cloudflare Workers.
   with a rule editor, candidate gallery, and preview/apply.
 - **Map** (`/map`) — Leaflet campus map with day-by-day walking routes and tight
   transfer warnings.
+- **Degree Planner** (`/degree`) — choose a calendar year for each program when
+  adding it or from its card. Completed courses are shared across years. Manual
+  checks and collapsed requirements are separate for each edition.
 - **Shared plans** (`/p/$id`) — read-only view of a shared plan.
 - Share links, plan files (JSON), and calendar (ICS) export from the header.
 - Optional accounts that sync plans, completed courses and programs between
@@ -146,6 +149,28 @@ D1 runs one query at a time, so saves are kept small and rare:
 
 The first sign-in in a browser adds what was already there to the account.
 Signing out clears the browser's copy.
+
+### Degree program calendars
+
+The current 2026–27 Arts & Science calendar uses `apps/web/public/programs.json`
+(`pnpm programs:refresh`). The planner loads earlier editions from individual
+files under `apps/web/public/programs/` as needed. Existing program IDs keep
+their original storage keys. An archived ID includes the year, for example
+`ASMAJ1165@2025-26`. The calendar selection only affects program requirements.
+Course availability and prerequisites still follow the active timetable.
+
+To rebuild an archive, download the matching [U of T calendar PDF](https://artsci.calendar.utoronto.ca/archived-calendars)
+and install Poppler. Use a filename beginning with the academic year.
+
+```sh
+node tools/extract-program-archives.mjs 2025-26_ARTSCI_Calendar.pdf
+```
+
+The 2019–20 PDF requires a font mapping step documented in the extractor.
+When adding a year, update `CALENDAR_YEARS` in `apps/web/src/lib/degree/calendar.ts`
+and run `pnpm test`. The extractor uses printed program codes and completion
+headings. Uncoded entries may be missing, and PDF line breaks and conditional
+exceptions can affect interpretation. Each archived card links to its PDF page.
 
 ### Walking distances and routes
 

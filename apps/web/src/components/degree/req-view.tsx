@@ -383,11 +383,26 @@ function PickBlock({ view }: { view: GroupView }): React.ReactElement {
     groups.length > 2 || groups.some((group) => nestingDepth(group) > 1);
 
   if (!stacked) {
+    const choice = view.req.kind === "chooseCredits" ? view.req : null;
     return (
-      <OptionRow>
-        <GroupLabel view={view} />
-        <CappedItems items={view.items} />
-      </OptionRow>
+      <>
+        <OptionRow>
+          <GroupLabel view={view} />
+          <CappedItems items={view.items} />
+        </OptionRow>
+        {choice?.minimums?.map(({ credits, level, exact }) => (
+          <Prose key={level}>
+            Include at least {formatCredits(credits)} cr at the {level}
+            {exact ? "" : "+"} level
+          </Prose>
+        ))}
+        {choice?.limit && (
+          <Prose>
+            At most {formatCredits(choice.limit.credits)} cr from{" "}
+            {choice.limit.courses.join(", ")} combined
+          </Prose>
+        )}
+      </>
     );
   }
 
@@ -444,7 +459,7 @@ function GroupLabel({ view }: { view: GroupView }): React.ReactElement {
   );
 }
 
-function Prose({ children }: { children: string }): React.ReactElement {
+function Prose({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
     <p className="text-xs leading-relaxed text-muted-foreground">{children}</p>
   );

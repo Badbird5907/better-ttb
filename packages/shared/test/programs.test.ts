@@ -999,3 +999,163 @@ describe("evaluateRequirement", () => {
     expect(evaluateRequirement(credit, ["MAT130H1", "MAT223H1"])).toBe("met");
   });
 });
+
+describe("calendar credit groups", () => {
+  it("recognizes archival full-course and FCE quantities without rewriting the source", () => {
+    const program = programFrom(
+      "<p>For students interested in the life sciences.</p>" +
+        "<p>(2 full courses or their equivalent, including 1.0 FCE at the 300+ level).</p>" +
+        "<p>First Year (1.0 FCE): BIO100Y1</p>" +
+        "<p>Higher Years (1.0 FCE):</p>" +
+        "<p>1. Additional 0.5 FCE at the 300+level from: CHM425H1, BIO301H1, CHM302H1</p>" +
+        "<p>2. BIO401H1/ BIO402H1 or any other BIO/CHM 400-level course</p>",
+    );
+    const completion = program.completion!;
+    expect(completion.totalCredits).toBe(2);
+    expect(completion.sections[1]).toMatchObject({ label: "First Year", credits: 1 });
+    expect(completion.sections[2]?.clauses[0]?.text).toContain("0.5 FCE");
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set());
+    expect(run("BIO100Y1", "BIO301H1", "CHM425H1")).toMatchObject({
+      metClauses: 3,
+      totalClauses: 3,
+      earnedCredits: 2,
+    });
+    expect(run("BIO100Y1", "BIO333H1", "PHL425H1").earnedCredits).toBe(1);
+  });
+
+  it("does not turn approved alternatives or a punctuated program total into extra requirements", () => {
+    const program = programFrom(
+      "<p>(0.5 credits, including 0.5 credit at the 300+ level).</p>" +
+        "<p>Year 2 and Higher Years: 0.5 credit with an emphasis on writing: " +
+        "WRR300H1/ ENG300H1 or another 0.5 credit course approved by the Department.</p>",
+    );
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set());
+    expect(run("WRR300H1")).toMatchObject({
+      totalClauses: 1,
+      metClauses: 1,
+      earnedCredits: 0.5,
+    });
+    expect(run("BIO300H1").earnedCredits).toBe(0);
+  });
+
+  it("resolves quoted credit caps with sentence punctuation inside the quotes", () => {
+    const program = programFrom(
+      "<p>1. Further studies: 1.0 credit from BIO301H1/BIO302H1/BIO303H1</p>" +
+        "<p>Notes:</p><ul><li>Only 0.5 credit of BIO301H1/BIO302H1 may count toward " +
+        "the major completion requirement of &quot;further studies.&quot;</li></ul>",
+    );
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set());
+    expect(run("BIO301H1", "BIO302H1").earnedCredits).toBe(0.5);
+    expect(run("BIO301H1", "BIO303H1").metClauses).toBe(1);
+  });
+
+  it("keeps decimal quantities intact without shifting saved clause keys", () => {
+    const program = programFrom(
+      "<p>2.5 credits, including 0.5 credit at the 300+ level</p>" +
+        "<p>1.0 credit from BIO200H1, BIO201H1, BIO202H1</p>" +
+        "<p>2. History, Culture, Society: 0.5 credit from HIS300H1/HIS301H1</p>",
+    );
+    const clauses = clausesOf(program.completion!);
+    expect(clauses[0]).toMatchObject({ index: null, advisory: true, req: null });
+    expect(clauses[1]).toMatchObject({ index: null, credits: 1 });
+    const result = evaluateProgram(
+      program,
+      completedSet("HIS300H1", "ECO401H1"),
+      new Set(),
+    );
+    expect(result).toMatchObject({
+      totalClauses: 2,
+      totalCredits: 2.5,
+      earnedCredits: 0.5,
+    });
+    expect(result.clauses["0.2"]).toMatchObject({ status: "met", requiredCredits: 0.5 });
+  });
+
+  it("requires one alternative per group only when the group weights exhaust the target", () => {
+    const groups = "BIO200H1/BIO201H1, BIO202H1/BIO203H1";
+    const choice = (credits: number) =>
+      clausesOf(
+        parseCompletionRequirements(
+          "<p>1. " + credits + " credits from " + groups + "</p>",
+        ),
+      )[0]!.req!;
+    expect(evaluateRequirement(choice(1), ["BIO200H1", "BIO201H1"])).toBe("partial");
+    expect(evaluateRequirement(choice(1), ["BIO200H1", "BIO203H1"])).toBe("met");
+    expect(evaluateRequirement(choice(0.5), ["BIO203H1"])).toBe("met");
+  });
+
+  it("reserves named courses before a nested multi-subject pool", () => {
+    const program = programFrom(
+      "<p>1. 2.5 credits from (BIO100Y1, BIO200H1)/[(BIO101H1, BIO102H1)/BIO103Y1, " +
+        "0.5 credit from BIO/CHM 200+ courses], (BIO210H1, BIO211H1)/BIO212Y1</p>",
+    );
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set()).clauses["0.0"]!;
+    expect(run("BIO100Y1", "BIO103Y1", "BIO200H1").status).toBe("partial");
+    expect(run("BIO103Y1", "BIO212Y1", "PHY300H1", "CHM100H1")).toMatchObject({
+      status: "partial",
+      earnedCredits: 2,
+    });
+    expect(run("BIO101H1", "BIO102H1", "BIO210H1", "BIO211H1", "CHM201H1").status).toBe(
+      "met",
+    );
+    expect(run("BIO103Y1", "BIO212Y1", "BIO330H1").status).toBe("met");
+    expect(run("BIO103Y1", "BIO330H1", "BIO340H1")).toMatchObject({
+      status: "partial",
+      earnedCredits: 1.5,
+    });
+  });
+
+  it("links a later accepted list once and allows manual substitutions", () => {
+    const program = programFrom(
+      "<p>1. 0.5 credit with an emphasis on writing (list below)</p>" +
+        "<p>Courses accepted towards this program’s writing requirement:<br/>" +
+        "ENG200H1/ any WRR200+/ another course with permission from the chair</p>",
+    );
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set());
+    expect(run("ENG200H1")).toMatchObject({
+      totalClauses: 1,
+      metClauses: 1,
+      earnedCredits: 0.5,
+    });
+    expect(run("WRR310H1").metClauses).toBe(1);
+    expect(run("WRR100H1", "ENG300H1").earnedCredits).toBe(0);
+    expect(evaluateProgram(program, {}, new Set(["0.0"])).earnedCredits).toBe(0.5);
+  });
+
+  it("allocates a level minimum within its subject pool, never on top of it", () => {
+    const program = programFrom(
+      "<p>1. 1.0 credit from BIO courses at the 300+ level, including 0.5 credit at the 400-level</p>",
+    );
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set()).clauses["0.0"]!;
+    expect(run("BIO301H1", "BIO302H1", "CHM410H1")).toMatchObject({
+      status: "partial",
+      earnedCredits: 0.5,
+    });
+    expect(run("BIO301H1", "BIO302H1", "BIO410H1")).toMatchObject({
+      status: "met",
+      earnedCredits: 1,
+      matchedCourses: ["BIO410H1", "BIO301H1"],
+    });
+  });
+
+  it("handles nested level minimums and a shared maximum across listed and pooled courses", () => {
+    const program = programFrom(
+      "<p>1. Electives: 1.5 credits including 1.0 credit at the 300+ level including " +
+        "0.5 credit at the 400-level: BIO200H1/BIO201H1/BIO300H1/any BIO400-level course</p>" +
+        "<p>Notes: Only 0.5 credit of BIO300H1/BIO400H1/BIO401Y1 may count toward the " +
+        'program requirement of "electives".</p>',
+    );
+    const run = (...codes: string[]) =>
+      evaluateProgram(program, completedSet(...codes), new Set()).clauses["0.0"]!;
+    expect(run("BIO200H1", "BIO201H1", "BIO300H1").earnedCredits).toBe(1);
+    expect(run("BIO200H1", "BIO300H1", "BIO400H1").earnedCredits).toBe(1);
+    expect(run("BIO200H1", "BIO401Y1").earnedCredits).toBe(1);
+    expect(run("BIO200H1", "BIO300H1", "BIO410H1").status).toBe("met");
+  });
+});

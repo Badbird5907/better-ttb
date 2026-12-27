@@ -3,20 +3,26 @@ import { Check, Plus, Search } from "lucide-react";
 import * as React from "react";
 
 import {
+  buildProgramIndex,
   countProgramsByType,
   filterPrograms,
   PROGRAM_TYPES,
-  type ProgramSearchEntry,
   type ProgramTypeFilter,
 } from "@/lib/degree/filter";
-import type { ProgramCatalogStatus } from "@/lib/degree/use-programs";
+import {
+  CURRENT_CALENDAR,
+  calendarLabel,
+  programKey,
+  programYear,
+  type CalendarYear,
+} from "@/lib/degree/calendar";
+import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
+import { useDegreePlanStore } from "@/stores/degree";
+import { CalendarSelect } from "./calendar-select";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  formatCredits,
-  PROGRAM_TYPE_LABELS,
-} from "./program-meta";
+import { formatCredits, PROGRAM_TYPE_LABELS } from "./program-meta";
 
 /** Rendering more than this many rows makes typing feel laggy. */
 const RESULT_LIMIT = 50;
@@ -24,38 +30,37 @@ const RESULT_LIMIT = 50;
 const TYPE_FILTERS: readonly ProgramTypeFilter[] = ["all", ...PROGRAM_TYPES];
 
 /**
- * Search over all 411 calendar programs. Filtering is done by hand (rather than
+ * Search over one calendar edition. Filtering is done by hand (rather than
  * with cmdk) so the result list can be capped and scored — see
  * `@/lib/degree/filter`.
  */
 export function ProgramPicker({
-  index,
-  status,
   selectedIds,
   onAdd,
   autoFocus = false,
   listClassName,
   className,
 }: {
-  index: readonly ProgramSearchEntry[] | null;
-  status: ProgramCatalogStatus;
   selectedIds: readonly string[];
   onAdd: (programId: string) => void;
   autoFocus?: boolean | undefined;
   listClassName?: string | undefined;
   className?: string | undefined;
 }): React.ReactElement {
+  const [year, setYear] = React.useState<CalendarYear>(CURRENT_CALENDAR);
+  const { status, catalog } = useProgramCatalog(year);
+  const index = React.useMemo(
+    () => (catalog ? buildProgramIndex(catalog.programs) : null),
+    [catalog],
+  );
   const [query, setQuery] = React.useState("");
   const [type, setType] = React.useState<ProgramTypeFilter>("all");
 
-  // Typing stays responsive even while the 411-program scan re-runs.
+  // Typing stays responsive even while the program scan re-runs.
   const deferredQuery = React.useDeferredValue(query);
 
   const counts = React.useMemo(
-    () =>
-      index === null
-        ? null
-        : countProgramsByType(index, deferredQuery),
+    () => (index === null ? null : countProgramsByType(index, deferredQuery)),
     [index, deferredQuery],
   );
 
@@ -67,10 +72,20 @@ export function ProgramPicker({
     [index, deferredQuery, type],
   );
 
-  const selected = React.useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selected = React.useMemo(
+    () => new Map(selectedIds.map((id) => [programKey(id), id])),
+    [selectedIds],
+  );
+  const setYearForProgram = useDegreePlanStore((state) => state.setProgramYear);
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <CalendarSelect year={year} onChange={setYear} />
+        {year !== CURRENT_CALENDAR && (
+          <span className="text-[11px] text-muted-foreground">Archived programs</span>
+        )}
+      </div>
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -129,24 +144,35 @@ export function ProgramPicker({
 
         {status === "error" && (
           <p className="p-3 text-xs text-muted-foreground">
-            The program catalogue failed to load. Reload the page to try again.
+            Couldn’t load this calendar.{" "}
+            <button
+              type="button"
+              className="underline underline-offset-2"
+              onClick={() => void loadProgramCatalog(year).catch(() => {})}
+            >
+              Try again
+            </button>
           </p>
         )}
 
         {status === "ready" && matches.length === 0 && (
           <p className="p-3 text-xs text-muted-foreground">
-            No programs match “{query}”.
+            No programs match “{query}” in this calendar.
           </p>
         )}
 
-        {matches.map((program) => (
-          <ProgramRow
-            key={program.id}
-            program={program}
-            added={selected.has(program.id)}
-            onAdd={() => onAdd(program.id)}
-          />
-        ))}
+        {matches.map((program) => {
+          const saved = selected.get(programKey(program.id));
+          return (
+            <ProgramRow
+              key={program.id}
+              program={program}
+              added={saved === program.id}
+              switching={!!saved && saved !== program.id}
+              onAdd={() => (saved ? setYearForProgram(saved, year) : onAdd(program.id))}
+            />
+          );
+        })}
       </div>
 
       {status === "ready" && total > matches.length && (
@@ -161,13 +187,16 @@ export function ProgramPicker({
 function ProgramRow({
   program,
   added,
+  switching,
   onAdd,
 }: {
   program: DegreeProgram;
   added: boolean;
+  switching: boolean;
   onAdd: () => void;
 }): React.ReactElement {
   const totalCredits = program.completion?.totalCredits ?? null;
+  const action = switching ? `Use ${calendarLabel(programYear(program.id))}` : "Add";
 
   return (
     <div className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-accent/50">
@@ -181,9 +210,7 @@ function ProgramRow({
             <span className="capitalize">{program.degree}</span>
           )}
           {totalCredits !== null && (
-            <span className="tabular-nums">
-              {formatCredits(totalCredits)} cr
-            </span>
+            <span className="tabular-nums">{formatCredits(totalCredits)} cr</span>
           )}
           {program.sections.length > 0 && (
             <span className="truncate">{program.sections.join(" · ")}</span>
@@ -201,7 +228,7 @@ function ProgramRow({
             onAdd();
           }
         }}
-        aria-label={added ? `${program.name} added` : `Add ${program.name}`}
+        aria-label={added ? `${program.name} added` : `${action} ${program.name}`}
         className={cn(
           "inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
           added
@@ -209,8 +236,8 @@ function ProgramRow({
             : "text-muted-foreground hover:bg-secondary hover:text-foreground",
         )}
       >
-        {added ? <Check className="size-3" /> : <Plus className="size-3" />}
-        {added ? "Added" : "Add"}
+        {added ? <Check className="size-3" /> : !switching && <Plus className="size-3" />}
+        {added ? "Added" : action}
       </button>
     </div>
   );

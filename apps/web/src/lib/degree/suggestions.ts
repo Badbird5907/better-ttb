@@ -632,7 +632,7 @@ function choiceFor(req: ProgramReq, code: string, path = ""): Choice | null {
     }
     case "pool":
       return requirementAccepts(req, code)
-        ? { kind: req.subject === undefined ? "open" : "pool", path }
+        ? { kind: req.subject || req.subjects ? "pool" : "open", path }
         : null;
     case "text":
       return null;

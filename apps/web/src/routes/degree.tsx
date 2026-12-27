@@ -36,8 +36,8 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { buildProgramIndex } from "@/lib/degree/filter";
-import { useProgramCatalog } from "@/lib/degree/use-programs";
+import { calendarLabel, programKey, programYear } from "@/lib/degree/calendar";
+import { loadProgramCatalog, useProgramCatalogs } from "@/lib/degree/use-programs";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
@@ -64,8 +64,6 @@ export const Route = createFileRoute("/degree")({
 function DegreeRoute() {
   const search = Route.useSearch();
 
-  const { status, catalog: programCatalog } = useProgramCatalog();
-
   // Course names, requisite chips and the path view all need the course
   // catalog; mirror the other routes and load the active plan's sessions.
   const activePlan = useActivePlan();
@@ -79,21 +77,22 @@ function DegreeRoute() {
   const selectedIds = useDegreePlanStore((state) => state.selectedPrograms);
   const addProgram = useDegreePlanStore((state) => state.addProgram);
 
-  const programIndex = React.useMemo(
-    () =>
-      programCatalog === null
-        ? null
-        : buildProgramIndex(programCatalog.programs),
-    [programCatalog],
-  );
-
+  const removeProgram = useDegreePlanStore((state) => state.removeProgram);
+  // A plain program link should open an existing card in its saved edition.
+  const deepLinkParam = search.program
+    ? selectedIds.find((id) => programKey(id) === programKey(search.program!)) ?? search.program
+    : null;
+  const years = selectedIds.map(programYear);
+  if (deepLinkParam) years.push(programYear(deepLinkParam));
+  const catalogs = useProgramCatalogs(years);
+  const loading = years.some((year) => (catalogs.get(year)?.status ?? "loading") === "loading");
   const programsById = React.useMemo(() => {
     const map = new Map<string, DegreeProgram>();
-
-    programCatalog?.programs.forEach((program) => map.set(program.id, program));
-
+    for (const { catalog } of catalogs.values()) {
+      catalog?.programs.forEach((program) => map.set(program.id, program));
+    }
     return map;
-  }, [programCatalog]);
+  }, [catalogs]);
 
   const selectedPrograms = React.useMemo(
     () =>
@@ -110,7 +109,6 @@ function DegreeRoute() {
   // behaviour and the search param is dropped, so removing the card and
   // reloading does not add the program straight back.
   const navigate = Route.useNavigate();
-  const deepLinkParam = search.program ?? null;
   const [deepLinkId, setDeepLinkId] = React.useState<string | null>(
     deepLinkParam,
   );
@@ -135,7 +133,7 @@ function DegreeRoute() {
     }
 
     // Wait for the catalog: an unknown id may just not have loaded yet.
-    if (status === "loading") {
+    if (loading) {
       return;
     }
 
@@ -159,7 +157,7 @@ function DegreeRoute() {
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
       clearParam();
     }, 60);
-  }, [addProgram, deepLinkParam, navigate, programsById, status]);
+  }, [addProgram, deepLinkParam, navigate, programsById, loading]);
 
   const [focusCode, setFocusCode] = React.useState<string | null>(null);
 
@@ -178,12 +176,10 @@ function DegreeRoute() {
         <div className="min-h-0 flex-1 overflow-y-auto pb-16 md:pb-0">
           <div className="mx-auto grid w-full max-w-6xl items-start gap-4 p-4 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="min-w-0 space-y-3">
-              {status === "loading" && !hasPrograms && <LoadingHero />}
+              {loading && !hasPrograms && <LoadingHero />}
 
-              {status !== "loading" && !hasPrograms && (
+              {!loading && !hasPrograms && (
                 <EmptyHero
-                  index={programIndex}
-                  status={status}
                   selectedIds={selectedIds}
                   onAdd={addProgram}
                 />
@@ -193,8 +189,6 @@ function DegreeRoute() {
                 <>
                   <SummaryStrip
                     programs={selectedPrograms}
-                    index={programIndex}
-                    status={status}
                     selectedIds={selectedIds}
                     onAdd={addProgram}
                   />
@@ -207,7 +201,7 @@ function DegreeRoute() {
 
                   {selectedPrograms.map((program, index) => (
                     <ProgramCard
-                      key={program.id}
+                      key={programKey(program.id)}
                       program={program}
                       defaultExpanded={index === 0 || program.id === deepLinkId}
                       graph={graph}
@@ -217,18 +211,29 @@ function DegreeRoute() {
                 </>
               )}
 
-              {status !== "loading" && <BreadthPanel onOpenCourse={openCourse} />}
+              {!loading && <BreadthPanel onOpenCourse={openCourse} />}
 
-              {status === "ready" &&
-                selectedIds.length > selectedPrograms.length && (
-                  <p className="text-xs text-muted-foreground">
-                    {selectedIds.length - selectedPrograms.length} saved program
-                    {selectedIds.length - selectedPrograms.length === 1
-                      ? " is"
-                      : "s are"}{" "}
-                    no longer in the calendar and can&apos;t be shown.
-                  </p>
-                )}
+              {selectedIds.map((id) => {
+                if (programsById.has(id)) return null;
+                const year = programYear(id);
+                const state = catalogs.get(year)?.status;
+                if (!state || state === "loading") return null;
+                return (
+                  <div key={id} className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {programKey(id)} is unavailable in the {calendarLabel(year)} calendar.
+                    </span>
+                    {state === "error" && (
+                      <button type="button" className="underline" onClick={() => void loadProgramCatalog(year).catch(() => {})}>
+                        Retry
+                      </button>
+                    )}
+                    <button type="button" className="underline" onClick={() => removeProgram(id)}>
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Ordered after the requirements on mobile, sticky beside them on
@@ -276,13 +281,9 @@ function LoadingHero(): React.ReactElement {
 }
 
 function EmptyHero({
-  index,
-  status,
   selectedIds,
   onAdd,
 }: {
-  index: React.ComponentProps<typeof ProgramPicker>["index"];
-  status: React.ComponentProps<typeof ProgramPicker>["status"];
   selectedIds: readonly string[];
   onAdd: (programId: string) => void;
 }): React.ReactElement {
@@ -296,8 +297,6 @@ function EmptyHero({
       </p>
 
       <ProgramPicker
-        index={index}
-        status={status}
         selectedIds={selectedIds}
         onAdd={onAdd}
         listClassName="max-h-80"
@@ -318,14 +317,10 @@ function EmptyHero({
 
 function SummaryStrip({
   programs,
-  index,
-  status,
   selectedIds,
   onAdd,
 }: {
   programs: readonly DegreeProgram[];
-  index: React.ComponentProps<typeof ProgramPicker>["index"];
-  status: React.ComponentProps<typeof ProgramPicker>["status"];
   selectedIds: readonly string[];
   onAdd: (programId: string) => void;
 }): React.ReactElement {
@@ -359,8 +354,6 @@ function SummaryStrip({
         </p>
 
         <AddProgramPopover
-          index={index}
-          status={status}
           selectedIds={selectedIds}
           onAdd={onAdd}
         />
@@ -409,13 +402,9 @@ function ProgramJumpChip({
 }
 
 function AddProgramPopover({
-  index,
-  status,
   selectedIds,
   onAdd,
 }: {
-  index: React.ComponentProps<typeof ProgramPicker>["index"];
-  status: React.ComponentProps<typeof ProgramPicker>["status"];
   selectedIds: readonly string[];
   onAdd: (programId: string) => void;
 }): React.ReactElement {
@@ -434,8 +423,6 @@ function AddProgramPopover({
         className="w-[min(26rem,calc(100vw-2rem))] p-2"
       >
         <ProgramPicker
-          index={index}
-          status={status}
           selectedIds={selectedIds}
           onAdd={onAdd}
           autoFocus

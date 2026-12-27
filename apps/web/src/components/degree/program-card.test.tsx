@@ -1,13 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DegreeProgram } from "@better-ttb/shared";
+import type { DegreeProgram, ProgramCatalog } from "@better-ttb/shared";
 import { evaluateProgram, parseCompletionRequirements } from "@better-ttb/shared";
 
 import { creditWeightsFromCompleted } from "@/components/completed-courses/utils";
-import { ProgramProgressSummary } from "./program-card";
-
-const link = (code: string): string => `<a href='/course/${code}'>${code}</a>`;
+import { ProgramCard, ProgramProgressSummary } from "./program-card";
 
 const program: DegreeProgram = {
   id: "TEST0001",
@@ -22,7 +21,9 @@ const program: DegreeProgram = {
   url: "https://example.invalid/program/test",
   enrolmentRawHtml: null,
   completion: parseCompletionRequirements(
-    `<p>(4.0 credits)</p> <p>1. ${link("PHL200Y1")}</p>`,
+    // A one-course clause caps even a misread grade at the course's weight.
+    // Leave enough room here to actually detect the raw-grade regression.
+    "<p>(4.0 credits)</p> <p>1. 4.0 credits from PHL courses</p>",
   ),
   courseCodes: [],
 };
@@ -65,6 +66,66 @@ describe("creditWeightsFromCompleted", () => {
   });
 });
 
+describe("published Mathematics Major requirements", () => {
+  const catalog: ProgramCatalog = JSON.parse(
+    readFileSync(new URL("../../../public/programs.json", import.meta.url), "utf8"),
+  );
+  const major = catalog.programs.find((entry) => entry.id === "ASMAJ1165")!;
+  const run = (...codes: string[]) =>
+    evaluateProgram(
+      major,
+      Object.fromEntries(codes.map((code) => [code, null])),
+      new Set(),
+    );
+
+  it("ships the parser output and counts only the numbered requirements", () => {
+    expect(major.completion).toEqual(
+      parseCompletionRequirements(major.completion!.rawHtml),
+    );
+    const progress = run("MAT135H1", "MAT136H1", "MAT223H1", "MAT224H1", "CSC401H1");
+    expect(progress).toMatchObject({
+      earnedCredits: 2,
+      totalCredits: 7.5,
+      totalClauses: 7,
+    });
+    expect(progress.clauses["0.2"]).toMatchObject({
+      status: "partial",
+      earnedCredits: 1,
+    });
+    expect(progress.clauses["0.3"]?.status).toBe("met");
+    expect(run("MAT223H1", "MAT240H1").clauses["0.3"]?.status).toBe("partial");
+  });
+
+  it("does not give advanced electives to an unselected introductory pathway", () => {
+    const progress = run("MAT309H1", "MAT363H1", "APM348H1", "MAT401H1");
+    expect(progress.clauses["0.10"]).toMatchObject({ status: "met", earnedCredits: 2 });
+  });
+
+  it("completes a valid plan once, reserving the required upper-level credit", () => {
+    const base = [
+      "MAT157Y1",
+      "APM236H1",
+      "MAT237Y1",
+      "MAT223H1",
+      "MAT224H1",
+      "MAT244H1",
+      "CSC300H1",
+      "MAT301H1",
+      "MAT334H1",
+      "MAT309H1",
+      "MAT335H1",
+      "MAT344H1",
+    ];
+    expect(run(...base, "MAT363H1")).toMatchObject({ earnedCredits: 7, metClauses: 6 });
+    const full = run(...base, "MAT401H1");
+    expect(full).toMatchObject({ earnedCredits: 7.5, metClauses: 7, percent: 100 });
+    const claimed = Object.values(full.clauses).flatMap(
+      (clause) => clause.matchedCourses,
+    );
+    expect(new Set(claimed).size).toBe(claimed.length);
+  });
+});
+
 describe("ProgramProgressSummary", () => {
   const props = {
     earnedCredits: 0,
@@ -92,5 +153,22 @@ describe("ProgramProgressSummary", () => {
     expect(html).not.toContain("requirements met");
     expect(html).not.toContain('role="progressbar"');
     expect(html).toContain("4.0");
+  });
+});
+
+describe("archived program card", () => {
+  it("shows the selected year and links to the printed requirements", () => {
+    const archived = {
+      ...program,
+      id: "TEST0001@2025-26",
+      url: "https://artsci.calendar.utoronto.ca/sites/default/files/PDFs/2025-26_ARTSCI_Calendar.pdf#page=975",
+    };
+    const html = renderToStaticMarkup(
+      <ProgramCard program={archived} defaultExpanded graph={null} onOpenCourse={() => {}} />,
+    );
+    expect(html).toContain("Calendar year for Test Program");
+    expect(html).toContain('value="2025-26" selected=""');
+    expect(html).toContain("2025–26 calendar PDF");
+    expect(html).toContain(archived.url);
   });
 });

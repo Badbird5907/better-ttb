@@ -17,6 +17,7 @@ import {
   type ScraperKeyValue,
   type ScraperStatement,
 } from "./scraper";
+import type { TtbFetch } from "./ttb-client";
 import { csc108Course } from "./__fixtures__/ttb-pageable-csc108";
 
 describe("D1-backed catalog scraper", () => {
@@ -60,7 +61,7 @@ describe("D1-backed catalog scraper", () => {
       started_at: "2026-07-10T12:00:00.000Z",
       finished_at: "2026-07-10T18:00:00.000Z",
     });
-    const fetchImpl: typeof fetch = async () => {
+    const fetchImpl: TtbFetch = async () => {
       throw new Error("Fresh scheduled scrape should not fetch");
     };
     const result = await runScheduledScrape(
@@ -151,7 +152,7 @@ describe("D1-backed catalog scraper", () => {
     };
 
     let releaseFetch!: (response: Response) => void;
-    const fetchImpl: typeof fetch = async () =>
+    const fetchImpl: TtbFetch = async () =>
       await new Promise<Response>((resolve) => {
         releaseFetch = resolve;
       });
@@ -206,7 +207,7 @@ describe("D1-backed catalog scraper", () => {
 
   it("does not commit a page after its scrape ownership is revoked", async () => {
     const db = new MemoryD1();
-    const fetchImpl: typeof fetch = async () => {
+    const fetchImpl: TtbFetch = async () => {
       const run = db.runs.get(1)!;
       run.status = "abandoned";
       run.lease_expires_at = null;
@@ -223,7 +224,7 @@ describe("D1-backed catalog scraper", () => {
 
   it("passes a timeout signal to every upstream page request", async () => {
     let signal: AbortSignal | null = null;
-    const fetchImpl: typeof fetch = async (_input, init) => {
+    const fetchImpl: TtbFetch = async (_input, init) => {
       signal = init?.signal as AbortSignal;
       return createPageResponse(makePage([makeCourse(1)], 1, 1));
     };
@@ -425,7 +426,7 @@ describe("D1-backed catalog scraper", () => {
 function makeDeps(
   db: MemoryD1,
   kv: MemoryKv,
-  fetchImpl: typeof fetch,
+  fetchImpl: TtbFetch,
   now = "2026-07-10T12:00:00.000Z",
 ): ScraperDeps {
   return {
@@ -456,7 +457,7 @@ function makeCourse(index: number): Course {
 function createPageFetch(
   pages: TtbPageableCourse[],
   indicators: DivisionalEnrolmentIndicators[] = [],
-): typeof fetch {
+): TtbFetch {
   return async (_input, init) => {
     const requestedPage = JSON.parse(String(init?.body)) as { page: number };
     const page = pages.find((candidate) => candidate.page === requestedPage.page);

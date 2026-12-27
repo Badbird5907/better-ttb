@@ -1,0 +1,96 @@
+import { readFileSync } from "node:fs";
+import { evaluateProgram } from "@better-ttb/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CALENDAR_YEARS, CURRENT_CALENDAR, programInYear } from "./calendar";
+import { buildProgramIndex, filterPrograms } from "./filter";
+import { loadProgramCatalog, resetProgramCatalogCache } from "./use-programs";
+
+function publicFile(path: string) {
+  return readFileSync(new URL("../../../public" + path, import.meta.url), "utf8");
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetProgramCatalogCache();
+});
+
+describe("calendar catalogues", () => {
+  it("fetches only requested editions, once per year, and preserves the current catalogue", async () => {
+    const get = vi.fn(async (path: string) => new Response(publicFile(path)));
+    vi.stubGlobal("fetch", get);
+    const [first, again] = await Promise.all([
+      loadProgramCatalog("2025-26"),
+      loadProgramCatalog("2025-26"),
+    ]);
+    expect(first).toBe(again);
+    expect(get.mock.calls).toEqual([["/programs/2025-26.json"]]);
+    const current = await loadProgramCatalog();
+    expect(get).toHaveBeenLastCalledWith("/programs.json");
+    expect(current.programs.some((program) => program.id === "ASMAJ1165")).toBe(true);
+    expect(first.programs.some((program) => program.id === "ASMAJ1165")).toBe(false);
+  });
+
+  it("retries failures and refuses an archive tagged with a different year", async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(publicFile("/programs/2024-25.json")))
+      .mockResolvedValueOnce(new Response(publicFile("/programs/2025-26.json")));
+    vi.stubGlobal("fetch", get);
+    await expect(loadProgramCatalog("2025-26")).rejects.toThrow("503");
+    await expect(loadProgramCatalog("2025-26")).rejects.toThrow("edition");
+    await expect(loadProgramCatalog("2025-26")).resolves.toBeDefined();
+  });
+
+  it.each(CALENDAR_YEARS.filter((year) => year !== CURRENT_CALENDAR))(
+    "finds archived programs and their PDF source in %s",
+    async (year) => {
+      vi.stubGlobal("fetch", async (path: string) => new Response(publicFile(path)));
+      const { programs, source } = await loadProgramCatalog(year);
+      expect(programs.length).toBeGreaterThan(300);
+      expect(new Set(programs.map((entry) => entry.id)).size).toBe(programs.length);
+      const index = buildProgramIndex(programs);
+      const [major] = filterPrograms(index, "asmaj1165", "major", 1).matches;
+      expect(major?.id).toBe(programInYear("ASMAJ1165", year));
+      expect(major?.name).toContain("Mathematics Major");
+      expect(major?.url).toContain(source + "#page=");
+      expect(major?.completion?.totalCredits).toBe(7.5);
+      expect(major?.courseCodes).toContain("MAT301H1");
+    },
+  );
+
+  it("evaluates the 2025–26 Mathematics Major using the older required courses and caps", async () => {
+    vi.stubGlobal("fetch", async (path: string) => new Response(publicFile(path)));
+    const { programs } = await loadProgramCatalog("2025-26");
+    const major = programs.find((entry) => entry.code === "ASMAJ1165")!;
+    expect(major.url).toMatch(/#page=975$/);
+    const base = [
+      "MAT135H1",
+      "MAT136H1",
+      "MAT246H1",
+      "MAT237Y1",
+      "MAT223H1",
+      "MAT224H1",
+      "MAT244H1",
+      "CSC300H1",
+      "MAT301H1",
+      "MAT315H1",
+      "MAT334H1",
+    ];
+    const run = (...codes: string[]) =>
+      evaluateProgram(
+        major,
+        Object.fromEntries(codes.map((code) => [code, null])),
+        new Set(),
+      );
+    expect(run(...base, "STA247H1", "MAT335H1", "MAT401H1")).toMatchObject({
+      totalClauses: 8,
+      metClauses: 8,
+      earnedCredits: 7.5,
+      percent: 100,
+    });
+    expect(run(...base, "HPS390H1", "MAT391H1", "MAT401H1").earnedCredits).toBe(7);
+    expect(run(...base, "STA247H1", "MAT335H1", "MAT363H1").earnedCredits).toBe(7);
+  });
+});
