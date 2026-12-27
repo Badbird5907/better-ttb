@@ -1,0 +1,848 @@
+import {
+  courseCreditWeight,
+  courseLevel,
+  courseSubject,
+  evaluateProgram,
+  evaluateRequirement,
+  programClauseKey,
+  requirementAccepts,
+  type Course,
+  type DegreeProgram,
+  type ProgramProgress,
+  type ProgramReq,
+  type Section,
+} from "@better-ttb/shared";
+
+import {
+  breadthContribution,
+  evaluateBreadth,
+  helpfulCategories,
+  type BreadthAssignments,
+  type BreadthCategory,
+  type BreadthIndex,
+} from "@/lib/degree/breadth";
+import type { ReqNode } from "@/lib/requisites/ast";
+import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
+import { TERM_LABELS } from "@/lib/term";
+import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
+import { courseAppliesToTerm, type Term } from "@/lib/timetable";
+import type { PinnedCourse } from "@/stores/plan";
+
+/**
+ * Course suggestions for a term.
+ *
+ * Picks are made one at a time, each on the assumption that the earlier ones
+ * are taken, so five picks fill five gaps instead of offering five ways to fill
+ * the same one. A course only counts as useful when `evaluateProgram` says the
+ * program really moves forward with it.
+ */
+
+/** Courses in a full-time term. */
+export const FULL_LOAD = 5;
+/** Courses to suggest only for breadth, each in its own category. */
+const MAX_BREADTH_PICKS = 2;
+
+export interface PlanningTerm {
+  term: Term;
+  /** "Winter 2027". */
+  label: string;
+  /**
+   * False for the fall after this year's timetable, where this year's courses
+   * are only a guide to what might run.
+   */
+  published: boolean;
+}
+
+/** The term being planned and the one after it. */
+export function planningTerms(term: Term): [PlanningTerm, PlanningTerm] {
+  const label = (which: Term, year: number) => `${TERM_LABELS[which]} ${year}`;
+  const fall = Number(TERM_DATE_BOUNDS.fall.start.slice(0, 4));
+  const winter = Number(TERM_DATE_BOUNDS.winter.start.slice(0, 4));
+  const thisWinter: PlanningTerm = {
+    term: "winter",
+    label: label("winter", winter),
+    published: true,
+  };
+
+  return term === "fall"
+    ? [{ term: "fall", label: label("fall", fall), published: true }, thisWinter]
+    : [thisWinter, { term: "fall", label: label("fall", fall + 1), published: false }];
+}
+
+export interface SuggestionProgram {
+  program: DegreeProgram;
+  overrides: ReadonlySet<string>;
+}
+
+export interface SuggestionInput {
+  target: PlanningTerm;
+  graph: RequisiteGraph;
+  programs: readonly SuggestionProgram[];
+  completed: CompletedCourses;
+  pinned: readonly PinnedCourse[];
+  /** Courses to treat as finished by then, such as the picks for the term before. */
+  assumed?: readonly string[];
+  breadthIndex: BreadthIndex;
+  breadthAssignments: BreadthAssignments;
+  /** How many courses to pick. */
+  count: number;
+}
+
+export interface ProgramReason {
+  programId: string;
+  programName: string;
+  /** False when other courses could fill the same requirement. */
+  required: boolean;
+}
+
+export interface Suggestion {
+  code: string;
+  course: Course;
+  programs: ProgramReason[];
+  /** Categories it moves forward. */
+  breadth: BreadthCategory[];
+  /** Courses the programs still need that list this one as a prerequisite. */
+  leadsTo: string[];
+  /** Something in the prerequisites or corequisites to look into first. */
+  check: string | null;
+  full: boolean;
+}
+
+export interface SuggestedPick extends Suggestion {
+  /** Other courses that would fill the same gap, best first. */
+  alternatives: Suggestion[];
+}
+
+/** Courses already pinned for the term. */
+export function pinnedInTerm(
+  pinned: readonly PinnedCourse[],
+  target: PlanningTerm,
+): PinnedCourse[] {
+  return target.published
+    ? pinned.filter((course) => courseAppliesToTerm(course.sectionCode, target.term))
+    : [];
+}
+
+interface Candidate {
+  code: string;
+  course: Course;
+  /** "text" when only the wording is unclear, not a course that's missing. */
+  prereq: "met" | "text" | "unknown";
+  check: string | null;
+  capacity: number;
+  full: boolean;
+}
+
+interface Scored extends Suggestion {
+  score: number;
+  capacity: number;
+  /** Identifies the gap it fills, so other fills can be listed with it. */
+  gap: string;
+}
+
+export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
+  const { target, graph, breadthIndex, breadthAssignments, programs } = input;
+  const counted = new Set([
+    ...Object.keys(input.completed),
+    ...input.pinned.map((course) => course.courseCode),
+    ...(input.assumed ?? []),
+  ]);
+  const candidates = findCandidates(input, counted);
+  const picks: SuggestedPick[] = [];
+  const breadthPicks: Scored[] = [];
+  const wantsBreadthPick = input.count >= 3;
+
+  while (picks.length < input.count) {
+    const { credits } = evaluateBreadth(counted, breadthIndex, breadthAssignments);
+    const gaps = helpfulCategories(credits);
+    const reserved =
+      wantsBreadthPick &&
+      picks.length === input.count - 1 &&
+      picks.every((pick) => pick.breadth.length === 0);
+    const scored = scoreCandidates(candidates, input, counted, gaps);
+    // Past a couple of breadth courses, what's left is the student's own choice.
+    const eligible = scored.filter(
+      (entry) =>
+        entry.score >= MIN_SCORE &&
+        (!entry.gap.startsWith("breadth:") ||
+          (breadthPicks.length < MAX_BREADTH_PICKS &&
+            !breadthPicks.some((pick) => pick.breadth[0] === entry.breadth[0]))),
+    );
+    const best =
+      (reserved && eligible.find((entry) => entry.breadth.length > 0)) || eligible[0];
+
+    if (!best) {
+      break;
+    }
+
+    if (best.gap.startsWith("breadth:")) {
+      breadthPicks.push(best);
+    }
+
+    const isOpenChoice = !best.programs.some((reason) => reason.required);
+
+    picks.push({
+      ...best,
+      alternatives: isOpenChoice
+        ? scored.filter((entry) => entry !== best && entry.gap === best.gap)
+        : [],
+    });
+    counted.add(best.code);
+    candidates.delete(best.code);
+
+    for (const code of candidates.keys()) {
+      if (isRuledOut(graph, code, best.code)) {
+        candidates.delete(code);
+      }
+    }
+  }
+
+  return picks;
+
+  function scoreCandidates(
+    pool: ReadonlyMap<string, Candidate>,
+    { completed }: SuggestionInput,
+    taken: ReadonlySet<string>,
+    gaps: readonly BreadthCategory[],
+  ): Scored[] {
+    const weights = Object.fromEntries([...taken].map((code) => [code, null]));
+    const standing = yearOfStudy(taken);
+    const states = programs.map((entry) => programState(entry, weights));
+    const leads = leadsToByCode(states, graph, taken, completed);
+    const redundant = redundantCourses(programs, taken);
+    const scored: Scored[] = [];
+
+    for (const candidate of pool.values()) {
+      if (redundant.has(candidate.code)) {
+        continue;
+      }
+
+      const entry = scoreCandidate(candidate, {
+        states,
+        weights,
+        standing,
+        leads,
+        gaps,
+        breadth: breadthIndex.listed.get(candidate.code) ?? [],
+        coreq: coreqCheck(graph, candidate.code, weights),
+      });
+
+      if (entry) {
+        scored.push(entry);
+      }
+    }
+
+    return scored.sort(
+      (left, right) =>
+        right.score - left.score ||
+        right.capacity - left.capacity ||
+        left.code.localeCompare(right.code),
+    );
+  }
+}
+
+/** Everything offered in the term that the student could enrol in. */
+function findCandidates(
+  { target, graph, completed, pinned, assumed = [] }: SuggestionInput,
+  counted: ReadonlySet<string>,
+): Map<string, Candidate> {
+  const finished: Record<string, number | null> = { ...completed };
+
+  for (const course of pinned) {
+    const endsBefore =
+      !target.published || (target.term === "winter" && course.sectionCode === "F");
+
+    if (endsBefore && !(course.courseCode in finished)) {
+      finished[course.courseCode] = null;
+    }
+  }
+
+  for (const code of assumed) {
+    finished[code] ??= null;
+  }
+
+  const candidates = new Map<string, Candidate>();
+
+  for (const [code, node] of graph.nodes) {
+    const course = offeringFor(node.offerings, target.term);
+
+    if (
+      !course ||
+      counted.has(code) ||
+      !courseCreditWeight(code) ||
+      course.maxCredit === 0 ||
+      [...counted].some((taken) => isRuledOut(graph, code, taken))
+    ) {
+      continue;
+    }
+
+    const prereq = requisiteStatus(node.requisites.prereq, finished);
+
+    if (prereq === "unmet") {
+      continue;
+    }
+
+    const capacity = course.sections.reduce(
+      (sum, section) => (isLecture(section) ? sum + section.maxEnrolment : sum),
+      0,
+    );
+
+    candidates.set(code, {
+      code,
+      course,
+      prereq:
+        prereq === "unknown" &&
+        missingLeaves(node.requisites.prereq?.root ?? null, finished).size === 0
+          ? "text"
+          : prereq,
+      check:
+        prereq === "unknown"
+          ? prereqCheck(node.requisites.prereq?.root ?? null, finished)
+          : null,
+      capacity,
+      // Enrolment this year says nothing about next year's.
+      full:
+        target.published &&
+        (course.primaryFull ||
+          !course.sections.some(
+            (section) => section.currentEnrolment < section.maxEnrolment,
+          )),
+    });
+  }
+
+  return candidates;
+}
+
+/** A full-year course can start in the fall but not halfway through. */
+function offeringFor(offerings: readonly Course[], term: Term): Course | undefined {
+  return term === "fall"
+    ? (offerings.find((course) => course.sectionCode === "F") ??
+        offerings.find((course) => course.sectionCode === "Y"))
+    : offerings.find((course) => course.sectionCode === "S");
+}
+
+function requisiteStatus(
+  requisite: { root: ReqNode | null; confidence: string } | null,
+  completed: CompletedCourses,
+): "met" | "unmet" | "unknown" {
+  if (!requisite || (requisite.root === null && requisite.confidence === "full")) {
+    return "met";
+  }
+
+  return evaluateReq(requisite.root, completed);
+}
+
+/** What has to be taken alongside, or `null` when it's covered. */
+function coreqCheck(
+  graph: RequisiteGraph,
+  code: string,
+  taken: CompletedCourses,
+): string | null {
+  const coreq = graph.nodes.get(code)?.requisites.coreq ?? null;
+
+  if (!coreq?.root || evaluateReq(coreq.root, taken) !== "unmet") {
+    return null;
+  }
+
+  const missing = [...missingLeaves(coreq.root, taken)];
+
+  return coreq.root.type === "and" && missing.length > 1
+    ? "Check its corequisites"
+    : `Take it with ${missing.slice(0, 2).join(" or ")}`;
+}
+
+/** Spells out the part of a prerequisite we can't settle. */
+function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string {
+  const unclear = node && unclearLeaf(node, completed);
+
+  if (!unclear) {
+    return "Check its prerequisites";
+  }
+
+  if (unclear.type === "course") {
+    return `Needs ${unclear.minGrade}% in ${unclear.code}`;
+  }
+
+  const text = (unclear.type === "credits" ? unclear.raw : unclear.text)
+    .replace(/^[\s(]+|[\s).]+$/g, "");
+
+  // "60% or higher in (A/ B)" leaves its courses in a separate group.
+  const cutOff = /\b(?:in|of|from|and|or|with|at least)$/i.test(text);
+
+  return text.length > 0 && text.length <= 70 && !cutOff
+    ? `Prerequisite: ${text}`
+    : "Check its prerequisites";
+}
+
+type LeafNode = Exclude<ReqNode, { children: ReqNode[] }>;
+
+function unclearLeaf(node: ReqNode, completed: CompletedCourses): LeafNode | null {
+  if (evaluateReq(node, completed) !== "unknown") {
+    return null;
+  }
+
+  if (!("children" in node)) {
+    return node;
+  }
+
+  const leaves = node.children.flatMap((child) => unclearLeaf(child, completed) ?? []);
+
+  // A course already taken says more than wording like "or equivalent".
+  return leaves.find((leaf) => leaf.type === "course") ?? leaves[0] ?? null;
+}
+
+/**
+ * Whether `taken` rules out `code`. Either course can list the other, except
+ * that CSC148H1 excluding CSC207H1 only means "not afterwards": CSC207H1 builds
+ * on it.
+ */
+function isRuledOut(graph: RequisiteGraph, code: string, taken: string): boolean {
+  const node = graph.nodes.get(code);
+
+  return (
+    (node?.exclusions.includes(taken) ?? false) ||
+    ((graph.nodes.get(taken)?.exclusions.includes(code) ?? false) &&
+      !node?.requisites.prereq?.courseCodes.includes(taken))
+  );
+}
+
+/** 1 for a first-year student, up to 4. */
+function yearOfStudy(codes: ReadonlySet<string>): number {
+  let credits = 0;
+
+  for (const code of codes) {
+    credits += courseCreditWeight(code) ?? 0;
+  }
+
+  return Math.min(4, 1 + Math.floor(credits / 5));
+}
+
+interface OpenClause {
+  key: string;
+  req: ProgramReq;
+  /** A list of electives to pick from, though it reads as "take all of these". */
+  elective: boolean;
+}
+
+/**
+ * The calendar often prints a program's elective groups as a bare list, which
+ * parses as "all of". One worth most of the program can't be mandatory.
+ */
+function isElectiveList(req: ProgramReq, totalCredits: number | null): boolean {
+  if (req.kind !== "allOf") {
+    return false;
+  }
+
+  const listed = req.items.reduce(
+    (sum, item) =>
+      sum + (item.kind === "course" ? (courseCreditWeight(item.code) ?? 0) : 0),
+    0,
+  );
+
+  return listed > Math.min(6, 0.6 * (totalCredits ?? Infinity));
+}
+
+interface ProgramState extends SuggestionProgram {
+  progress: ProgramProgress;
+  earned: number;
+  open: OpenClause[];
+}
+
+function programState(
+  entry: SuggestionProgram,
+  weights: Readonly<Record<string, null>>,
+): ProgramState {
+  const progress = evaluateProgram(entry.program, weights, entry.overrides);
+  const open: OpenClause[] = [];
+
+  entry.program.completion?.sections.forEach((section, sectionIndex) => {
+    section.clauses.forEach((clause, clauseIndex) => {
+      const key = programClauseKey(sectionIndex, clauseIndex);
+
+      if (clause.req && !clause.advisory && progress.clauses[key]?.status !== "met") {
+        open.push({
+          key,
+          req: clause.req,
+          elective: isElectiveList(
+            clause.req,
+            entry.program.completion?.totalCredits ?? null,
+          ),
+        });
+      }
+    });
+  });
+
+  return { ...entry, progress, earned: earnedAcrossClauses(progress), open };
+}
+
+/** The program's own total is clamped, which would hide late progress. */
+function earnedAcrossClauses(progress: ProgramProgress): number {
+  return Object.values(progress.clauses).reduce(
+    (sum, clause) => sum + clause.earnedCredits,
+    0,
+  );
+}
+
+interface LeadsTo {
+  code: string;
+  required: boolean;
+}
+
+/** For each missing prerequisite, the program courses still waiting on it. */
+function leadsToByCode(
+  states: readonly ProgramState[],
+  graph: RequisiteGraph,
+  taken: ReadonlySet<string>,
+  completed: CompletedCourses,
+): Map<string, LeadsTo[]> {
+  const targets = new Map<string, boolean>();
+
+  for (const state of states) {
+    for (const { req, elective } of state.open) {
+      for (const [code, required] of namedCourses(req, !elective)) {
+        targets.set(code, required || (targets.get(code) ?? false));
+      }
+    }
+  }
+
+  const known: Record<string, number | null> = {};
+
+  for (const code of taken) {
+    known[code] = completed[code] ?? null;
+  }
+
+  const result = new Map<string, LeadsTo[]>();
+
+  for (const [code, required] of targets) {
+    const prereq = graph.nodes.get(code)?.requisites.prereq?.root;
+
+    if (taken.has(code) || !prereq) {
+      continue;
+    }
+
+    for (const missing of missingLeaves(prereq, known)) {
+      const list = result.get(missing) ?? [];
+      list.push({ code, required });
+      result.set(missing, list);
+    }
+  }
+
+  for (const list of result.values()) {
+    list.sort(
+      (left, right) =>
+        Number(right.required) - Number(left.required) ||
+        (courseLevel(left.code) ?? 0) - (courseLevel(right.code) ?? 0) ||
+        left.code.localeCompare(right.code),
+    );
+  }
+
+  return result;
+}
+
+function missingLeaves(
+  node: ReqNode | null,
+  known: CompletedCourses,
+  leaves = new Set<string>(),
+): Set<string> {
+  if (node === null || evaluateReq(node, known) === "met") {
+    return leaves;
+  }
+
+  if (node.type === "course") {
+    if (!(node.code in known)) {
+      leaves.add(node.code);
+    }
+  } else if ("children" in node) {
+    node.children.forEach((child) => missingLeaves(child, known, leaves));
+  }
+
+  return leaves;
+}
+
+/** Every course a requirement names, and whether nothing else could replace it. */
+function namedCourses(
+  req: ProgramReq,
+  required = true,
+  result = new Map<string, boolean>(),
+): Map<string, boolean> {
+  if (req.kind === "course") {
+    result.set(req.code, required || (result.get(req.code) ?? false));
+  } else if (req.kind === "allOf") {
+    req.items.forEach((item) => namedCourses(item, required, result));
+  } else if (req.kind === "oneOf") {
+    req.items.forEach((item) => namedCourses(item, false, result));
+  } else if (req.kind === "chooseCredits") {
+    req.from.forEach((item) => namedCourses(item, required && needsAll(req), result));
+  }
+
+  return result;
+}
+
+/** "1.0 credit from A, B" with two half credits leaves nothing to choose. */
+function needsAll(req: Extract<ProgramReq, { kind: "chooseCredits" }>): boolean {
+  const available = req.from.reduce(
+    (sum, item) =>
+      sum + (item.kind === "course" ? (courseCreditWeight(item.code) ?? 0) : Infinity),
+    0,
+  );
+
+  return available <= req.credits;
+}
+
+interface Choice {
+  /** "open" is a pool of any subject, which hardly narrows things down. */
+  kind: "required" | "named" | "pool" | "open";
+  /** Path to the choice inside the requirement. */
+  path: string;
+}
+
+/** The innermost choice in `req` that `code` would settle. */
+function choiceFor(req: ProgramReq, code: string, path = ""): Choice | null {
+  switch (req.kind) {
+    case "course":
+      return req.code === code ? { kind: "required", path } : null;
+    case "allOf":
+      for (const [index, item] of req.items.entries()) {
+        const choice = choiceFor(item, code, `${path}.${index}`);
+
+        if (choice) {
+          return choice;
+        }
+      }
+
+      return null;
+    case "oneOf":
+    case "chooseCredits": {
+      const options = req.kind === "oneOf" ? req.items : req.from;
+      const match = options.find((item) => requirementAccepts(item, code));
+
+      if (!match) {
+        return null;
+      }
+
+      if (req.kind === "chooseCredits" && needsAll(req)) {
+        return { kind: "required", path };
+      }
+
+      return {
+        kind: namedCourses(match).has(code) ? "named" : (choiceFor(match, code)?.kind ?? "pool"),
+        path,
+      };
+    }
+    case "pool":
+      return requirementAccepts(req, code)
+        ? { kind: req.subject === undefined ? "open" : "pool", path }
+        : null;
+    case "text":
+      return null;
+  }
+}
+
+const CHOICE_SCORE: Record<Choice["kind"], number> = {
+  required: 10,
+  named: 6,
+  pool: 3,
+  open: 1,
+};
+/** Below this a pick would be arbitrary. */
+const MIN_SCORE = 1;
+
+interface ScoreContext {
+  states: readonly ProgramState[];
+  weights: Readonly<Record<string, null>>;
+  standing: number;
+  leads: ReadonlyMap<string, LeadsTo[]>;
+  gaps: readonly BreadthCategory[];
+  breadth: readonly BreadthCategory[];
+  coreq: string | null;
+}
+
+function scoreCandidate(
+  candidate: Candidate,
+  { states, weights, standing, leads, gaps, breadth, coreq }: ScoreContext,
+): Scored | null {
+  const { code } = candidate;
+  const programs: ProgramReason[] = [];
+  let score = 0;
+  let gap: string | null = null;
+  let gapScore = 0;
+
+  for (const { program, overrides, open, earned } of states) {
+    const accepting = open.filter(({ req }) => requirementAccepts(req, code));
+
+    if (accepting.length === 0) {
+      continue;
+    }
+
+    const after = evaluateProgram(program, { ...weights, [code]: null }, overrides);
+    const clause = accepting.find(({ key }) =>
+      after.clauses[key]?.matchedCourses.includes(code),
+    );
+    const choice =
+      clause &&
+      (clause.elective
+        ? { kind: "pool" as const, path: "" }
+        : choiceFor(clause.req, code));
+
+    if (
+      !choice ||
+      earnedAcrossClauses(after) <= earned ||
+      (choice.kind !== "required" &&
+        !isRegularCourse(candidate.course, standing, choice.kind))
+    ) {
+      continue;
+    }
+
+    programs.push({
+      programId: program.id,
+      programName: program.name,
+      required: choice.kind === "required",
+    });
+    score += CHOICE_SCORE[choice.kind];
+
+    if (CHOICE_SCORE[choice.kind] > gapScore) {
+      gapScore = CHOICE_SCORE[choice.kind];
+      gap = `${program.id}:${clause.key}${choice.path}`;
+    }
+  }
+
+  const leadsTo = leads.get(code) ?? [];
+  const leadsToRequired = leadsTo.some((lead) => lead.required);
+  const fills = breadthContribution(code, breadth)
+    .map(([category]) => category)
+    .filter((category) => gaps.includes(category));
+  const level = (courseLevel(code) ?? 100) / 100;
+
+  if (programs.length === 0) {
+    if (leadsToRequired) {
+      gap = `prerequisite:${leadsTo.find((lead) => lead.required)!.code}`;
+      score = 3;
+    } else if (
+      fills.length > 0 &&
+      candidate.prereq === "met" &&
+      coreq === null &&
+      level <= 2 &&
+      !isRestricted(candidate.course) &&
+      isRegularCourse(candidate.course, standing)
+    ) {
+      gap = `breadth:${fills[0]}`;
+      score = 4;
+    }
+  }
+
+  if (gap === null) {
+    return null;
+  }
+
+  score += Math.min(4, 2 * leadsTo.filter((lead) => lead.required).length);
+  score += leadsTo.length > 0 ? 1 : 0;
+  score += fills.length > 0 ? 1.5 : 0;
+  score -= Math.max(0, level - standing) * 3 + (level - 1) * 0.75;
+  // For a first-year course, unclear wording is nearly always high school credit.
+  score -=
+    candidate.prereq === "met" ? 0 : candidate.prereq === "unknown" ? 3 : level > 1 ? 1 : 0.5;
+  score -= coreq === null ? 0 : 1;
+  score -= candidate.full ? 3 : 0;
+
+  return {
+    code,
+    course: candidate.course,
+    programs,
+    breadth: fills,
+    leadsTo: leadsTo.map((lead) => lead.code),
+    check: candidate.check ?? coreq,
+    full: candidate.full,
+    score,
+    capacity: candidate.capacity,
+    gap,
+  };
+}
+
+/** Every lecture is held for certain students or needs a department's approval. */
+function isRestricted(course: Course): boolean {
+  const lectures = course.sections.filter(isLecture);
+
+  return (
+    lectures.length > 0 &&
+    lectures.every((section) => /^(?:R[12]|E)/.test(section.enrolmentInd))
+  );
+}
+
+function isLecture(section: Section): boolean {
+  return section.teachMethod === "LEC" || section.teachMethod === "SEM";
+}
+
+const SUPERVISED_COURSE =
+  /\b(?:special project|independent|directed|supervised|research opportunity|rsch)\b/i;
+
+/**
+ * Research placements, exchanges and independent studies take an application,
+ * so they are only suggested when a program names them for upper years.
+ * First-year seminars are only for first years.
+ */
+function isRegularCourse(
+  { code, name }: Course,
+  standing: number,
+  kind: Choice["kind"] = "pool",
+): boolean {
+  const number = Number(code.match(/\d{3}/)?.[0] ?? 0);
+
+  if (number === 199) {
+    return standing === 1;
+  }
+
+  return (
+    (number % 100 < 90 && !SUPERVISED_COURSE.test(name)) ||
+    (number >= 400 && kind === "named")
+  );
+}
+
+/**
+ * First-year courses that repeat one already taken: once MAT137Y1 has settled
+ * "MAT133Y1 / MAT137Y1", MAT133Y1 is no use elsewhere either, even though the
+ * calendar doesn't list the two as exclusions.
+ */
+function redundantCourses(
+  programs: readonly SuggestionProgram[],
+  taken: ReadonlySet<string>,
+): Set<string> {
+  const redundant = new Set<string>();
+
+  const visit = (req: ProgramReq): void => {
+    if (req.kind === "allOf") {
+      req.items.forEach(visit);
+    } else if (req.kind === "chooseCredits") {
+      req.from.forEach(visit);
+    } else if (req.kind === "oneOf") {
+      const isMet = evaluateRequirement(req, taken) === "met";
+      const branches = req.items.map((item) => [...namedCourses(item).keys()]);
+      const started = branches.filter((codes) => codes.some((code) => taken.has(code)));
+      const subjects = new Set(
+        started.flat().filter((code) => taken.has(code)).map(courseSubject),
+      );
+      // A half-finished alternative still needs the rest of its own courses.
+      const needed = new Set(isMet ? [] : started.flat());
+
+      for (const code of branches.flat()) {
+        if (
+          courseLevel(code) === 100 &&
+          subjects.has(courseSubject(code)) &&
+          !needed.has(code)
+        ) {
+          redundant.add(code);
+        }
+      }
+
+      req.items.forEach(visit);
+    }
+  };
+
+  for (const { program } of programs) {
+    program.completion?.sections.forEach((section) =>
+      section.clauses.forEach((clause) => clause.req && visit(clause.req)),
+    );
+  }
+
+  return redundant;
+}

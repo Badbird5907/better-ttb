@@ -154,7 +154,7 @@ function SharedPlanRoute() {
       return;
     }
 
-    importPlan(plan, `${plan.name} Import`);
+    importPlan(plan);
     posthog.capture("shared_plan_imported", {
       share_id: id,
       pinned_course_count: plan.pinned.length,

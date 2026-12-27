@@ -5,9 +5,14 @@ import * as React from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
-import { CompletedCoursesManager } from "@/components/completed-courses/manager";
+import {
+  CompletedCoursesManager,
+  CompletedCoursesTotal,
+} from "@/components/completed-courses/manager";
 import { formatCredits as formatCompletedCredits, totalCredits } from "@/components/completed-courses/utils";
+import { BreadthJumpChip, BreadthPanel } from "@/components/degree/breadth-panel";
 import { CoursePathView } from "@/components/degree/course-path-view";
+import { NextCoursesPanel } from "@/components/degree/next-courses";
 import {
   ProgramCard,
   programCardDomId,
@@ -194,6 +199,12 @@ function DegreeRoute() {
                     onAdd={addProgram}
                   />
 
+                  <NextCoursesPanel
+                    programs={selectedPrograms}
+                    graph={graph}
+                    onOpenCourse={openCourse}
+                  />
+
                   {selectedPrograms.map((program, index) => (
                     <ProgramCard
                       key={program.id}
@@ -205,6 +216,8 @@ function DegreeRoute() {
                   ))}
                 </>
               )}
+
+              {status !== "loading" && <BreadthPanel onOpenCourse={openCourse} />}
 
               {status === "ready" &&
                 selectedIds.length > selectedPrograms.length && (
@@ -221,13 +234,14 @@ function DegreeRoute() {
             {/* Ordered after the requirements on mobile, sticky beside them on
                 desktop — one instance either way, so no duplicated state. */}
             <aside className="min-w-0 md:sticky md:top-4">
-              <div className="rounded-lg border bg-card p-3 text-card-foreground shadow-sm">
-                <h2 className="text-sm font-semibold">Completed courses</h2>
-                <p className="mt-0.5 mb-2 text-xs text-muted-foreground">
-                  Everything you&apos;ve passed. Requirements tick themselves off
-                  as you add courses.
-                </p>
-                <CompletedCoursesManager className="md:max-h-[calc(100dvh-14rem)] md:overflow-y-auto" />
+              <div className="flex flex-col rounded-lg border bg-card p-3 text-card-foreground shadow-sm md:max-h-[calc(100dvh-5.5rem)]">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+                  <h2 className="text-sm font-semibold">Completed courses</h2>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    <CompletedCoursesTotal />
+                  </p>
+                </div>
+                <CompletedCoursesManager />
               </div>
             </aside>
           </div>
@@ -358,10 +372,14 @@ function SummaryStrip({
         {programs.map((program) => (
           <ProgramJumpChip key={program.id} program={program} />
         ))}
+        <BreadthJumpChip className={JUMP_CHIP_CLASSES} />
       </div>
     </div>
   );
 }
+
+const JUMP_CHIP_CLASSES =
+  "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[11px] transition-colors hover:border-ring hover:text-foreground";
 
 function ProgramJumpChip({
   program,
@@ -378,7 +396,7 @@ function ProgramJumpChip({
           .getElementById(programCardDomId(program.id))
           ?.scrollIntoView({ behavior: "smooth", block: "start" })
       }
-      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[11px] transition-colors hover:border-ring hover:text-foreground"
+      className={JUMP_CHIP_CLASSES}
     >
       <span className="truncate">{program.name}</span>
       <span className="font-medium tabular-nums text-muted-foreground">

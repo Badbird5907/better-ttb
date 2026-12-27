@@ -1,140 +1,291 @@
+import { X } from "lucide-react";
 import * as React from "react";
 
+import { Button } from "@/components/ui/button";
+import { Command, CommandInput } from "@/components/ui/command";
+import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForSessions } from "@/lib/use-catalog";
 import { cn } from "@/lib/utils";
+import { useCatalogStore } from "@/stores/catalog";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
-import { activePlanFromState, usePlanStore } from "@/stores/plan";
-import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { CompletedCoursesBulkImport } from "./bulk-import";
-import { CompletedCoursesList } from "./list";
-import { CompletedCoursesSearch } from "./search-add";
-import { formatCredits, totalCredits } from "./utils";
+import { CompletedCoursesList, type RemovedCourses } from "./list";
+import {
+  isCourseList,
+  parseCourseText,
+  planImport,
+  type ImportEntry,
+} from "./parse";
+import { PasteReview } from "./paste-review";
+import { SearchResults } from "./search-results";
+import {
+  formatCredits,
+  pluralize,
+  totalCredits,
+  useCourseNamesByCode,
+} from "./utils";
 
-const CONFIRM_CLEAR_TIMEOUT_MS = 4000;
+const RECENT_MS = 1500;
+const NO_CODES: ReadonlySet<string> = new Set();
 
 /**
- * Self-contained completed-courses editor: type-to-add search, bulk transcript
- * paste, and a grouped list with optional grades. Embeddable anywhere (header
- * dialog, degree page); it loads the catalog for the active plan on its own and
- * degrades to manual code entry when the catalog isn't available.
+ * Self-contained completed-courses editor. One box both searches and accepts a
+ * pasted list or transcript; the space below shows matches, what was found in
+ * the text, or the courses already added. Embeddable anywhere (header dialog,
+ * degree page): it loads the active plan's catalog on its own and falls back to
+ * typed course codes when there isn't one.
  */
-export function CompletedCoursesManager({
-  className,
-}: {
-  className?: string | undefined;
-}) {
-  const plans = usePlanStore((state) => state.plans);
-  const activePlanId = usePlanStore((state) => state.activePlanId);
-  const activePlan = React.useMemo(
-    () => activePlanFromState({ plans, activePlanId }),
-    [activePlanId, plans],
-  );
+export function CompletedCoursesManager({ className }: { className?: string }) {
+  useCatalogForSessions(useActivePlan().sessions);
 
-  // Course names/search need a catalog; mirror the routes and load the active
-  // plan's sessions. Loads are de-duped in the catalog store.
-  useCatalogForSessions(activePlan.sessions);
-
-  const courses = useCompletedCoursesStore((state) => state.courses);
+  const completed = useCompletedCoursesStore((state) => state.courses);
+  const setCourse = useCompletedCoursesStore((state) => state.setCourse);
+  const removeCourse = useCompletedCoursesStore((state) => state.removeCourse);
   const clearAll = useCompletedCoursesStore((state) => state.clearAll);
+  const catalogReady = useCatalogStore((state) => state.catalog !== null);
+  const namesByCode = useCourseNamesByCode();
 
   // Completed courses are persisted to localStorage, so the server render has
   // none of them; hold the list back until after hydration.
   const [mounted, setMounted] = React.useState(false);
-  const [confirmingClear, setConfirmingClear] = React.useState(false);
-
   React.useEffect(() => setMounted(true), []);
 
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const resultRef = React.useRef<HTMLDivElement>(null);
+  const [query, setQuery] = React.useState("");
+  // Held apart from the query: an input drops the line breaks that separate
+  // one transcript row from the next.
+  const [pasted, setPasted] = React.useState<string | null>(null);
+  const [choices, setChoices] = React.useState<Record<string, boolean>>({});
+  const [removed, setRemoved] = React.useState<RemovedCourses | null>(null);
+  const [recent, setRecent] = React.useState(NO_CODES);
+  const [announcement, setAnnouncement] = React.useState("");
+
   React.useEffect(() => {
-    if (!confirmingClear) {
+    if (recent.size === 0) {
       return;
     }
 
-    const timeout = window.setTimeout(
-      () => setConfirmingClear(false),
-      CONFIRM_CLEAR_TIMEOUT_MS,
-    );
+    const timeout = window.setTimeout(() => setRecent(NO_CODES), RECENT_MS);
 
     return () => window.clearTimeout(timeout);
-  }, [confirmingClear]);
+  }, [recent]);
 
-  const codes = React.useMemo(() => Object.keys(courses), [courses]);
-  const credits = React.useMemo(() => totalCredits(codes), [codes]);
-  const courseCount = mounted ? codes.length : 0;
+  const parsed = React.useMemo(
+    () => parseCourseText(pasted ?? query, namesByCode),
+    [namesByCode, pasted, query],
+  );
+  const reviewing = pasted !== null || isCourseList(parsed);
+  const searching = !reviewing && query.trim() !== "";
+  const entries = reviewing ? planImport(parsed.courses, completed) : [];
 
-  function handleClearAll() {
-    clearAll();
-    setConfirmingClear(false);
+  function isSelected(entry: ImportEntry): boolean {
+    return (
+      entry.kind !== "added" && (choices[entry.code] ?? entry.selectedByDefault)
+    );
   }
 
-  // Clicking "Clear all" swaps the button out for the confirmation, which
-  // would otherwise drop keyboard focus onto the document body.
-  const confirmClearRef = React.useRef<HTMLButtonElement>(null);
-  React.useEffect(() => {
-    if (confirmingClear) {
-      confirmClearRef.current?.focus();
+  function resetInput() {
+    setQuery("");
+    setPasted(null);
+    setChoices({});
+  }
+
+  function showAdded(codes: readonly string[], message: string) {
+    resetInput();
+    setRecent(new Set(codes));
+    setAnnouncement(message);
+    // A single removal is old news once something is added. Clearing everything
+    // stays undoable while the list is rebuilt.
+    setRemoved((current) => (current?.all ? current : null));
+  }
+
+  function addFromSearch(code: string) {
+    if (code in completed) {
+      showAdded([code], `${code} is already added.`);
+    } else {
+      setCourse(code, null);
+      showAdded([code], `Added ${code}.`);
     }
-  }, [confirmingClear]);
+
+    inputRef.current?.focus();
+  }
+
+  function confirmReview() {
+    const selected = entries.filter(isSelected);
+
+    if (selected.length === 0) {
+      return;
+    }
+
+    selected.forEach((entry) => setCourse(entry.code, entry.grade));
+    showAdded(
+      selected.map((entry) => entry.code),
+      selected.every((entry) => entry.kind === "grade")
+        ? `Added ${pluralize(selected.length, "grade")}.`
+        : `Added ${pluralize(selected.length, "course")}.`,
+    );
+  }
+
+  function handlePaste(event: React.ClipboardEvent<HTMLInputElement>) {
+    const text = event.clipboardData.getData("text");
+
+    if (!isCourseList(parseCourseText(text, namesByCode))) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const { selectionStart, selectionEnd, value } = event.currentTarget;
+    const replacesAll = selectionStart === 0 && selectionEnd === value.length;
+
+    setPasted(replacesAll && pasted === null ? text : `${pasted ?? query}\n${text}`);
+    setQuery("");
+  }
+
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (reviewing && event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      confirmReview();
+    }
+  }
+
+  function remove(code: string) {
+    setRemoved({ courses: { [code]: completed[code] ?? null }, all: false });
+    removeCourse(code);
+    setAnnouncement(`Removed ${code}.`);
+  }
+
+  function clear() {
+    setRemoved({ courses: completed, all: true });
+    clearAll();
+    setAnnouncement("Cleared all courses.");
+  }
+
+  function undo() {
+    if (!removed) {
+      return;
+    }
+
+    const restored = Object.entries(removed.courses).filter(
+      ([code]) => !(code in completed),
+    );
+
+    restored.forEach(([code, grade]) => setCourse(code, grade));
+    setRemoved(null);
+    setAnnouncement(`Restored ${pluralize(restored.length, "course")}.`);
+
+    if (removed.all) {
+      resultRef.current?.focus();
+    }
+  }
 
   return (
-    <div className={cn("flex min-h-0 flex-col gap-3", className)}>
-      <CompletedCoursesSearch />
-      <CompletedCoursesBulkImport />
-
-      <Separator />
-
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm">
-          <span className="font-medium">
-            {courseCount} {courseCount === 1 ? "course" : "courses"}
-          </span>
-          <span className="text-muted-foreground">
-            {" · "}
-            {formatCredits(mounted ? credits : 0)} credits
-          </span>
-        </p>
-        {courseCount > 0 &&
-          (confirmingClear ? (
-            <div className="flex items-center gap-1">
-              <span role="alert" className="text-xs text-muted-foreground">
-                Remove all?
-              </span>
-              <Button
-                ref={confirmClearRef}
-                type="button"
-                variant="destructive"
-                size="xs"
-                onClick={handleClearAll}
-              >
-                Yes, clear
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => setConfirmingClear(false)}
-              >
-                Cancel
-              </Button>
-            </div>
-          ) : (
+    <div
+      // Read by the dialog, so Escape empties the box before it closes anything.
+      data-keeps-escape={reviewing || query !== "" || undefined}
+      className={cn("flex min-h-0 flex-col gap-3", className)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && (reviewing || query !== "")) {
+          resetInput();
+          inputRef.current?.focus();
+        }
+      }}
+    >
+      <Command
+        shouldFilter={false}
+        loop
+        className={cn(
+          "h-auto gap-2 overflow-visible rounded-none bg-transparent",
+          searching ? "min-h-0" : "shrink-0",
+        )}
+      >
+        <div className="relative shrink-0 rounded-md border border-input shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30 [&_[data-slot=command-input-wrapper]]:border-0 pointer-coarse:[&_[data-slot=command-input-wrapper]]:h-11">
+          <CommandInput
+            ref={inputRef}
+            value={query}
+            placeholder="Search, or paste a transcript"
+            aria-label="Add completed courses. Search, or paste a list or transcript."
+            className="pr-6 text-base md:text-sm"
+            onValueChange={(value) => {
+              setQuery(value);
+              setPasted(null);
+              setChoices({});
+            }}
+            onPaste={handlePaste}
+            onKeyDown={handleInputKeyDown}
+          />
+          {query !== "" && (
             <Button
               type="button"
               variant="ghost"
-              size="xs"
-              className="text-muted-foreground hover:text-destructive"
-              onClick={() => setConfirmingClear(true)}
+              size="icon-xs"
+              className="absolute inset-y-0 right-1 my-auto size-7 text-muted-foreground pointer-coarse:size-10"
+              onClick={() => {
+                resetInput();
+                inputRef.current?.focus();
+              }}
             >
-              Clear all
+              <X />
+              <span className="sr-only">Clear search</span>
             </Button>
-          ))}
-      </div>
+          )}
+        </div>
+        {searching && <SearchResults query={query} onSelect={addFromSearch} />}
+      </Command>
 
-      {mounted ? (
-        <CompletedCoursesList />
-      ) : (
-        <div className="h-24 rounded-md border border-dashed" />
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
+      {!searching && (
+        <div
+          ref={resultRef}
+          tabIndex={-1}
+          className="flex min-h-0 flex-col outline-none"
+        >
+          {reviewing ? (
+            <PasteReview
+              entries={entries}
+              unmatched={parsed.unmatched}
+              namesByCode={namesByCode}
+              isSelected={isSelected}
+              onSelectedChange={(code, selected) =>
+                setChoices((current) => ({ ...current, [code]: selected }))
+              }
+              onConfirm={() => {
+                confirmReview();
+                resultRef.current?.focus();
+              }}
+              onCancel={() => {
+                resetInput();
+                resultRef.current?.focus();
+              }}
+            />
+          ) : (
+            mounted && (
+              <CompletedCoursesList
+                namesByCode={namesByCode}
+                catalogReady={catalogReady}
+                recent={recent}
+                removed={removed}
+                onRemove={remove}
+                onClear={clear}
+                onUndo={undo}
+              />
+            )
+          )}
+        </div>
       )}
     </div>
   );
+}
+
+/** "6 courses, 3.0 credits", for the heading beside the editor. */
+export function CompletedCoursesTotal() {
+  const courses = useCompletedCoursesStore((state) => state.courses);
+  const codes = Object.keys(courses);
+
+  return codes.length === 0
+    ? null
+    : `${pluralize(codes.length, "course")}, ${formatCredits(totalCredits(codes))} credits`;
 }

@@ -13,6 +13,10 @@ interface PersistedDegreePlanState {
    * call sites convert to a `Set` for `evaluateProgram`.
    */
   manualOverrides: Record<string, string[]>;
+  /** Program id -> clause keys the student has collapsed. */
+  collapsedClauses: Record<string, string[]>;
+  /** Cards other than programs that are collapsed, such as "breadth". */
+  collapsedPanels: string[];
 }
 
 interface DegreePlanActions {
@@ -21,6 +25,8 @@ interface DegreePlanActions {
   removeProgram: (id: string) => void;
   toggleOverride: (programId: string, clauseKey: string) => void;
   clearOverrides: (programId: string) => void;
+  setCollapsedClauses: (programId: string, clauseKeys: string[]) => void;
+  togglePanel: (id: string) => void;
 }
 
 export type DegreePlanStore = PersistedDegreePlanState & DegreePlanActions;
@@ -42,6 +48,8 @@ export const useDegreePlanStore = create<DegreePlanStore>()(
     (set) => ({
       selectedPrograms: [],
       manualOverrides: {},
+      collapsedClauses: {},
+      collapsedPanels: [],
       addProgram: (id) =>
         set((state) => {
           const trimmed = id.trim();
@@ -93,6 +101,16 @@ export const useDegreePlanStore = create<DegreePlanStore>()(
 
           return { manualOverrides };
         }),
+      setCollapsedClauses: (programId, clauseKeys) =>
+        set((state) => ({
+          collapsedClauses: { ...state.collapsedClauses, [programId]: clauseKeys },
+        })),
+      togglePanel: (id) =>
+        set((state) => ({
+          collapsedPanels: state.collapsedPanels.includes(id)
+            ? state.collapsedPanels.filter((current) => current !== id)
+            : [...state.collapsedPanels, id],
+        })),
     }),
     {
       name: DEGREE_PLAN_STORAGE_KEY,
@@ -101,6 +119,8 @@ export const useDegreePlanStore = create<DegreePlanStore>()(
       partialize: (state) => ({
         selectedPrograms: state.selectedPrograms,
         manualOverrides: state.manualOverrides,
+        collapsedClauses: state.collapsedClauses,
+        collapsedPanels: state.collapsedPanels,
       }),
       migrate: (persisted) => migrateDegreePlanState(persisted),
       // `migrate` only runs on a version mismatch, so a same-version payload
@@ -118,17 +138,33 @@ export function migrateDegreePlanState(
   persisted: unknown,
 ): PersistedDegreePlanState {
   if (!isRecord(persisted)) {
-    return { selectedPrograms: [], manualOverrides: {} };
+    return {
+      selectedPrograms: [],
+      manualOverrides: {},
+      collapsedClauses: {},
+      collapsedPanels: [],
+    };
   }
 
   const selectedPrograms = Array.isArray(persisted.selectedPrograms)
     ? dedupeStrings(persisted.selectedPrograms)
     : [];
 
-  const manualOverrides: Record<string, string[]> = {};
+  return {
+    selectedPrograms,
+    manualOverrides: clauseKeysByProgram(persisted.manualOverrides),
+    collapsedClauses: clauseKeysByProgram(persisted.collapsedClauses),
+    collapsedPanels: Array.isArray(persisted.collapsedPanels)
+      ? dedupeStrings(persisted.collapsedPanels)
+      : [],
+  };
+}
 
-  if (isRecord(persisted.manualOverrides)) {
-    Object.entries(persisted.manualOverrides).forEach(([programId, keys]) => {
+function clauseKeysByProgram(value: unknown): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+
+  if (isRecord(value)) {
+    Object.entries(value).forEach(([programId, keys]) => {
       if (!Array.isArray(keys)) {
         return;
       }
@@ -136,12 +172,12 @@ export function migrateDegreePlanState(
       const clauseKeys = dedupeStrings(keys);
 
       if (clauseKeys.length > 0) {
-        manualOverrides[programId] = clauseKeys;
+        result[programId] = clauseKeys;
       }
     });
   }
 
-  return { selectedPrograms, manualOverrides };
+  return result;
 }
 
 function dedupeStrings(values: readonly unknown[]): string[] {

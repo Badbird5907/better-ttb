@@ -5,6 +5,7 @@ import {
   courseLevel,
   courseSubject,
   evaluateProgram,
+  evaluateRequirement,
   inferProgramType,
   parseCompletionRequirements,
   parseProgramCode,
@@ -446,6 +447,47 @@ describe("parseCompletionRequirements", () => {
 // ---------------------------------------------------------------------------
 // Evaluator
 // ---------------------------------------------------------------------------
+
+describe("notes inside a clause", () => {
+  const only = (html: string) => clausesOf(parseCompletionRequirements(html))[0]!;
+
+  it("keeps an either-or together around a grade or a recommendation", () => {
+    expect(only("<p>1. MAT133Y1 (70%)/ MAT137Y1</p>").req).toEqual({
+      kind: "oneOf",
+      items: [
+        { kind: "course", code: "MAT133Y1" },
+        { kind: "course", code: "MAT137Y1" },
+      ],
+    });
+    expect(only("<p>1. CHM135H1 (recommended)/ CHM151Y1</p>").req?.kind).toBe("oneOf");
+  });
+
+  it("reads a recommendation as advice", () => {
+    expect(only("<p>STA130H1 is also strongly recommended.</p>").advisory).toBe(true);
+    expect(only("<p>(AST121H1 recommended but not required)</p>").advisory).toBe(true);
+    expect(
+      only("<p>PHY131H1/ PHY151H1, PHY132H1/ PHY152H1 (PHY151H1, PHY152H1 recommended)</p>")
+        .advisory,
+    ).toBe(false);
+  });
+
+  it("keeps back-to-back quantities separate, unless one replaces the other", () => {
+    const both = only(
+      "<p>1. 0.5 credit from MUN200H1/ MUN201H1 0.5 credit from MUN220H1/ MUN221H1</p>",
+    ).req;
+    expect(both).toMatchObject({
+      kind: "allOf",
+      items: [{ kind: "chooseCredits" }, { kind: "chooseCredits" }],
+    });
+    expect(evaluateRequirement(both!, ["MUN220H1"])).toBe("partial");
+    expect(evaluateRequirement(both!, ["MUN200H1", "MUN220H1"])).toBe("met");
+  });
+
+  it("finds a quantity in brackets", () => {
+    expect(only("<p>1. Any 2 courses (1.0 credit) from GGR101H1, GGR107H1, GGR112H1</p>").req)
+      .toMatchObject({ kind: "chooseCredits", credits: 1, from: { length: 3 } });
+  });
+});
 
 function programFrom(html: string): DegreeProgram {
   return {
@@ -900,5 +942,60 @@ describe("evaluateProgram: claiming under a cap", () => {
     expect(first.matchedCourses).toEqual(["PHL200Y1"]);
     // Reported as 0.5 / 0.5: the clause is not worth more than it asks for.
     expect(first.earnedCredits).toBe(0.5);
+  });
+});
+
+describe("evaluateRequirement", () => {
+  it("is not held back by a label, nor met by a list that asks for nothing", () => {
+    const algebra: ProgramReq = {
+      kind: "allOf",
+      items: [
+        { kind: "text", text: "Algebra" },
+        { kind: "course", code: "MAT223H1" },
+      ],
+    };
+    const optional: ProgramReq = {
+      kind: "chooseCredits",
+      credits: 0,
+      from: [{ kind: "course", code: "SLA117H1" }],
+    };
+
+    expect(evaluateRequirement(algebra, ["MAT223H1"])).toBe("met");
+    expect(evaluateRequirement(algebra, [])).toBe("unmet");
+    expect(evaluateRequirement(optional, [])).toBe("unknown");
+    expect(
+      evaluateRequirement({ kind: "allOf", items: [optional, algebra] }, ["MAT223H1"]),
+    ).toBe("met");
+  });
+
+  const course = (code: string): ProgramReq => ({ kind: "course", code });
+  // (MAT130H1 or MAT135H1) + MAT136H1 + MAT246H1
+  const either: ProgramReq = {
+    kind: "oneOf",
+    items: [course("MAT130H1"), course("MAT135H1")],
+  };
+  const sequence: ProgramReq = {
+    kind: "allOf",
+    items: [either, course("MAT136H1"), course("MAT246H1")],
+  };
+
+  it("judges a nested group apart from the group around it", () => {
+    const done = ["MAT135H1", "MAT136H1"];
+
+    expect(evaluateRequirement(either, done)).toBe("met");
+    expect(evaluateRequirement(sequence, done)).toBe("partial");
+    expect(evaluateRequirement(sequence, [...done, "MAT246H1"])).toBe("met");
+    expect(evaluateRequirement(either, [])).toBe("unmet");
+  });
+
+  it("counts one course per either/or towards a credit target", () => {
+    const credit: ProgramReq = {
+      kind: "chooseCredits",
+      credits: 1,
+      from: [either, course("MAT223H1")],
+    };
+
+    expect(evaluateRequirement(credit, ["MAT130H1", "MAT135H1"])).toBe("partial");
+    expect(evaluateRequirement(credit, ["MAT130H1", "MAT223H1"])).toBe("met");
   });
 });

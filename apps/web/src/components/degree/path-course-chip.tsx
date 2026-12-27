@@ -37,7 +37,7 @@ const UNKNOWN_CHIP_CLASSES =
   "border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200";
 
 const OUT_OF_CATALOG_CHIP_CLASSES =
-  "border-dashed border-border bg-transparent text-muted-foreground";
+  "border-dashed border-foreground/20 bg-transparent text-foreground/65";
 
 export interface PathCourseChipProps {
   code: string;
@@ -210,7 +210,7 @@ export function PathCourseChip({
           {clickable ? (
             <button
               type="button"
-              className="max-w-full cursor-pointer truncate rounded-full hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="-mx-0.5 max-w-full cursor-pointer truncate rounded-[3px] px-0.5 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               onClick={() => onOpenCourse?.(code)}
             >
               {label}

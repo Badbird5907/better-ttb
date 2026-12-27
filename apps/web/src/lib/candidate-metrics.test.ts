@@ -2,7 +2,9 @@ import type { CandidateTimetable } from "@better-ttb/generator";
 import { describe, expect, it } from "vitest";
 
 import {
+  describeBlocks,
   describeCandidate,
+  describeCourseCount,
   formatMinutes,
   longestGapMinutes,
   scoreTone,
@@ -97,5 +99,42 @@ describe("describeCandidate", () => {
 
   it("leaves out figures with nothing to report", () => {
     expect(describeCandidate(candidate(), "fall", [])).toEqual([]);
+  });
+});
+
+describe("describeBlocks", () => {
+  it("lists days, earliest start, longest gap and overlaps", () => {
+    const blocks = [block(1, 13, 15), block(1, 9, 10), { ...block(3, 10, 11), conflict: true }];
+
+    expect(describeBlocks(blocks)).toEqual([
+      "2 days on campus",
+      "earliest start 09:00",
+      "longest gap 3 h",
+      "classes overlap",
+    ]);
+  });
+
+  it("leaves out a gap and overlaps that aren't there", () => {
+    expect(describeBlocks([block(2, 12, 14)])).toEqual([
+      "1 day on campus",
+      "earliest start 12:00",
+    ]);
+  });
+
+  it("says so when nothing is scheduled", () => {
+    expect(describeBlocks([])).toEqual(["no classes scheduled"]);
+  });
+});
+
+describe("describeCourseCount", () => {
+  it("counts full-year courses in both terms", () => {
+    const pinned = (["F", "F", "S", "Y"] as const).map((sectionCode, index) => ({
+      courseCode: `CSC${index}`,
+      sectionCode,
+      chosen: {},
+    }));
+
+    expect(describeCourseCount({ pinned })).toBe("3 fall, 2 winter courses");
+    expect(describeCourseCount({ pinned: [] })).toBe("No courses yet");
   });
 });

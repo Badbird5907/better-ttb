@@ -150,6 +150,10 @@ const buildingCoordinates = Object.fromEntries(
   ]),
 );
 
+function dialogIsOpen(): boolean {
+  return document.querySelector('[role="dialog"]') !== null;
+}
+
 function TimetableRoute() {
   const posthog = usePostHog();
   const status = useCatalogStore((state) => state.status);
@@ -158,6 +162,7 @@ function TimetableRoute() {
   const refreshCatalogCourse = useCatalogStore((state) => state.refreshCourse);
   const choose = usePlanStore((state) => state.choose);
   const chooseMany = usePlanStore((state) => state.chooseMany);
+  const createVariation = usePlanStore((state) => state.createVariation);
   const clearChoice = usePlanStore((state) => state.clearChoice);
   const pinCourse = usePlanStore((state) => state.pin);
   const unpinCourse = usePlanStore((state) => state.unpin);
@@ -238,12 +243,27 @@ function TimetableRoute() {
 
   // Mod maps to Cmd on macOS and Ctrl elsewhere. ignoreInputs keeps the plan
   // out of it while the caret is in a text field, where Mod+Z means "undo my
-  // typing" (renaming a plan, editing a rule).
+  // typing" (renaming a plan, editing a rule). A dialog on top has its own undo.
   useHotkeys(
     [
-      { hotkey: "Mod+Z", callback: () => undoSelectionChange() },
-      { hotkey: "Mod+Shift+Z", callback: () => redoSelectionChange() },
-      { hotkey: "Mod+Y", callback: () => redoSelectionChange() },
+      {
+        hotkey: "Mod+Z",
+        callback: () => {
+          if (!dialogIsOpen()) undoSelectionChange();
+        },
+      },
+      {
+        hotkey: "Mod+Shift+Z",
+        callback: () => {
+          if (!dialogIsOpen()) redoSelectionChange();
+        },
+      },
+      {
+        hotkey: "Mod+Y",
+        callback: () => {
+          if (!dialogIsOpen()) redoSelectionChange();
+        },
+      },
     ],
     { ignoreInputs: true },
   );
@@ -503,6 +523,16 @@ function TimetableRoute() {
     // so other tabs receive a single storage event rather than a burst.
     chooseMany(applyCandidateSelections(termPlan, coursesByKey, previewCandidate));
     setPreviewCandidate(null);
+  }
+
+  function saveVariation(candidate: CandidateTimetable): string | null {
+    const variation = createVariation(activePlan.id, {
+      selections: applyCandidateSelections(termPlan, coursesByKey, candidate),
+      open: false,
+    });
+    posthog.capture("plan_variation_created", { source: "generator" });
+
+    return variation?.name ?? null;
   }
 
   function commitSwitch(sectionName: string) {
@@ -871,6 +901,7 @@ function TimetableRoute() {
               onPreviewCandidate={setPreviewCandidate}
               onApplyPreview={applyPreview}
               onDiscardPreview={() => setPreviewCandidate(null)}
+              onSaveVariation={saveVariation}
               onSortChange={setSort}
             />
           ) : (
@@ -939,6 +970,7 @@ function TimetableRoute() {
                 onPreviewCandidate={setPreviewCandidate}
                 onApplyPreview={applyPreview}
                 onDiscardPreview={() => setPreviewCandidate(null)}
+                onSaveVariation={saveVariation}
                 onSortChange={setSort}
               />
             </div>
@@ -1017,6 +1049,7 @@ function GeneratePanel({
   onPreviewCandidate,
   onApplyPreview,
   onDiscardPreview,
+  onSaveVariation,
   onSortChange,
 }: {
   className?: string;
@@ -1040,6 +1073,7 @@ function GeneratePanel({
   onPreviewCandidate: (candidate: CandidateTimetable) => void;
   onApplyPreview: () => void;
   onDiscardPreview: () => void;
+  onSaveVariation: (candidate: CandidateTimetable) => string | null;
   onSortChange: (sort: GeneratorSortKey) => void;
 }) {
   return (
@@ -1080,6 +1114,7 @@ function GeneratePanel({
         onPreviewCandidate={onPreviewCandidate}
         onApplyPreview={onApplyPreview}
         onDiscardPreview={onDiscardPreview}
+        onSaveVariation={onSaveVariation}
         onSortChange={onSortChange}
       />
     </aside>

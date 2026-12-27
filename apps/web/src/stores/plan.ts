@@ -4,6 +4,7 @@ import { FALL_2026, WINTER_2027, YEAR } from "@better-ttb/shared";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { mainPlanOf, uniquePlanName } from "@/lib/plan-variations";
 import { courseAppliesToTerm, type Term } from "@/lib/timetable";
 
 export const PLAN_STORAGE_KEY = "better-ttb:plans:v1";
@@ -35,6 +36,8 @@ export interface Plan {
   sessions: string[];
   pinned: PinnedCourse[];
   prefs: PlanPrefs;
+  /** The main plan this one is a variation of. Main plans don't have it. */
+  variantOf?: string;
 }
 
 interface PersistedPlanState {
@@ -91,8 +94,25 @@ interface PlanActions {
   renamePlan: (planId: string, name: string) => void;
   newPlan: (sessions?: string[]) => void;
   deletePlan: (planId: string) => void;
+  /** Copies a plan, without its variations, into a separate plan. */
   duplicatePlan: (planId: string) => void;
-  importPlan: (plan: Plan, name?: string) => string;
+  /**
+   * Branches a variation off a plan, with `selections` applied to it. Branching
+   * a variation adds a sibling. Opens it unless `open` is false.
+   */
+  createVariation: (
+    planId: string,
+    options?: { selections?: readonly SectionSelection[]; open?: boolean },
+  ) => Plan | null;
+  /** Makes a plan (and its variations) variations of `mainId`, or standalone. */
+  movePlan: (planId: string, mainId: string | null) => void;
+  /** Gives the main plan a variation's contents and removes the variation. */
+  promoteVariation: (planId: string) => void;
+  /** Puts back an earlier list of plans, to undo a change to the list itself. */
+  restorePlans: (
+    snapshot: Pick<PlanStore, "plans" | "activePlanId" | "history">,
+  ) => void;
+  importPlan: (plan: Plan) => string;
   updatePlanPrefs: (
     planId: string,
     updater: (prefs: PlanPrefs, plan: Plan) => PlanPrefs,
@@ -165,24 +185,7 @@ export const usePlanStore = create<PlanStore>()(
       chooseMany: (selections) =>
         set((state) =>
           recordSelectionChange(state, (plan) =>
-            selections.reduce(
-              (updated, selection) =>
-                selection.sectionName === null
-                  ? clearSectionChoice(
-                      updated,
-                      selection.courseCode,
-                      selection.sectionCode,
-                      selection.teachMethod,
-                    )
-                  : chooseSection(
-                      updated,
-                      selection.courseCode,
-                      selection.sectionCode,
-                      selection.teachMethod,
-                      selection.sectionName,
-                    ),
-              plan,
-            ),
+            applySelections(plan, selections),
           ),
         ),
       clearChoice: (courseCode, sectionCode, teachMethod) =>
@@ -240,8 +243,40 @@ export const usePlanStore = create<PlanStore>()(
         }),
       duplicatePlan: (planId) =>
         set((state) => duplicatePlanInState(state, planId)),
-      importPlan: (plan, name) => {
-        const imported = normalizeImportedPlan(plan, name);
+      createVariation: (planId, { selections = [], open = true } = {}) => {
+        const { plans } = get();
+        const source = plans.find((plan) => plan.id === planId);
+
+        if (!source) {
+          return null;
+        }
+
+        const main = mainPlanOf(plans, source) ?? source;
+        const group = plans.filter(
+          (plan) => plan === main || plan.variantOf === main.id,
+        );
+        const variation: Plan = {
+          ...applySelections(structuredClone(source), selections),
+          id: createId(),
+          name: nextVariationName(group),
+          variantOf: main.id,
+        };
+
+        set((state) => ({
+          plans: [...state.plans, variation],
+          ...(open ? { activePlanId: variation.id } : {}),
+        }));
+
+        return variation;
+      },
+      movePlan: (planId, mainId) =>
+        set((state) => movePlanInState(state, planId, mainId)),
+      promoteVariation: (planId) =>
+        set((state) => promoteVariationInState(state, planId)),
+      restorePlans: ({ plans, activePlanId, history }) =>
+        set({ plans, activePlanId, history }),
+      importPlan: (plan) => {
+        const imported = normalizeImportedPlan(plan, get().plans);
 
         set((state) => ({
           plans: [...state.plans, imported],
@@ -267,9 +302,20 @@ export const usePlanStore = create<PlanStore>()(
         activePlanId: state.activePlanId,
       }),
       migrate: (persisted, version) => migratePlanStoreState(persisted, version),
+      merge: mergePlanStoreState,
     },
   ),
 );
+
+/**
+ * `migrate` only runs when the version differs, so links an older build left
+ * broken are repaired here. Nothing is stored on a first visit.
+ */
+export function mergePlanStoreState(persisted: unknown, current: PlanStore): PlanStore {
+  return persisted
+    ? { ...current, ...migratePlanStoreState(persisted, PLAN_STORAGE_VERSION) }
+    : current;
+}
 
 /** Whether the active plan has a selection change to step back to. */
 export function selectCanUndo(state: PlanStore): boolean {
@@ -481,6 +527,16 @@ export function clearSectionChoice(
   };
 }
 
+function applySelections(plan: Plan, selections: readonly SectionSelection[]): Plan {
+  return selections.reduce(
+    (updated, { courseCode, sectionCode, teachMethod, sectionName }) =>
+      sectionName === null
+        ? clearSectionChoice(updated, courseCode, sectionCode, teachMethod)
+        : chooseSection(updated, courseCode, sectionCode, teachMethod, sectionName),
+    plan,
+  );
+}
+
 export function resetPlanChoices(plan: Plan, term: Term): Plan {
   const isReset = (pinned: PinnedCourse) =>
     !courseAppliesToTerm(pinned.sectionCode, term) ||
@@ -524,7 +580,9 @@ export function migratePlanStoreState(
   }
 
   const rawPlans = Array.isArray(persisted.plans) ? persisted.plans : [];
-  const plans = rawPlans.map(normalizePlan).filter((plan): plan is Plan => Boolean(plan));
+  const plans = withValidVariations(
+    rawPlans.map(normalizePlan).filter((plan): plan is Plan => Boolean(plan)),
+  );
 
   if (plans.length === 0) {
     return createInitialPlanState();
@@ -657,7 +715,18 @@ function deletePlanFromState(
     return state;
   }
 
-  const plans = state.plans.filter((plan) => plan.id !== planId);
+  const deleted = state.plans.find((plan) => plan.id === planId);
+  // Deleting a main plan leaves its variations: the first takes its place.
+  const heir = state.plans.find((plan) => plan.variantOf === planId);
+  const plans = state.plans
+    .filter((plan) => plan.id !== planId)
+    .map((plan) => {
+      if (!heir || plan.variantOf !== planId) {
+        return plan;
+      }
+
+      return plan === heir ? withoutMain(plan) : { ...plan, variantOf: heir.id };
+    });
 
   if (state.activePlanId !== planId) {
     return {
@@ -668,8 +737,94 @@ function deletePlanFromState(
 
   return {
     plans,
-    activePlanId: plans[0]?.id ?? state.activePlanId,
+    activePlanId: heir?.id ?? deleted?.variantOf ?? plans[0]?.id ?? state.activePlanId,
   };
+}
+
+function movePlanInState(
+  state: PersistedPlanState,
+  planId: string,
+  mainId: string | null,
+): PersistedPlanState {
+  if (mainId === null) {
+    return { ...state, plans: updatePlan(state.plans, planId, withoutMain) };
+  }
+
+  const target = state.plans.find((plan) => plan.id === mainId);
+
+  // Only a main plan can have variations, and not of itself.
+  if (!target || target.variantOf || mainId === planId) {
+    return state;
+  }
+
+  const group = state.plans.filter(
+    (plan) => plan.id === mainId || plan.variantOf === mainId,
+  );
+
+  return {
+    ...state,
+    plans: state.plans.map((plan) => {
+      if (
+        plan.variantOf === mainId ||
+        (plan.id !== planId && plan.variantOf !== planId)
+      ) {
+        return plan;
+      }
+
+      const moved = {
+        ...plan,
+        name:
+          /^Variation \d+$/.test(plan.name) &&
+          group.some((other) => other.name === plan.name)
+            ? nextVariationName(group)
+            : uniquePlanName(group, plan.name),
+        variantOf: mainId,
+      };
+      group.push(moved);
+
+      return moved;
+    }),
+  };
+}
+
+function promoteVariationInState(
+  state: PlanStore,
+  planId: string,
+): Partial<PlanStore> {
+  const variation = state.plans.find((plan) => plan.id === planId);
+  const main = variation && mainPlanOf(state.plans, variation);
+
+  if (!main) {
+    return {};
+  }
+
+  const { pinned, prefs, sessions } = variation;
+
+  return {
+    plans: updatePlan(state.plans, main.id, (plan) => ({
+      ...plan,
+      pinned,
+      prefs,
+      sessions,
+    })).filter((plan) => plan.id !== planId),
+    activePlanId: state.activePlanId === planId ? main.id : state.activePlanId,
+    history: samePinned(main.pinned, pinned)
+      ? state.history
+      : pushPlanHistory(state.history, main.id, main.pinned),
+  };
+}
+
+function withoutMain(plan: Plan): Plan {
+  const { variantOf: _variantOf, ...standalone } = plan;
+
+  return standalone;
+}
+
+/** Drops links to plans that are gone or are variations themselves. */
+function withValidVariations(plans: Plan[]): Plan[] {
+  return plans.map((plan) =>
+    plan.variantOf && !mainPlanOf(plans, plan) ? withoutMain(plan) : plan,
+  );
 }
 
 function duplicatePlanInState(
@@ -683,9 +838,9 @@ function duplicatePlanInState(
   }
 
   const duplicate: Plan = {
-    ...structuredClone(source),
+    ...structuredClone(withoutMain(source)),
     id: createId(),
-    name: `${source.name} Copy`,
+    name: uniquePlanName(state.plans, `${source.name} copy`),
   };
 
   return {
@@ -694,11 +849,11 @@ function duplicatePlanInState(
   };
 }
 
-function normalizeImportedPlan(plan: Plan, name: string | undefined): Plan {
+function normalizeImportedPlan(plan: Plan, existing: readonly Plan[]): Plan {
   return {
-    ...normalizePlan(plan)!,
+    ...withoutMain(normalizePlan(plan)!),
     id: createId(),
-    name: normalizePlanName(name ?? plan.name),
+    name: uniquePlanName(existing, normalizePlanName(plan.name)),
   };
 }
 
@@ -726,6 +881,7 @@ function normalizePlan(value: unknown): Plan | null {
     sessions,
     pinned,
     prefs,
+    ...(typeof value.variantOf === "string" ? { variantOf: value.variantOf } : {}),
   };
 }
 
@@ -839,6 +995,17 @@ function nextPlanName(plans: readonly Plan[]): string {
   }
 
   return name;
+}
+
+function nextVariationName(group: readonly Plan[]): string {
+  const used = new Set(group.map((plan) => plan.name));
+  let index = Math.max(1, group.length);
+
+  while (used.has(`Variation ${index}`)) {
+    index += 1;
+  }
+
+  return `Variation ${index}`;
 }
 
 function normalizeSessions(sessions: readonly string[]): string[] {

@@ -1,6 +1,8 @@
 import type { CandidateTimetable } from "@better-ttb/generator";
 
-import type { Term, TimetableBlock } from "@/lib/timetable";
+import { courseAppliesToTerm, type Term, type TimetableBlock } from "@/lib/timetable";
+import type { Plan } from "@/stores/plan";
+import { millisofdayToHHMM } from "@better-ttb/shared";
 
 export type ScoreTone = "good" | "warn" | "muted";
 
@@ -70,6 +72,35 @@ export function waitlistedCount(candidate: CandidateTimetable): number {
   }
 
   return 0;
+}
+
+/** "6 fall, 4 winter courses". Full-year courses count in both. */
+export function describeCourseCount(plan: Pick<Plan, "pinned">): string {
+  const count = (term: Term) =>
+    plan.pinned.filter((pinned) => courseAppliesToTerm(pinned.sectionCode, term)).length;
+
+  return plan.pinned.length === 0
+    ? "No courses yet"
+    : `${count("fall")} fall, ${count("winter")} winter courses`;
+}
+
+/** The figures under a plan's timetable, from its classes in one term. */
+export function describeBlocks(
+  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "conflict">[],
+): string[] {
+  if (blocks.length === 0) {
+    return ["no classes scheduled"];
+  }
+
+  const days = new Set(blocks.map((block) => block.day)).size;
+  const gap = longestGapMinutes(blocks);
+
+  return [
+    `${days} ${days === 1 ? "day" : "days"} on campus`,
+    `earliest start ${millisofdayToHHMM(Math.min(...blocks.map((block) => block.startMillis)))}`,
+    gap > 0 && `longest gap ${formatMinutes(gap)}`,
+    blocks.some((block) => block.conflict) && "classes overlap",
+  ].filter((part) => part !== false);
 }
 
 /**

@@ -22,6 +22,7 @@ import * as React from "react";
 import buildings from "@/data/buildings.json";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { BREADTH_NAMES, isBreadthCategory } from "@/lib/degree/breadth";
 import {
   enrolmentControlLineItems,
   enrolmentIndicatorDescription,
@@ -764,19 +765,12 @@ export function SectionBadge({ sectionCode }: { sectionCode: SectionCode }) {
   );
 }
 
-const BREADTH_NAMES: Record<string, string> = {
-  "1": "Creative and Cultural Representations",
-  "2": "Thought, Belief, and Behaviour",
-  "3": "Society and Its Institutions",
-  "4": "Living Things and Their Environment",
-  "5": "The Physical and Mathematical Universes",
-};
-
 export function formatBreadth(breadth: string): string {
-  const match = breadth.match(/([1-5])$/);
-  if (!match?.[1]) return breadth;
-  const name = BREADTH_NAMES[match[1]];
-  return name ? `BR ${match[1]}: ${name}` : `BR ${match[1]}`;
+  const category = Number(breadth.slice(-1));
+
+  return isBreadthCategory(category)
+    ? `BR ${category}: ${BREADTH_NAMES[category]}`
+    : breadth;
 }
 
 /** Compact breadth label ("BR 3") for space-constrained UI like result cards. */
