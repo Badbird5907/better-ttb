@@ -10,6 +10,7 @@ import {
   type AuthEmail,
 } from "@/server/auth-email";
 import { bindings, type Env } from "@/server/env";
+import { profilePictures } from "@/server/profile-pictures";
 
 export interface SignInMethods {
   google: boolean;
@@ -75,6 +76,8 @@ export function createAuth(
             clientId: env.GOOGLE_CLIENT_ID!,
             clientSecret: env.GOOGLE_CLIENT_SECRET!,
             prompt: "select_account",
+            // Picks up a new picture, and adds one to accounts made by email.
+            overrideUserInfoOnSignIn: true,
           },
         }
       : {},
@@ -122,6 +125,8 @@ export function getAuth() {
 export interface SignedInUser {
   id: string;
   email: string;
+  /** Addresses to try for a profile picture, best first. */
+  pictures: string[];
 }
 
 /**
@@ -141,5 +146,10 @@ export async function getSignedInUser(
 
   const user = session?.response?.user;
 
-  return { user: user ? { id: user.id, email: user.email } : null, cookies };
+  return {
+    user: user
+      ? { id: user.id, email: user.email, pictures: await profilePictures(user) }
+      : null,
+    cookies,
+  };
 }

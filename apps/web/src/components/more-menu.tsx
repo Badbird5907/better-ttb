@@ -1,6 +1,7 @@
 import { CircleUserRound, GraduationCap, MoreHorizontal, Share2 } from "lucide-react";
 import * as React from "react";
 
+import { AccountAvatar } from "@/components/account/account-avatar";
 import { describeSync } from "@/components/account/sync-label";
 import { CompletedCoursesDialog } from "@/components/completed-courses-dialog";
 import { Button } from "@/components/ui/button";
@@ -56,12 +57,7 @@ export function MoreMenu({
             className="relative"
           >
             {user ? (
-              <span
-                aria-hidden="true"
-                className="flex size-6 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background uppercase"
-              >
-                {user.email.charAt(0)}
-              </span>
+              <AccountAvatar user={user} />
             ) : canSignIn ? (
               <CircleUserRound className="size-5" />
             ) : (
