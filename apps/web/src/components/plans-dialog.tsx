@@ -83,6 +83,9 @@ interface PlansDialogProps {
 
 /** Every plan with its variations, and a side-by-side view of any two. */
 export function PlansDialog({ open, onOpenChange, returnFocusRef }: PlansDialogProps) {
+  /** Set while plans are being ticked, which Escape leaves before the dialog. */
+  const stopTickingRef = React.useRef<(() => void) | null>(null);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -97,11 +100,11 @@ export function PlansDialog({ open, onOpenChange, returnFocusRef }: PlansDialogP
         }}
         onEscapeKeyDown={(event) => {
           // Radix listens on the document, so the name field can't stop this itself.
-          if (
-            event.target instanceof HTMLElement &&
-            (event.target.dataset.edited || escapeStopsTicking(event.target))
-          ) {
+          if (event.target instanceof HTMLElement && event.target.dataset.edited) {
             event.preventDefault();
+          } else if (stopTickingRef.current) {
+            event.preventDefault();
+            stopTickingRef.current();
           }
         }}
       >
@@ -111,7 +114,7 @@ export function PlansDialog({ open, onOpenChange, returnFocusRef }: PlansDialogP
             Organize your plans and variations, and compare their timetables.
           </DialogDescription>
         </div>
-        <PlansManager onClose={() => onOpenChange(false)} />
+        <PlansManager stopTickingRef={stopTickingRef} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -119,18 +122,6 @@ export function PlansDialog({ open, onOpenChange, returnFocusRef }: PlansDialogP
 
 function focusSelectedRow(container: HTMLElement | null) {
   container?.querySelector<HTMLElement>("[data-plan-row][aria-current]")?.focus();
-}
-
-/**
- * Whether Escape pressed on `target` leaves ticking mode instead of closing the
- * dialog. An edited name keeps it for itself, as do menus, which sit outside.
- */
-function escapeStopsTicking(target: EventTarget): boolean {
-  return (
-    target instanceof HTMLElement &&
-    !target.dataset.edited &&
-    target.closest("[data-ticking]") !== null
-  );
 }
 
 interface UndoStep {
@@ -141,7 +132,13 @@ interface UndoStep {
   after: Plan[];
 }
 
-function PlansManager({ onClose }: { onClose: () => void }) {
+function PlansManager({
+  stopTickingRef,
+  onClose,
+}: {
+  stopTickingRef: React.RefObject<(() => void) | null>;
+  onClose: () => void;
+}) {
   const posthog = usePostHog();
   const plans = usePlanStore((state) => state.plans);
   const activePlan = useActivePlan();
@@ -210,6 +207,16 @@ function PlansManager({ onClose }: { onClose: () => void }) {
     setTicked(null);
     lastTickedRef.current = null;
   }
+
+  const isTicking = ticked !== null;
+
+  React.useEffect(() => {
+    stopTickingRef.current = isTicking ? stopTicking : null;
+
+    return () => {
+      stopTickingRef.current = null;
+    };
+  }, [isTicking, stopTickingRef]);
 
   /** Ticks or unticks a plan, or with `extend` everything since the last one. */
   function tick(planId: string, extend: boolean) {
@@ -288,16 +295,7 @@ function PlansManager({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
-      ref={rootRef}
-      data-ticking={ticked ? "" : undefined}
-      className="flex min-h-0 flex-1 flex-col"
-      onKeyDown={(event) => {
-        if (ticked && event.key === "Escape" && escapeStopsTicking(event.target)) {
-          stopTicking();
-        }
-      }}
-    >
+    <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 md:grid md:grid-cols-[14rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div
           className={cn(
