@@ -126,6 +126,12 @@ export const Route = createFileRoute("/")({
 const RESULT_ROW_HEIGHT = 64;
 const RESULT_OVERSCAN = 5;
 
+const OFFERING_LABELS: Record<SectionCode, string> = {
+  F: TERM_LABELS.fall,
+  S: TERM_LABELS.winter,
+  Y: "Full year",
+};
+
 type ArrayFilterKey =
   | "departments"
   | "levels"
@@ -152,6 +158,8 @@ function Home() {
   const activePlan = useActivePlan();
   const term = useTermStore((state) => state.term);
   const setTerm = useTermStore((state) => state.setTerm);
+  const bothTerms = useTermStore((state) => state.searchBothTerms);
+  const setBothTerms = useTermStore((state) => state.setSearchBothTerms);
   const [query, setQuery] = React.useState("");
   const debouncedQuery = useDebouncedValue(query, 100);
   const [filters, setFilters] =
@@ -191,15 +199,16 @@ function Home() {
         : ([] satisfies Course[]),
     [debouncedQuery, filters, searchIndex],
   );
-  const { inTerm: results, otherTermOnly } = React.useMemo(
+  const { inTerm, otherTermOnly } = React.useMemo(
     () => splitResultsByTerm(matches, coursesByKey, term),
     [coursesByKey, matches, term],
   );
+  const results = bothTerms ? matches : inTerm;
   const narrowed = debouncedQuery.trim().length > 0 || hasActiveFilters(filters);
 
   React.useEffect(() => {
     setActiveIndex(0);
-  }, [debouncedQuery, filters, term]);
+  }, [bothTerms, debouncedQuery, filters, term]);
   const breadthOptions = React.useMemo(() => {
     const breadths = new Set<string>();
 
@@ -435,7 +444,9 @@ function Home() {
                 error={error}
                 term={term}
                 results={results}
-                otherTermOnly={narrowed ? otherTermOnly : 0}
+                bothTerms={bothTerms}
+                onBothTermsChange={setBothTerms}
+                otherTermOnly={narrowed && !bothTerms ? otherTermOnly : 0}
                 onShowOtherTerm={() => setTerm(otherTerm(term))}
                 activePlan={activePlan}
                 activeIndex={activeIndex}
@@ -799,6 +810,8 @@ function CourseResults({
   error,
   term,
   results,
+  bothTerms,
+  onBothTermsChange,
   otherTermOnly,
   onShowOtherTerm,
   activePlan,
@@ -812,6 +825,8 @@ function CourseResults({
   error: string | null;
   term: Term;
   results: Course[];
+  bothTerms: boolean;
+  onBothTermsChange: (bothTerms: boolean) => void;
   /** Matching courses that can only be taken in the other term. */
   otherTermOnly: number;
   onShowOtherTerm: () => void;
@@ -835,7 +850,7 @@ function CourseResults({
   React.useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
     setScrollTop(0);
-  }, [term]);
+  }, [bothTerms, term]);
 
   // Keep the keyboard-highlighted row within the scroll viewport.
   React.useEffect(() => {
@@ -863,7 +878,7 @@ function CourseResults({
       className="font-medium text-foreground underline underline-offset-4"
       onClick={onShowOtherTerm}
     >
-      {otherTermOnly.toLocaleString()} only offered in {otherTermName}
+      {otherTermOnly.toLocaleString()} only in {otherTermName}
     </button>
   );
 
@@ -884,16 +899,26 @@ function CourseResults({
 
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="flex min-h-9 flex-wrap items-center gap-x-2 border-b px-4 pb-2 text-sm text-muted-foreground">
-        <span aria-live="polite">
-          {results.length.toLocaleString()} {termName}{" "}
-          {results.length === 1 ? "course" : "courses"}
-        </span>
-        {results.length > 0 && otherTermOnly > 0 && otherTermLink}
+      <div className="flex min-h-9 items-center gap-3 border-b px-4 pb-2 text-sm text-muted-foreground">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+          <span aria-live="polite">
+            {results.length.toLocaleString()}{" "}
+            {bothTerms
+              ? results.length === 1
+                ? "result"
+                : "results"
+              : `${termName} ${results.length === 1 ? "course" : "courses"}`}
+          </span>
+          {results.length > 0 && otherTermOnly > 0 && otherTermLink}
+        </div>
+        <label className="flex shrink-0 cursor-pointer items-center gap-2">
+          Both terms
+          <Switch checked={bothTerms} onCheckedChange={onBothTermsChange} />
+        </label>
       </div>
       {results.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center text-sm text-muted-foreground">
-          <p>No {termName} courses match.</p>
+          <p>No {bothTerms ? "" : `${termName} `}courses match.</p>
           {otherTermOnly > 0 && otherTermLink}
         </div>
       ) : (
@@ -922,6 +947,7 @@ function CourseResults({
                     key={courseKey(course)}
                     course={course}
                     pinned={pinned}
+                    showTerm={bothTerms}
                     active={startIndex + offset === activeIndex}
                     onOpen={() => onOpenCourse(course)}
                     onPin={() => onPinCourse(course)}
@@ -940,6 +966,7 @@ function CourseResults({
 function CourseResultRow({
   course,
   pinned,
+  showTerm,
   active,
   onOpen,
   onPin,
@@ -947,6 +974,8 @@ function CourseResultRow({
 }: {
   course: Course;
   pinned: boolean;
+  /** Names the row's term, for lists where a code can appear once per term. */
+  showTerm: boolean;
   active: boolean;
   onOpen: () => void;
   onPin: () => void;
@@ -955,6 +984,7 @@ function CourseResultRow({
   const breadths = getCourseBreadthCodes(course);
   const full = course.primaryFull || !hasAvailableSpace(course);
   const waitlistedCount = course.sections.filter(isSectionWaitlisted).length;
+  const offering = OFFERING_LABELS[course.sectionCode];
 
   return (
     <div
@@ -975,8 +1005,14 @@ function CourseResultRow({
           <span className="ml-2">{course.name}</span>
         </span>
         <span className="flex max-w-full items-center gap-1.5 truncate text-xs text-muted-foreground">
-          <span>{course.maxCredit.toFixed(1)} credit</span>
-          {course.sectionCode === "Y" && <span>· Full year</span>}
+          {showTerm && (
+            <span className="font-medium text-foreground">{offering}</span>
+          )}
+          <span>
+            {showTerm && "· "}
+            {course.maxCredit.toFixed(1)} credit
+          </span>
+          {!showTerm && course.sectionCode === "Y" && <span>· {offering}</span>}
           {breadths.length > 0 && (
             <span title={breadths.map(formatBreadth).join(", ")}>
               · {breadths.map(formatBreadthShort).join(", ")}
@@ -995,7 +1031,7 @@ function CourseResultRow({
         variant="ghost"
         size="sm"
         aria-pressed={pinned}
-        aria-label={`${pinned ? "Unpin" : "Pin"} ${course.code}`}
+        aria-label={`${pinned ? "Unpin" : "Pin"} ${course.code}${showTerm ? `, ${offering}` : ""}`}
         className={cn(!pinned && "text-muted-foreground")}
         onClick={pinned ? onUnpin : onPin}
       >

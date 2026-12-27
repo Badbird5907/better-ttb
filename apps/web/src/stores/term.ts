@@ -9,6 +9,9 @@ export const TERM_STORAGE_KEY = "better-ttb:term:v1";
 interface TermStore {
   term: Term;
   setTerm: (term: Term) => void;
+  /** Whether course search lists both terms instead of only `term`. */
+  searchBothTerms: boolean;
+  setSearchBothTerms: (searchBothTerms: boolean) => void;
 }
 
 /**
@@ -22,19 +25,26 @@ export const useTermStore = create<TermStore>()(
       // client reads storage.
       term: "fall",
       setTerm: (term) => set({ term }),
+      searchBothTerms: false,
+      setSearchBothTerms: (searchBothTerms) => set({ searchBothTerms }),
     }),
     {
       name: TERM_STORAGE_KEY,
       version: 1,
-      partialize: ({ term }) => ({ term }),
+      partialize: ({ term, searchBothTerms }) => ({ term, searchBothTerms }),
       // Runs even when nothing is stored, which is how a first visit gets the
       // term that fits the calendar.
       merge: (persisted, current) => {
-        const stored = (persisted as { term?: unknown } | undefined)?.term;
+        const stored = persisted as
+          | { term?: unknown; searchBothTerms?: unknown }
+          | undefined;
 
         return {
           ...current,
-          term: isTerm(stored) ? stored : defaultTermForDate(new Date()),
+          term: isTerm(stored?.term)
+            ? stored.term
+            : defaultTermForDate(new Date()),
+          searchBothTerms: stored?.searchBothTerms === true,
         };
       },
     },
