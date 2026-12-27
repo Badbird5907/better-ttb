@@ -34,15 +34,20 @@ import * as React from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
+import { formatCredits } from "@/lib/credits";
+import { createScheduleFitFilter } from "@/lib/schedule-fit";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import {
   DAY_FILTERS,
   DEFAULT_SEARCH_FILTERS,
   DELIVERY_MODE_LABELS,
+  ENGINEERING_ELECTIVES,
   type CourseSearchFilters,
+  countActiveFilters,
   createCourseSearch,
   getCourseBreadthCodes,
   getCourseDeliveryModes,
+  getEngineeringElectives,
   hasActiveFilters,
   hasAvailableSpace,
   searchCourses,
@@ -80,7 +85,7 @@ import {
   getTeachMethods,
 } from "@/components/course/course-detail-sheet";
 import { cn } from "@/lib/utils";
-import { useCatalogStore } from "@/stores/catalog";
+import { type CatalogDepartment, useCatalogStore } from "@/stores/catalog";
 import {
   DEFAULT_PLAN_SESSIONS,
   type PinnedCourse,
@@ -104,6 +109,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -133,6 +145,7 @@ const OFFERING_LABELS: Record<SectionCode, string> = {
 };
 
 type ArrayFilterKey =
+  | "engineeringElectives"
   | "departments"
   | "levels"
   | "sectionCodes"
@@ -162,7 +175,7 @@ function Home() {
   const setBothTerms = useTermStore((state) => state.setSearchBothTerms);
   const [query, setQuery] = React.useState("");
   const debouncedQuery = useDebouncedValue(query, 100);
-  const [filters, setFilters] =
+  const [requestedFilters, setFilters] =
     React.useState<CourseSearchFilters>(DEFAULT_SEARCH_FILTERS);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -189,12 +202,35 @@ function Home() {
       resolveCourseKeyForTerm(value, coursesByKey, term),
     [coursesByKey, term],
   );
+  const planSelectedSections = React.useMemo(
+    () =>
+      planSelectedFromTimetableSections(
+        selectedSectionsFromPlan(activePlan, coursesByKey),
+      ),
+    [activePlan, coursesByKey],
+  );
+
+  const canCheckSchedule = planSelectedSections.length > 0;
+  const filters = React.useMemo(
+    () =>
+      requestedFilters.fitsSchedule && !canCheckSchedule
+        ? { ...requestedFilters, fitsSchedule: false }
+        : requestedFilters,
+    [requestedFilters, canCheckSchedule],
+  );
+  const scheduleFit = React.useMemo(
+    () =>
+      filters.fitsSchedule
+        ? createScheduleFitFilter(planSelectedSections)
+        : undefined,
+    [filters.fitsSchedule, planSelectedSections],
+  );
   const matches = React.useMemo(
     () =>
       searchIndex
-        ? searchCourses(searchIndex, debouncedQuery, filters)
+        ? searchCourses(searchIndex, debouncedQuery, filters, scheduleFit)
         : ([] satisfies Course[]),
-    [debouncedQuery, filters, searchIndex],
+    [debouncedQuery, filters, scheduleFit, searchIndex],
   );
   const { inTerm, otherTermOnly } = React.useMemo(
     () => splitResultsByTerm(matches, coursesByKey, term),
@@ -205,7 +241,7 @@ function Home() {
 
   React.useEffect(() => {
     setActiveIndex(0);
-  }, [bothTerms, debouncedQuery, filters, term]);
+  }, [bothTerms, debouncedQuery, filters, scheduleFit, term]);
   const breadthOptions = React.useMemo(() => {
     const breadths = new Set<string>();
 
@@ -227,14 +263,6 @@ function Home() {
   const selectedCourse = selectedCourseKey
     ? coursesByKey.get(selectedCourseKey) ?? null
     : null;
-  const planSelectedSections = React.useMemo(
-    () =>
-      planSelectedFromTimetableSections(
-        selectedSectionsFromPlan(activePlan, coursesByKey),
-      ),
-    [activePlan, coursesByKey],
-  );
-
   const setSelectedCourseKey = React.useCallback(
     (key: string | null) => {
       void navigate({ search: key ? { course: key } : {}, replace: true });
@@ -273,6 +301,14 @@ function Home() {
   function toggleArrayFilter(key: ArrayFilterKey, value: string | number) {
     setFilters((current) => {
       switch (key) {
+        case "engineeringElectives":
+          return {
+            ...current,
+            engineeringElectives: toggleValue(
+              current.engineeringElectives,
+              String(value),
+            ),
+          };
         case "departments":
           return {
             ...current,
@@ -435,6 +471,10 @@ function Home() {
               <SearchPanel
                 query={query}
                 filters={filters}
+                canCheckSchedule={canCheckSchedule}
+                onFacultyChange={(faculty) =>
+                  setFilters((current) => ({ ...current, faculty }))
+                }
                 departments={departments}
                 levels={levels}
                 breadthOptions={breadthOptions}
@@ -548,6 +588,8 @@ function Home() {
 function SearchPanel({
   query,
   filters,
+  canCheckSchedule,
+  onFacultyChange,
   departments,
   levels,
   breadthOptions,
@@ -561,7 +603,9 @@ function SearchPanel({
 }: {
   query: string;
   filters: CourseSearchFilters;
-  departments: Array<{ value: string; label: string; count: number }>;
+  canCheckSchedule: boolean;
+  onFacultyChange: (faculty: CourseSearchFilters["faculty"]) => void;
+  departments: CatalogDepartment[];
   levels: string[];
   breadthOptions: string[];
   creditOptions: number[];
@@ -571,7 +615,7 @@ function SearchPanel({
   onToggleArrayFilter: (key: ArrayFilterKey, value: string | number) => void;
   onInstructorChange: (value: string) => void;
   onBooleanFilterChange: (
-    key: "availableSpace" | "waitlistable",
+    key: "availableSpace" | "waitlistable" | "fitsSchedule",
     value: boolean,
   ) => void;
 }) {
@@ -579,7 +623,10 @@ function SearchPanel({
 
   return (
     <div className="space-y-2 px-4 pt-4 pb-2">
-      <Command className="h-10 rounded-md border [&_[data-slot=command-input-wrapper]]:h-full [&_[data-slot=command-input-wrapper]]:border-b-0">
+      <Command
+        label="Search courses"
+        className="h-10 rounded-md border [&_[data-slot=command-input-wrapper]]:h-full [&_[data-slot=command-input-wrapper]]:border-b-0"
+      >
         <CommandInput
           autoFocus
           data-course-search
@@ -592,20 +639,35 @@ function SearchPanel({
       </Command>
 
       <div className="-mx-2 flex flex-wrap items-center">
+        <Select
+          value={filters.faculty}
+          onValueChange={(faculty) =>
+            onFacultyChange(faculty as CourseSearchFilters["faculty"])
+          }
+        >
+          <SelectTrigger
+            aria-label="Faculty"
+            size="sm"
+            className={cn(
+              "gap-1 border-0 px-2 font-medium shadow-none hover:bg-accent dark:bg-transparent",
+              filters.faculty === "all" && "text-muted-foreground",
+            )}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper" align="start">
+            <SelectItem value="all">All faculties</SelectItem>
+            <SelectItem value="ARTSC">Arts &amp; Science</SelectItem>
+            <SelectItem value="APSC">Engineering</SelectItem>
+          </SelectContent>
+        </Select>
+
         <FilterChip label="Department" count={filters.departments.length}>
-          <div className="max-h-80 space-y-1 overflow-y-auto">
-            {departments.slice(0, 80).map((department) => (
-              <CheckRow
-                key={department.value}
-                label={department.label}
-                detail={String(department.count)}
-                checked={filters.departments.includes(department.value)}
-                onCheckedChange={() =>
-                  onToggleArrayFilter("departments", department.value)
-                }
-              />
-            ))}
-          </div>
+          <DepartmentOptions
+            departments={departments}
+            selected={filters.departments}
+            onToggle={(department) => onToggleArrayFilter("departments", department)}
+          />
         </FilterChip>
 
         <FilterChip label="Level" count={filters.levels.length}>
@@ -648,7 +710,7 @@ function SearchPanel({
             {creditOptions.map((credit) => (
               <CheckRow
                 key={credit}
-                label={`${credit.toFixed(1)} credit`}
+                label={`${formatCredits(credit)} credit`}
                 checked={filters.creditWeights.includes(credit)}
                 onCheckedChange={() => onToggleArrayFilter("creditWeights", credit)}
               />
@@ -657,7 +719,7 @@ function SearchPanel({
         </FilterChip>
 
         <FilterChip label="Breadth" count={filters.breadthCodes.length}>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
             {breadthOptions.map((breadth) => (
               <CheckRow
                 key={breadth}
@@ -667,6 +729,25 @@ function SearchPanel({
               />
             ))}
           </div>
+        </FilterChip>
+
+        <FilterChip label="Electives" count={filters.engineeringElectives.length}>
+          <FilterGroup title="Engineering electives">
+            {Object.entries(ENGINEERING_ELECTIVES).map(([code, label]) => (
+              <CheckRow
+                key={code}
+                label={label}
+                detail={code}
+                checked={filters.engineeringElectives.includes(code)}
+                onCheckedChange={() =>
+                  onToggleArrayFilter("engineeringElectives", code)
+                }
+              />
+            ))}
+          </FilterGroup>
+          <p className="text-xs text-muted-foreground">
+            Courses from either faculty can count toward these requirements.
+          </p>
         </FilterChip>
 
         <FilterChip
@@ -715,10 +796,76 @@ function SearchPanel({
           </div>
         </FilterChip>
 
-        {hasActiveFilters(filters) && (
+        {activeFilterCount > 0 && (
           <Button type="button" variant="ghost" size="sm" onClick={onClearFilters}>
             Clear {activeFilterCount === 1 ? "filter" : "filters"}
           </Button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <label
+          className={cn(
+            "flex min-h-6 items-center gap-2 text-sm font-medium",
+            canCheckSchedule ? "cursor-pointer" : "text-muted-foreground",
+          )}
+        >
+          <Switch
+            disabled={!canCheckSchedule}
+            checked={filters.fitsSchedule}
+            aria-describedby="schedule-fit-hint"
+            onCheckedChange={(checked) =>
+              onBooleanFilterChange("fitsSchedule", checked)
+            }
+          />
+          Fits my schedule
+        </label>
+        <p id="schedule-fit-hint" className="text-xs text-muted-foreground">
+          {canCheckSchedule
+            ? "Checks only for time conflicts with sections you chose manually."
+            : "Select a section manually to check for time conflicts."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DepartmentOptions({
+  departments,
+  selected,
+  onToggle,
+}: {
+  departments: CatalogDepartment[];
+  selected: string[];
+  onToggle: (value: string) => void;
+}) {
+  const [query, setQuery] = React.useState("");
+  const needle = query.trim().toLowerCase();
+  const matches = departments.filter(({ label }) =>
+    label.toLowerCase().includes(needle),
+  );
+
+  return (
+    <div className="space-y-2">
+      <Input
+        type="search"
+        aria-label="Search departments"
+        placeholder="Department code or name"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <div className="max-h-80 space-y-1 overflow-y-auto overscroll-contain">
+        {matches.map((department) => (
+          <CheckRow
+            key={department.value}
+            label={department.label}
+            detail={String(department.count)}
+            checked={selected.includes(department.value)}
+            onCheckedChange={() => onToggle(department.value)}
+          />
+        ))}
+        {matches.length === 0 && (
+          <p className="py-2 text-sm text-muted-foreground">No departments match.</p>
         )}
       </div>
     </div>
@@ -748,7 +895,11 @@ function FilterChip({
           <ChevronDown className="size-3.5 opacity-60" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-3">
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain p-3"
+      >
         {children}
       </PopoverContent>
     </Popover>
@@ -793,7 +944,7 @@ function CheckRow({
         className={cn("size-3.5 shrink-0", !checked && "opacity-0")}
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 py-1 wrap-anywhere">{label}</span>
       {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
     </button>
   );
@@ -993,6 +1144,7 @@ function CourseResultRow({
   onUnpin: () => void;
 }) {
   const breadths = getCourseBreadthCodes(course);
+  const electives = getEngineeringElectives(course);
   const full = course.primaryFull || !hasAvailableSpace(course);
   const waitlistedCount = course.sections.filter(isSectionWaitlisted).length;
   const offering = OFFERING_LABELS[course.sectionCode];
@@ -1011,9 +1163,14 @@ function CourseResultRow({
         aria-current={active}
         className="flex h-full min-w-0 flex-1 flex-col justify-center gap-1 pl-4 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
-        <span className="max-w-full truncate text-sm">
-          <span className="font-semibold">{course.code}</span>
-          <span className="ml-2">{course.name}</span>
+        <span className="flex max-w-full items-center gap-2 text-sm">
+          <span className="shrink-0 font-semibold">{course.code}</span>
+          <span className="truncate">{course.name}</span>
+          {course.faculty.code === "APSC" && (
+            <Badge variant="secondary" className="rounded-md px-1.5 py-0">
+              Engineering
+            </Badge>
+          )}
         </span>
         <span className="flex max-w-full items-center gap-1.5 truncate text-xs text-muted-foreground">
           {showTerm && (
@@ -1021,9 +1178,19 @@ function CourseResultRow({
           )}
           <span>
             {showTerm && "· "}
-            {course.maxCredit.toFixed(1)} credit
+            {formatCredits(course.maxCredit)} credit
           </span>
           {!showTerm && course.sectionCode === "Y" && <span>· {offering}</span>}
+          {electives.map((code) => (
+            <Badge
+              key={code}
+              variant="outline"
+              className="rounded-md px-1.5 py-0"
+              title={ENGINEERING_ELECTIVES[code]}
+            >
+              {code}
+            </Badge>
+          ))}
           {breadths.length > 0 && (
             <span title={breadths.map(formatBreadth).join(", ")}>
               · {breadths.map(formatBreadthShort).join(", ")}
@@ -1640,21 +1807,6 @@ function isCoursePinned(
 
 function selectedConflictKey(pinned: PinnedCourse, section: Section): string {
   return `${pinnedKey(pinned)}:${section.teachMethod}:${section.name}`;
-}
-
-function countActiveFilters(filters: CourseSearchFilters): number {
-  return (
-    filters.departments.length +
-    filters.levels.length +
-    filters.sectionCodes.length +
-    filters.deliveryModes.length +
-    filters.creditWeights.length +
-    filters.breadthCodes.length +
-    filters.days.length +
-    (filters.instructor.trim() ? 1 : 0) +
-    (filters.availableSpace ? 1 : 0) +
-    (filters.waitlistable ? 1 : 0)
-  );
 }
 
 function toggleValue<T>(values: readonly T[], value: T): T[] {

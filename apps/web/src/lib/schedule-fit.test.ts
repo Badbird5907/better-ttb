@@ -1,0 +1,171 @@
+import {
+  FALL_2026,
+  WINTER_2027,
+  YEAR,
+  type Course,
+  type MeetingTime,
+  type Section,
+  type SectionCode,
+} from "@better-ttb/shared";
+import { describe, expect, it } from "vitest";
+
+import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
+import { createScheduleFitFilter } from "./schedule-fit";
+import { courseKey, type PlanSelectedSection } from "./timetable";
+
+function meeting(
+  hour: number,
+  sessionCode = FALL_2026,
+  repetitionTime: MeetingTime["repetitionTime"] = "ONCE_A_WEEK",
+): MeetingTime {
+  return {
+    ...csc108Course.sections[0]!.meetingTimes[0]!,
+    start: { day: 1, millisofday: hour * 3_600_000 },
+    end: { day: 1, millisofday: (hour + 1) * 3_600_000 },
+    sessionCode,
+    repetitionTime,
+  };
+}
+
+function section(name: string, ...meetingTimes: MeetingTime[]): Section {
+  return {
+    ...csc108Course.sections[0]!,
+    name,
+    teachMethod: name.slice(0, 3),
+    sectionNumber: name.slice(3),
+    meetingTimes,
+    linkedMeetingSections: [],
+  };
+}
+
+function course(...sections: Section[]): Course {
+  return { ...csc108Course, sections };
+}
+
+function selected(
+  section: Section,
+  sectionCode: SectionCode = "F",
+  code = "MAT135H1",
+): PlanSelectedSection {
+  return {
+    courseKey: courseKey({ code, sectionCode }),
+    courseCode: code,
+    sectionCode,
+    teachMethod: section.teachMethod,
+    section,
+  };
+}
+
+describe("createScheduleFitFilter", () => {
+  const lecture = section("LEC0101", meeting(10));
+  const tutorial = section("TUT0101", meeting(11));
+  const practical = section("PRA0101", meeting(12));
+  const fits = createScheduleFitFilter([]);
+
+  it("requires every method and considers all meetings against the fixed plan", () => {
+    const filter = createScheduleFitFilter([selected(section("LEC0101", meeting(14)))]);
+    const blocked = section("PRA0201", meeting(12), meeting(14));
+    expect(filter(course(lecture, tutorial, blocked))).toBe(false);
+    expect(filter(course(lecture, tutorial, blocked, practical))).toBe(true);
+    expect(filter(course(lecture, tutorial, section("SEM0101", meeting(14))))).toBe(false);
+  });
+
+  it("backtracks when individually free sections clash with each other", () => {
+    const other = section("LEC0201", meeting(9));
+    const clash = section("PRA0201", meeting(10));
+    expect(fits(course(lecture, tutorial, clash))).toBe(false);
+    expect(fits(course(lecture, other, tutorial, clash))).toBe(true);
+    expect(fits(course(lecture, tutorial, section("PRA0301", meeting(11))))).toBe(false);
+  });
+
+  it("can abandon an initially free lecture when no tutorial and practical pair works", () => {
+    const other = section("LEC0201", meeting(9));
+    const otherTutorial = section("TUT0201", meeting(10));
+    const practicalA = section("PRA0101", meeting(11));
+    const practicalB = section("PRA0201", meeting(10));
+    expect(fits(course(lecture, other, tutorial, otherTutorial, practicalA, practicalB))).toBe(true);
+  });
+
+  it("checks linkage in both directions and allows a link to a third method", () => {
+    const linked = {
+      ...tutorial,
+      linkedMeetingSections: [{ teachMethod: "LEC", sectionNumber: "0201", type: null }],
+    };
+    const other = section("LEC0201", meeting(9));
+    expect(fits(course(lecture, linked))).toBe(false);
+    expect(fits(course(lecture, other, linked))).toBe(true);
+    const filter = createScheduleFitFilter([selected(other)]);
+    expect(filter(course(lecture, other, linked))).toBe(false);
+    expect(fits(course({ ...lecture, linkedMeetingSections: null }, linked))).toBe(false);
+    const linkedPractical = {
+      ...practical,
+      linkedMeetingSections: [{ teachMethod: "LEC", sectionNumber: "0101", type: null }],
+    };
+    expect(fits(course(tutorial, linkedPractical, lecture))).toBe(true);
+  });
+
+  it("keeps selected methods fixed by course and term without self-conflicts", () => {
+    const other = section("LEC0201", meeting(9));
+    const filter = createScheduleFitFilter([selected(lecture, "F", csc108Course.code)]);
+    expect(filter(course({ ...lecture }, other, tutorial))).toBe(true);
+    expect(filter(course(lecture, other, section("TUT0201", meeting(10))))).toBe(false);
+    expect(filter(course(other))).toBe(false);
+    const winter = section("LEC0201", meeting(10, WINTER_2027));
+    expect(filter({ ...course(winter), sectionCode: "S" })).toBe(true);
+    const locked = createScheduleFitFilter([selected(tutorial, "F", csc108Course.code)]);
+    expect(locked(course(lecture))).toBe(false);
+  });
+
+  it("keeps a single full-year choice across both terms and respects session codes", () => {
+    const filter = createScheduleFitFilter([
+      selected(lecture),
+      selected(section("LEC0101", meeting(11, WINTER_2027)), "S"),
+    ]);
+    const fallClash = section("LEC0201", meeting(10), meeting(12, WINTER_2027));
+    const winterClash = section("LEC0301", meeting(12), meeting(11, WINTER_2027));
+    const free = section("LEC0401", meeting(11), meeting(10, WINTER_2027));
+    expect(filter({ ...course(fallClash, winterClash), sectionCode: "Y" })).toBe(false);
+    expect(filter({ ...course(free), sectionCode: "Y" })).toBe(true);
+    const bothTerms = section("LEC0101", meeting(11, YEAR));
+    expect(filter({ ...course(bothTerms), sectionCode: "Y" })).toBe(false);
+    const year = createScheduleFitFilter([selected(free, "Y")]);
+    expect(year(course(lecture))).toBe(true);
+    expect(year(course(section("LEC0101", meeting(11))))).toBe(false);
+  });
+
+  it("allows opposite weeks and adjacent hours, but blocks weekly overlaps", () => {
+    const odd = meeting(10, FALL_2026, "FIRST_AND_THIRD_WEEK");
+    const even = meeting(10, FALL_2026, "SECOND_AND_FOURTH_WEEK");
+    const filter = createScheduleFitFilter([selected(section("LEC0101", odd))]);
+    expect(filter(course(lecture))).toBe(false);
+    expect(filter(course(section("LEC0101", even), tutorial))).toBe(true);
+    expect(fits(course(section("LEC0101", even), section("TUT0101", odd)))).toBe(true);
+  });
+
+  it("rejects cancelled or unavailable activities, independent of seat counts", () => {
+    expect(fits(course())).toBe(false);
+    expect(fits({ ...course(lecture), cancelInd: "Y" })).toBe(false);
+    expect(fits(course(lecture, { ...tutorial, cancelInd: "Y" }))).toBe(false);
+    expect(fits(course(lecture, { ...tutorial, openLimitInd: "C" }))).toBe(false);
+    expect(fits(course({ ...lecture, currentEnrolment: lecture.maxEnrolment }))).toBe(true);
+  });
+
+  it("requires known times or explicitly asynchronous delivery", () => {
+    const unknown = section("TUT0201");
+    expect(fits(course(lecture, unknown))).toBe(false);
+    expect(fits(course(lecture, { ...tutorial, tbaInd: "Y" }))).toBe(false);
+    expect(fits(course(lecture, { ...unknown, deliveryModes: [] }))).toBe(false);
+    const invalid = { ...meeting(11), end: meeting(11).start };
+    expect(fits(course(lecture, section("TUT0201", invalid)))).toBe(false);
+    const asyncSection: Section = {
+      ...unknown,
+      deliveryModes: [{ session: FALL_2026, mode: "ASYNC" }],
+    };
+    expect(fits(course(lecture, asyncSection))).toBe(true);
+    expect(fits(course(lecture, { ...asyncSection, tbaInd: "Y" }))).toBe(true);
+    expect(fits(course(lecture, {
+      ...asyncSection,
+      deliveryModes: [...asyncSection.deliveryModes, { session: WINTER_2027, mode: "SYNC" }],
+    }))).toBe(false);
+  });
+});

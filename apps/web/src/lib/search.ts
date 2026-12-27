@@ -22,7 +22,17 @@ export interface CourseSearchIndex {
   index: MiniSearch<CourseSearchDocument>;
 }
 
+export const ENGINEERING_ELECTIVES: Readonly<Record<string, string>> = {
+  CS: "Complementary Studies",
+  HSS: "Humanities & Social Sciences",
+  NSC: "Natural Science",
+};
+const ENGINEERING_ELECTIVE_CODES = Object.keys(ENGINEERING_ELECTIVES);
+
 export interface CourseSearchFilters {
+  faculty: "all" | "ARTSC" | "APSC";
+  engineeringElectives: string[];
+  fitsSchedule: boolean;
   departments: string[];
   levels: string[];
   sectionCodes: SectionCode[];
@@ -36,6 +46,9 @@ export interface CourseSearchFilters {
 }
 
 export const DEFAULT_SEARCH_FILTERS: CourseSearchFilters = {
+  faculty: "all",
+  engineeringElectives: [],
+  fitsSchedule: false,
   departments: [],
   levels: [],
   sectionCodes: [],
@@ -103,6 +116,7 @@ export function searchCourses(
   searchIndex: CourseSearchIndex,
   query: string,
   filters: CourseSearchFilters,
+  scheduleFit?: (course: Course) => boolean,
 ): Course[] {
   const trimmedQuery = query.trim();
   const candidates =
@@ -117,46 +131,63 @@ export function searchCourses(
           .map((result) => searchIndex.byId.get(String(result.id)))
           .filter((course): course is Course => course !== undefined);
 
-  return filterCourses(candidates, filters);
+  return filterCourses(candidates, filters, scheduleFit);
 }
 
 export function filterCourses(
   courses: readonly Course[],
   filters: CourseSearchFilters,
+  scheduleFit?: (course: Course) => boolean,
 ): Course[] {
-  return courses.filter((course) => courseMatchesFilters(course, filters));
+  return courses.filter((course) =>
+    courseMatchesFilters(course, filters, scheduleFit),
+  );
 }
 
 export function courseMatchesFilters(
   course: Course,
   filters: CourseSearchFilters,
+  scheduleFit?: (course: Course) => boolean,
 ): boolean {
   return (
+    (filters.faculty === "all" || course.faculty.code === filters.faculty) &&
     matchesDepartment(course, filters.departments) &&
     matchesLevel(course, filters.levels) &&
     matchesSectionCode(course, filters.sectionCodes) &&
     matchesDeliveryMode(course, filters.deliveryModes) &&
     matchesCreditWeight(course, filters.creditWeights) &&
     matchesBreadth(course, filters.breadthCodes) &&
+    (filters.engineeringElectives.length === 0 ||
+      getEngineeringElectives(course).some((code) =>
+        filters.engineeringElectives.includes(code),
+      )) &&
     matchesInstructor(course, filters.instructor) &&
     matchesDays(course, filters.days) &&
     (!filters.availableSpace || hasAvailableSpace(course)) &&
-    (!filters.waitlistable || isWaitlistable(course))
+    (!filters.waitlistable || isWaitlistable(course)) &&
+    (!filters.fitsSchedule || !scheduleFit || scheduleFit(course))
   );
 }
 
 export function hasActiveFilters(filters: CourseSearchFilters): boolean {
+  return countActiveFilters(filters) > 0;
+}
+
+export function countActiveFilters(filters: CourseSearchFilters): number {
   return (
-    filters.departments.length > 0 ||
-    filters.levels.length > 0 ||
-    filters.sectionCodes.length > 0 ||
-    filters.deliveryModes.length > 0 ||
-    filters.creditWeights.length > 0 ||
-    filters.breadthCodes.length > 0 ||
-    filters.instructor.trim().length > 0 ||
-    filters.days.length > 0 ||
-    filters.availableSpace ||
-    filters.waitlistable
+    (filters.faculty === "all" ? 0 : 1) +
+    filters.engineeringElectives.length +
+    Number(filters.fitsSchedule) +
+    filters.departments.length +
+    filters.levels.length +
+    filters.sectionCodes.length +
+    filters.deliveryModes.length +
+    filters.creditWeights.length +
+    filters.breadthCodes.length +
+    filters.days.length +
+    (filters.instructor.trim() ? 1 : 0) +
+    Number(filters.availableSpace) +
+    Number(filters.waitlistable)
   );
 }
 
@@ -167,11 +198,36 @@ export function courseSearchId(course: Course): string {
 export function getCourseLevel(course: Course): string | null {
   const digit = course.code.at(3);
 
-  if (!digit || !/[1-4]/.test(digit)) {
+  if (!digit || !/[1-5]/.test(digit)) {
     return null;
   }
 
   return `${digit}00`;
+}
+
+// The organization granting elective credit can differ from the teaching faculty.
+export function getEngineeringElectives(course: Course): string[] {
+  const codes = new Set<string>();
+
+  for (const breadth of course.breadths) {
+    if (!isRecord(breadth)) continue;
+    const { org, breadthTypes } = breadth;
+    if (!isRecord(org) || org.code !== "APSC" || !Array.isArray(breadthTypes)) {
+      continue;
+    }
+
+    for (const type of breadthTypes) {
+      if (
+        isRecord(type) &&
+        type.kind === "ELECTIVE" &&
+        typeof type.code === "string"
+      ) {
+        codes.add(type.code);
+      }
+    }
+  }
+
+  return ENGINEERING_ELECTIVE_CODES.filter((code) => codes.has(code));
 }
 
 export function getCourseBreadthCodes(course: Course): string[] {

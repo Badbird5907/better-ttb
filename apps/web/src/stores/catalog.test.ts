@@ -75,7 +75,71 @@ describe("catalog store", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it("presents a single full-year PEY placement and keeps other Engineering offerings", async () => {
+    const placement: Course = {
+      ...csc108Course,
+      faculty: { code: "APSC", name: "Engineering" },
+      code: "PEY400Y1",
+      sectionCode: "Y",
+      sections: [{ ...csc108Course.sections[0]!, name: "PRA0101", meetingTimes: [] }],
+    };
+    mockCatalogFetch({
+      ...makeArtifact(),
+      courses: [
+        { ...placement, id: "fall", sessions: ["20269"] },
+        { ...placement, id: "winter", sessions: ["20271"] },
+        { ...placement, id: "design", code: "ECE496Y1", sessions: ["20269", "20271"] },
+      ],
+    });
+    await useCatalogStore.getState().loadCatalog(["20269"]);
+    expect(useCatalogStore.getState().catalog).toMatchObject({
+      total: 2,
+      courses: [
+        { code: "PEY400Y1", sessions: ["20269", "20271"] },
+        { code: "ECE496Y1" },
+      ],
+    });
+  });
+
+  it("loads Engineering alongside a live Arts & Science preview and refreshes its rooms", async () => {
+    const engineering = structuredClone(csc108Course);
+    engineering.code = "AER210H1";
+    engineering.id = "engineering";
+    engineering.faculty = { code: "APSC", name: "Engineering" };
+    const section = engineering.sections[0]!;
+    const meeting = section.meetingTimes[0]!;
+    section.meetingTimes = ["WB", "MB"].map((buildingCode) => ({
+      ...meeting,
+      building: { ...meeting.building, buildingCode },
+    }));
+    vi.stubEnv("VITE_PREVIEW_CATALOG", "/extra.json");
+    stubFetch(async (input) => {
+      const path = String(input);
+      if (path === "/extra.json") return Response.json({ ...makeArtifact(), courses: [engineering] });
+      if (path.startsWith("/api/catalog/updates")) {
+        return Response.json({
+          sessions: ["20269"], courses: [], hasMore: false,
+          nextCursor: { updatedAt: "2026-07-10T12:00:00.000Z", id: "" },
+        });
+      }
+      if (path.startsWith("/api/course/")) {
+        return path.includes("?sectionCode=")
+          ? Response.json({ payload: { courses: [{ ...engineering, name: "New title" }] } })
+          : new Response(null, { status: 404 });
+      }
+      return Response.json(makeArtifact());
+    });
+    await useCatalogStore.getState().loadCatalog(["20269"]);
+    const catalog = () => useCatalogStore.getState().catalog!;
+    expect(catalog().courses.map((course) => course.code)).toEqual(["AER210H1", "CSC108H1"]);
+    expect(catalog().courses[0]!.sections[0]!.meetingTimes).toHaveLength(1);
+    await useCatalogStore.getState().refreshCourse(engineering);
+    expect(catalog().courses[0]!.name).toBe("New title");
+    expect(catalog().courses[0]!.sections[0]!.meetingTimes).toHaveLength(1);
   });
 
   it("exposes divisionalEnrolmentIndicators from a valid artifact", async () => {

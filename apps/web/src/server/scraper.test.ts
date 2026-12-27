@@ -434,6 +434,32 @@ describe("D1-backed catalog scraper", () => {
     );
   });
 
+  it("finishes an old ARTSC pass before requesting the combined catalog from page one", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    await db.prepare(`INSERT INTO scrape_runs (started_at, pages_done, status, sessions)
+      VALUES ('2026-07-10T11:00:00Z', 1, 'running', '20269')`).run();
+    const requests: unknown[] = [];
+    const engineering = { ...makeCourse(2), faculty: { code: "APSC", name: "Engineering" } };
+    const kv = new MemoryKv();
+    const fetchImpl: TtbFetch = async (_, init) => {
+      const body = JSON.parse(String(init.body));
+      requests.push({ divisions: body.divisions, page: body.page });
+      return createPageResponse(body.page === 2
+        ? makePage([makeCourse(1)], 21, 2)
+        : makePage([makeCourse(1), engineering], 2, 1));
+    };
+    const deps = { db, kv, fetchImpl };
+    await runScrapeChunk({ sessions: ["20269"] }, deps);
+    await runScrapeChunk({ sessions: ["20269"] }, deps);
+    expect(requests).toEqual([
+      { divisions: ["ARTSC"], page: 2 },
+      { divisions: ["ARTSC", "APSC"], page: 1 },
+    ]);
+    const manifest = await readCatalogManifest(kv, ["20269"]);
+    const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));
+    expect(catalog.courses).toEqual([makeCourse(1), engineering]);
+  });
+
   it("accumulates divisional indicators between chunks", async () => {
     const db = new MemoryD1();
     const kv = new MemoryKv();
@@ -598,6 +624,7 @@ class MemoryD1 implements ScraperDatabase {
       lease_expires_at: null,
       trigger_source: "manual",
       indicators_json: null,
+      divisions: "ARTSC",
       ...partial,
     };
     this.runs.set(id, row);
@@ -642,6 +669,7 @@ class MemoryStatement implements ScraperStatement {
         started_at: String(this.values[0]),
         sessions,
         trigger_source: String(this.values[2]),
+        divisions: String(this.values[3]),
       }) as T;
     }
     if (query.startsWith("UPDATE scrape_runs SET lease_expires_at = ?, last_attempt_at = ?")) {

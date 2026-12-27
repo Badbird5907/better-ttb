@@ -38,5 +38,6 @@ function makeRun(status: string, startedAt: string): ScrapeRunRecord {
     lease_expires_at: null,
     trigger_source: "scheduled",
     indicators_json: null,
+    divisions: "ARTSC",
   };
 }

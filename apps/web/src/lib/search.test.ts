@@ -8,9 +8,16 @@ import type {
 } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
+import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
+import { createScheduleFitFilter } from "./schedule-fit";
 import {
   DEFAULT_SEARCH_FILTERS,
+  type CourseSearchFilters,
+  countActiveFilters,
   createCourseSearch,
+  getCourseBreadthCodes,
+  getEngineeringElectives,
+  hasActiveFilters,
   searchCourses,
 } from "./search";
 
@@ -69,6 +76,110 @@ describe("course search", () => {
         waitlistable: true,
       }).map((course) => course.code),
     ).toEqual(["CSC108H1"]);
+  });
+});
+
+describe("faculty and schedule filters", () => {
+  const arts: Course = {
+    ...csc108Course,
+    breadths: [
+      ...csc108Course.breadths,
+      {
+        org: { code: "APSC" },
+        breadthTypes: [
+          { kind: "ELECTIVE", code: "HSS" },
+          { kind: "ELECTIVE", code: "CS" },
+        ],
+      },
+    ],
+  };
+  const engineering: Course = {
+    ...csc108Course,
+    id: "APS501H1-F",
+    code: "APS501H1",
+    faculty: { code: "APSC", name: "Engineering" },
+    department: { code: "APS", name: "Applied Science" },
+    breadths: [
+      {
+        org: { code: "APSC" },
+        breadthTypes: [
+          { kind: "ELECTIVE", code: "CS" },
+          { kind: "ELECTIVE", code: "NSC" },
+        ],
+      },
+    ],
+    sections: [{ ...csc108Course.sections[0]!, meetingTimes: [makeMeeting(2)] }],
+  };
+  const catalog = createCourseSearch([arts, engineering]);
+
+  function search(filters: Partial<CourseSearchFilters>, query = "") {
+    return searchCourses(catalog, query, { ...DEFAULT_SEARCH_FILTERS, ...filters });
+  }
+
+  it("includes both faculties by default and supports 500-level courses", () => {
+    expect(hasActiveFilters(DEFAULT_SEARCH_FILTERS)).toBe(false);
+    expect(search({})).toEqual([arts, engineering]);
+    expect(search({ faculty: "ARTSC" })).toEqual([arts]);
+    expect(search({ faculty: "APSC", levels: ["500"] }, "APS")).toEqual([engineering]);
+    expect(search({ levels: ["500"] })).toEqual([engineering]);
+  });
+
+  it("matches any selected Engineering elective across both faculties", () => {
+    const cs = { engineeringElectives: ["CS"] };
+    expect(search(cs)).toEqual([arts, engineering]);
+    expect(search({ engineeringElectives: ["HSS"] })).toEqual([arts]);
+    expect(search({ engineeringElectives: ["NSC"] })).toEqual([engineering]);
+    expect(search({ engineeringElectives: ["NSC", "HSS"] })).toEqual([arts, engineering]);
+    expect(search({ ...cs, faculty: "APSC" })).toEqual([engineering]);
+    expect(search({ ...cs, breadthCodes: ["BR=5"] })).toEqual([arts]);
+    expect(search({ faculty: "ARTSC", engineeringElectives: ["NSC"] })).toEqual([]);
+  });
+
+  it("deduplicates only recognized APSC electives and keeps breadth separate", () => {
+    const course = {
+      ...arts,
+      breadths: [
+        ...arts.breadths,
+        { org: { code: "ARTSC" }, breadthTypes: [{ kind: "ELECTIVE", code: "NSC" }] },
+        { breadthTypes: [{ kind: "ELECTIVE", code: "NSC" }] },
+        { org: { code: "APSC" }, breadthTypes: null },
+        {
+          org: { code: "APSC" },
+          breadthTypes: [
+            null,
+            { kind: "BREADTH", code: "NSC" },
+            { kind: "ELECTIVE", code: "CS" },
+            { kind: "ELECTIVE", code: "OTHER" },
+          ],
+        },
+      ],
+    };
+    expect(getEngineeringElectives(course)).toEqual(["CS", "HSS"]);
+    expect(getCourseBreadthCodes(course)).toEqual(["BR=5"]);
+  });
+
+  it("ignores time conflicts when disabled or no sections are selected", () => {
+    const scheduleFit = createScheduleFitFilter([
+      {
+        courseKey: "MAT135H1:F",
+        courseCode: "MAT135H1",
+        sectionCode: "F",
+        teachMethod: "LEC",
+        section: arts.sections[0]!,
+      },
+    ]);
+    const filters = {
+      ...DEFAULT_SEARCH_FILTERS,
+      engineeringElectives: ["CS"],
+      fitsSchedule: true,
+    };
+    expect(countActiveFilters(filters)).toBe(2);
+    expect(searchCourses(catalog, "", filters, scheduleFit)).toEqual([engineering]);
+    expect(searchCourses(catalog, "", filters)).toEqual([arts, engineering]);
+    expect(searchCourses(catalog, "", DEFAULT_SEARCH_FILTERS, scheduleFit)).toEqual([
+      arts,
+      engineering,
+    ]);
   });
 });
 

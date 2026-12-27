@@ -9,6 +9,8 @@ import type {
 } from "@better-ttb/shared";
 import { create } from "zustand";
 
+import { normalizeEngineeringMeetings } from "@/lib/engineering-meetings";
+import { extractLiveCourse } from "@/lib/live-course";
 import { getCatalogCache, putCatalogCache } from "@/lib/idb";
 import { getCourseLevel } from "@/lib/search";
 
@@ -258,6 +260,20 @@ async function loadCatalog(
     }
 
     let deltaError: string | null = null;
+    if (import.meta.env.VITE_PREVIEW_CATALOG && !body.courses.some((c) => c.faculty.code === "APSC")) {
+      try {
+        const response = await fetch(import.meta.env.VITE_PREVIEW_CATALOG);
+        const extra = parseCatalogArtifact(await response.json());
+        if (extra.sessions.join(",") === body.sessions.join(",")) {
+          body = {
+            ...body,
+            courses: [...body.courses, ...extra.courses].sort((a, b) => a.code.localeCompare(b.code)),
+          };
+        }
+      } catch {
+        deltaError = "Couldn’t load the Engineering preview. Showing the live catalog.";
+      }
+    }
     try {
       const deltas = await fetchCatalogUpdates(normalizedSessions, deltaCursor);
       body = { ...body, courses: mergeCourses(body.courses, deltas.courses) };
@@ -347,17 +363,42 @@ function setCatalogReady(
   error: string | null,
   deltaCursor: CatalogDeltaCursor | null,
 ): void {
+  const courses = coursesForPlanning(catalog.courses);
   set({
     status: "ready",
-    catalog,
+    catalog: { ...catalog, courses, total: courses.length },
     etag,
     error,
     sessionsKey,
-    departments: deriveDepartments(catalog.courses),
-    levels: deriveLevels(catalog.courses),
+    departments: deriveDepartments(courses),
+    levels: deriveLevels(courses),
     divisionalEnrolmentIndicators: catalog.divisionalEnrolmentIndicators ?? {},
     deltaCursor,
   });
+}
+
+function coursesForPlanning(source: Course[]): Course[] {
+  // PEY400Y1 is one placement. TTB repeats the same unscheduled PRA for
+  // each session, but plans and shared links identify a single full-year pin.
+  let placement: Course | undefined;
+  const courses: Course[] = [];
+  for (const course of source) {
+    if (
+      course.code === "PEY400Y1" &&
+      course.sectionCode === "Y" &&
+      course.sections.every((section) => !section.meetingTimes.length)
+    ) {
+      if (placement) {
+        placement.sessions = [...new Set([...placement.sessions, ...course.sessions])].sort();
+        continue;
+      }
+      placement = { ...course };
+      courses.push(placement);
+    } else {
+      courses.push(normalizeEngineeringMeetings(course));
+    }
+  }
+  return courses;
 }
 
 async function fetchCatalogUpdates(
@@ -404,6 +445,20 @@ async function requestCourseRefresh(
         sessions: catalogSessions,
       }),
     });
+    // The preview snapshot can precede the first combined D1 scrape.
+    if (
+      import.meta.env.VITE_PREVIEW_CATALOG &&
+      response.status === 404 &&
+      course.faculty.code === "APSC"
+    ) {
+      const result = await fetch(
+        `/api/course/${encodeURIComponent(course.code)}?sectionCode=${course.sectionCode}`,
+      );
+      if (result.ok) {
+        const live = extractLiveCourse(await result.json(), course);
+        if (live) return { course: live, updatedAt: new Date().toISOString(), cached: false };
+      }
+    }
     if (response.status === 202) {
       if (attempt >= 3) {
         throw new Error("Course refresh is still in progress");

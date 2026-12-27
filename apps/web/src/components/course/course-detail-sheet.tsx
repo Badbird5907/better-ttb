@@ -21,6 +21,7 @@ import { ChevronDown, ChevronRight, Pin, PinOff, RefreshCw } from "lucide-react"
 import * as React from "react";
 
 import { CourseHistoryPanel } from "./course-history";
+import { formatCredits } from "@/lib/credits";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import buildings from "@/data/buildings.json";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
@@ -32,7 +33,9 @@ import {
 } from "@/lib/enrolment";
 import {
   DELIVERY_MODE_LABELS,
+  ENGINEERING_ELECTIVES,
   getCourseBreadthCodes,
+  getEngineeringElectives,
 } from "@/lib/search";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
 import {
@@ -176,7 +179,7 @@ export function CourseDetailSheet({
                     <SheetTitle className="text-xl">{course.code}</SheetTitle>
                     <SectionBadge sectionCode={course.sectionCode} />
                     <span className="text-sm text-muted-foreground">
-                      {course.maxCredit.toFixed(1)} credit
+                      {formatCredits(course.maxCredit)} credit
                     </span>
                     {otherOffering && onOpenCourse && (
                       <button
@@ -194,6 +197,7 @@ export function CourseDetailSheet({
                   </SheetDescription>
                   <p className="text-sm text-muted-foreground">
                     {course.department.name}
+                    {course.faculty.name !== course.department.name && ` · ${course.faculty.name}`}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -272,6 +276,8 @@ export function CourseDetailBody({
   );
   const info = course.cmCourseInfo;
   const breadths = getCourseBreadthCodes(course);
+  const electives = getEngineeringElectives(course);
+  const isEngineering = course.faculty.code === "APSC";
   const groupedSections = groupSectionsByTeachMethod(course.sections);
   const courseKeyValue = courseKey(course);
   const visibleNotes = course.notes.filter(
@@ -320,7 +326,9 @@ export function CourseDetailBody({
         />
       </div>
 
-      {!DEMO_MODE && <CourseHistoryPanel key={courseKeyValue} course={course} />}
+      {!DEMO_MODE && course.faculty.code === "ARTSC" && (
+        <CourseHistoryPanel key={courseKeyValue} course={course} />
+      )}
 
       {graph && (
         <MiniPrereqTree
@@ -330,20 +338,35 @@ export function CourseDetailBody({
         />
       )}
 
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Breadth</h3>
-        <div className="flex flex-wrap gap-1.5">
-          {breadths.length > 0 ? (
-            breadths.map((breadth) => (
-              <Badge key={breadth} variant="secondary">
-                {formatBreadth(breadth)}
+      {(!isEngineering || breadths.length > 0) && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Breadth</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {breadths.length > 0 ? (
+              breadths.map((breadth) => (
+                <Badge key={breadth} variant="secondary">
+                  {formatBreadth(breadth)}
+                </Badge>
+              ))
+            ) : (
+              <span className="text-sm text-muted-foreground">No breadth listed</span>
+            )}
+          </div>
+        </section>
+      )}
+
+      {electives.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Engineering electives</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {electives.map((code) => (
+              <Badge key={code} variant="secondary" className="whitespace-normal">
+                {ENGINEERING_ELECTIVES[code]} ({code})
               </Badge>
-            ))
-          ) : (
-            <span className="text-sm text-muted-foreground">No breadth listed</span>
-          )}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       {visibleNotes.length > 0 && (
         <section className="space-y-2">
@@ -367,6 +390,11 @@ export function CourseDetailBody({
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Sections</h3>
+        {isEngineering && (
+          <p className="text-sm text-muted-foreground">
+            If you have assigned sections, pin the ones shown in ACORN.
+          </p>
+        )}
         {groupedSections.map(([teachMethod, sections]) => {
           // Sections chosen for this course's OTHER teach methods gate the
           // availability (linkage) of every row in this group.

@@ -2,8 +2,8 @@
 
 UofT timetable builder monorepo.
 
-A fast, keyboard-friendly builder for University of Toronto (St. George) Arts &
-Science course timetables, running on Cloudflare Workers.
+A keyboard-friendly timetable builder for Arts & Science and Engineering at
+the University of Toronto (St. George), running on Cloudflare Workers.
 
 ## Features
 
@@ -11,12 +11,16 @@ Science course timetables, running on Cloudflare Workers.
   remembered between visits.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course
   detail sheet, and per-plan course pinning with section selection and conflict
-  detection.
+  detection. Filter by teaching faculty or find Engineering electives from either
+  faculty under **Electives** (CS, HSS and NSC).
+- **Fits my schedule** checks a complete combination of sections against the
+  sections you've chosen. Select your assigned ACORN sections first. Auto choices
+  remain flexible. Check enrolment restrictions and program eligibility separately.
 - **Timetable** (`/timetable`) — week grid for the chosen term and a schedule generator
   with a rule editor, candidate gallery, and preview/apply.
 - **Map** (`/map`) — Leaflet campus map with day-by-day walking routes and tight
   transfer warnings.
-- **Degree Planner** (`/degree`) — choose a calendar year for each program when
+- **Degree Planner** (`/degree`) — for Arts & Science programs. Choose a calendar year for each program when
   adding it or from its card. Completed courses are shared across years. Manual
   checks and collapsed requirements are separate for each edition.
 - **Shared plans** (`/p/$id`) — read-only view of a shared plan.
@@ -85,6 +89,10 @@ deploy command, not this script.)
 Note: deploy must go through the `alchemy` CLI (the pnpm script does), not plain
 `tsx alchemy.run.ts` — the CLI generates `.alchemy/local/wrangler.jsonc`, which
 the Alchemy Vite plugin requires during the build.
+Migration `0006_scrape_divisions.sql` preserves the original division filter on
+in-progress scrapes. The next fresh run requests both ARTSC and APSC. Let any
+existing run finish before checking the combined catalog.
+
 After the first deploy the catalog is empty — populate it by calling the admin
 scrape endpoint. The cron resumes a leased D1 scrape every 15 minutes. A new
 pass can start four hours after the previous pass started. To start one manually, run
@@ -169,7 +177,10 @@ describes permissions and troubleshooting.
 Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,
 which deploys a Worker preview with the `cf` CLI and
 `apps/web/cloudflare.config.ts`. Previews use the **live** database and KV
-namespace, and have no accounts. Use Alchemy, not `cf deploy`, for production.
+namespace, and have no accounts. Until the production catalog includes APSC,
+the preview build adds a static Engineering snapshot. Previews can refresh
+those courses through the read-only TTB lookup before their D1 rows exist.
+Use Alchemy, not `cf deploy`, for production.
 
 `apps/web` depends on v2 of `@cloudflare/vite-plugin` for `cf`, while Alchemy
 needs v1. Alchemy is therefore only installed at the workspace root, next to v1.

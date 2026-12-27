@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import viteReact from "@vitejs/plugin-react";
 import alchemy from "alchemy/cloudflare/tanstack-start";
 import { defineConfig } from "vite";
+import { previewCatalog } from "./preview-catalog";
 
 // Alchemy builds production. `cf` sets CLOUDFLARE_PREVIEW_BUILD for previews.
 const cloudflarePlugins = process.env.ALCHEMY_ROOT
@@ -15,6 +16,7 @@ const cloudflarePlugins = process.env.ALCHEMY_ROOT
     : [];
 
 export default defineConfig(({ command }) => {
+  const preview = process.env.CLOUDFLARE_PREVIEW_BUILD === "true";
   const localCloudflareAlias =
     command === "serve" && !process.env.ALCHEMY_ROOT
       ? {
@@ -25,6 +27,9 @@ export default defineConfig(({ command }) => {
       : {};
 
   return {
+    define: {
+      "import.meta.env.VITE_PREVIEW_CATALOG": JSON.stringify(preview ? "/engineering-preview.json" : ""),
+    },
     resolve: {
       alias: localCloudflareAlias,
       tsconfigPaths: true,
@@ -51,7 +56,13 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    plugins: [...cloudflarePlugins, tanstackStart(), viteReact(), tailwindcss()],
+    plugins: [
+      ...cloudflarePlugins,
+      tanstackStart(),
+      viteReact(),
+      tailwindcss(),
+      preview && previewCatalog(),
+    ],
     server: {
       proxy: {
         "/ingest/static": {

@@ -166,6 +166,15 @@ function DegreeRoute() {
             <div className="min-w-0 space-y-3">
               {loading && !hasPrograms && <LoadingHero />}
 
+              {!loading && (
+                <p className="text-sm text-muted-foreground">
+                  Degree planning covers Arts &amp; Science programs. For Engineering requirements, see the{" "}
+                  <a className="underline underline-offset-4" href="https://engineering.calendar.utoronto.ca/" target="_blank" rel="noopener noreferrer">
+                    Engineering Calendar
+                  </a>.
+                </p>
+              )}
+
               {!loading && !hasPrograms && (
                 <EmptyHero
                   selectedIds={selectedIds}

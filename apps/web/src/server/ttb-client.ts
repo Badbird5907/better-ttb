@@ -10,6 +10,7 @@ import type {
 
 const TTB_BASE_URL = "https://api.easi.utoronto.ca/ttb";
 export const TTB_PAGE_SIZE = 20;
+export const CATALOG_DIVISIONS = ["ARTSC", "APSC"] as const;
 
 export type TtbFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -58,7 +59,7 @@ export function buildPageableCoursesBody(
     deliveryModes: [],
     dayPreferences: [],
     timePreferences: [],
-    divisions: options.divisions ?? ["ARTSC"],
+    divisions: options.divisions ?? [...CATALOG_DIVISIONS],
     creditWeights: [],
     availableSpace: false,
     waitListable: false,

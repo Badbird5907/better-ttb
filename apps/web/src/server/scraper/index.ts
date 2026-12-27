@@ -7,6 +7,7 @@ import {
 } from "../catalog-storage";
 import {
   buildPageableCoursesBody,
+  CATALOG_DIVISIONS,
   getPageableCourses,
   TTB_PAGE_SIZE,
   TtbApiError,
@@ -31,7 +32,6 @@ const MAX_UPSTREAM_REQUESTS = 45;
 const REQUEST_DELAY_MS = 150;
 const RETRY_DELAYS_MS = [250, 1_000];
 const UPSTREAM_TIMEOUT_MS = 20_000;
-const CATALOG_DIVISION = "ARTSC";
 /**
  * How long after a pass *starts* before the next one may begin. A pass walks
  * the whole catalog in MAX_PAGES_PER_INVOCATION chunks, so this is the ceiling
@@ -104,6 +104,7 @@ export interface ScrapeRunRecord {
   lease_expires_at: string | null;
   trigger_source: string | null;
   indicators_json: string | null;
+  divisions: string;
 }
 
 interface CountRow {
@@ -175,6 +176,7 @@ export async function runScrapeChunk(
       const { pageableCourse, divisionalEnrolmentIndicators } =
         await fetchPageWithRetry(
           sessions,
+          run.divisions.split(","),
           page,
           deps.fetchImpl,
           sleep,
@@ -384,11 +386,11 @@ async function startRun(
       `INSERT INTO scrape_runs (
          started_at, finished_at, pages_done, total_pages, status, sessions,
          total_courses, last_attempt_at, last_progress_at, failure_count,
-         last_error, lease_expires_at, trigger_source, indicators_json
-       ) VALUES (?, NULL, 0, NULL, 'running', ?, NULL, NULL, NULL, 0, NULL, NULL, ?, NULL)
+         last_error, lease_expires_at, trigger_source, indicators_json, divisions
+       ) VALUES (?, NULL, 0, NULL, 'running', ?, NULL, NULL, NULL, 0, NULL, NULL, ?, NULL, ?)
        RETURNING *`,
     )
-    .bind(startedAt, sessions, triggerSource)
+    .bind(startedAt, sessions, triggerSource, CATALOG_DIVISIONS.join(","))
     .first<ScrapeRunRecord>();
   if (!row) {
     throw new Error("Failed to start scrape run");
@@ -738,6 +740,7 @@ async function recordFailure(
 
 async function fetchPageWithRetry(
   sessions: string[],
+  divisions: string[],
   page: number,
   fetchImpl: TtbFetch | undefined,
   sleep: (ms: number) => Promise<void>,
@@ -751,7 +754,7 @@ async function fetchPageWithRetry(
     budget.used += 1;
     try {
       return await getPageableCourses(
-        buildPageableCoursesBody({ sessions, divisions: [CATALOG_DIVISION], page }),
+        buildPageableCoursesBody({ sessions, divisions, page }),
         {
           ...(fetchImpl ? { fetchImpl } : {}),
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

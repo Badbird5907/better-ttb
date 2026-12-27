@@ -11,6 +11,7 @@ import { MoreMenu } from "@/components/more-menu";
 import { NoticeList, type Notice } from "@/components/timetable/notice-list";
 import { WeekGrid } from "@/components/timetable/WeekGrid";
 import { Button } from "@/components/ui/button";
+import { formatCredits } from "@/lib/credits";
 import { parsePlanImport } from "@/lib/plan-io";
 import { TERMS, TERM_LABELS } from "@/lib/term";
 import { useCatalogForSessions } from "@/lib/use-catalog";
@@ -199,7 +200,7 @@ function SharedPlanRoute() {
                   <h2 className="text-sm font-medium">
                     {TERM_LABELS[term]}{" "}
                     <span className="font-normal text-muted-foreground">
-                      {credits[term].toFixed(1)} credits
+                      {formatCredits(credits[term])} credits
                     </span>
                   </h2>
                   <WeekGrid blocks={(term === "fall" ? fall : winter).blocks} />

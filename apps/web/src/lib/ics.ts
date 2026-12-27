@@ -1,4 +1,4 @@
-import type { DayNumber, MeetingTime } from "@better-ttb/shared";
+import { meetingLocationLabel, type DayNumber, type MeetingTime } from "@better-ttb/shared";
 
 import { CALENDAR_TIME_ZONE, TERM_DATE_BOUNDS } from "@/lib/term-dates";
 import {
@@ -99,7 +99,9 @@ function eventLines({
   const firstDate = firstMeetingDate(term, meeting.start.day, meeting.repetitionTime);
   const until = `${compactDate(TERM_DATE_BOUNDS[term].end)}T235959Z`;
   const interval = isAlternatingMeeting(meeting) ? ";INTERVAL=2" : "";
-  const location = formatLocation(meeting);
+  const location = meeting.building.roomOptions?.length
+    ? meetingLocationLabel(meeting.building, selection.section, " ")
+    : formatLocation(meeting);
   const summary = `${selection.course.code} ${selection.section.name}`;
   const description = `${selection.course.name}\n${selection.teachMethod} ${selection.section.name}`;
 

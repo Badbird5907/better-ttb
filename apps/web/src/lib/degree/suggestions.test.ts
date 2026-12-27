@@ -112,6 +112,13 @@ describe("planningTerms", () => {
 });
 
 describe("suggestCourses", () => {
+  it("keeps Engineering offerings out of Arts & Science degree suggestions", () => {
+    const graph = buildRequisiteGraph(courses.map((course) =>
+      course.code === "CSC148H1" ? { ...course, faculty: { code: "APSC", name: "Engineering" } } : course,
+    ));
+    expect(codes({ graph, completed: { CSC108H1: null } })).not.toContain("CSC148H1");
+  });
+
   it("holds a course back until its prerequisites are done", () => {
     expect(codes()).not.toContain("CSC148H1");
     expect(codes({ completed: { CSC108H1: null } })[0]).toBe("CSC148H1");
