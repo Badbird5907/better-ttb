@@ -164,9 +164,6 @@ function Home() {
   const debouncedQuery = useDebouncedValue(query, 100);
   const [filters, setFilters] =
     React.useState<CourseSearchFilters>(DEFAULT_SEARCH_FILTERS);
-  const [selectedCourseKey, setSelectedCourseKey] = React.useState<string | null>(
-    null,
-  );
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const searchCourseParam = search.course;
@@ -224,6 +221,9 @@ function Home() {
     catalog?.courses.forEach((course) => credits.add(course.maxCredit));
     return [...credits].sort((left, right) => left - right);
   }, [catalog]);
+  // Resolve the URL once the catalog arrives. An empty catalog on first
+  // render must not clear a shared link before we can look up the course.
+  const selectedCourseKey = searchCourseParam ? resolveCourseKey(searchCourseParam) : null;
   const selectedCourse = selectedCourseKey
     ? coursesByKey.get(selectedCourseKey) ?? null
     : null;
@@ -235,46 +235,20 @@ function Home() {
     [activePlan, coursesByKey],
   );
 
-  // URL -> selection: resolve the `course` param once the catalog is ready.
-  // We track the last param value we acted on so this effect does NOT re-run
-  // when `selectedCourseKey` changes (e.g. on close), which would reopen the
-  // sheet before the selection→URL effect below can clear the param.
-  const lastAppliedParamRef = React.useRef<string | undefined>(undefined);
+  const setSelectedCourseKey = React.useCallback(
+    (key: string | null) => {
+      void navigate({ search: key ? { course: key } : {}, replace: true });
+    },
+    [navigate],
+  );
+
+  // Expand bare course codes so sharing the link preserves the term.
   React.useEffect(() => {
-    if (searchCourseParam === undefined || coursesByKey.size === 0) {
-      // If the param was cleared externally, reset so a future re-add works.
-      lastAppliedParamRef.current = undefined;
-      return;
+    if (selectedCourseKey && selectedCourseKey !== searchCourseParam) {
+      setSelectedCourseKey(selectedCourseKey);
     }
+  }, [selectedCourseKey, searchCourseParam, setSelectedCourseKey]);
 
-    // Skip if we already processed this exact param value.
-    if (searchCourseParam === lastAppliedParamRef.current) {
-      return;
-    }
-
-    const resolved = resolveCourseKey(searchCourseParam);
-
-    if (resolved) {
-      lastAppliedParamRef.current = searchCourseParam;
-      setSelectedCourseKey(resolved);
-    }
-  }, [searchCourseParam, coursesByKey, resolveCourseKey]);
-
-  // Selection -> URL: mirror the open course (full key) into `?course=`, and
-  // drop the param on close. Only navigate when the param actually differs, so
-  // we never fight the URL->selection effect above.
-  React.useEffect(() => {
-    if (selectedCourseKey) {
-      if (searchCourseParam !== selectedCourseKey) {
-        void navigate({
-          search: { course: selectedCourseKey },
-          replace: true,
-        });
-      }
-    } else if (searchCourseParam !== undefined) {
-      void navigate({ search: {}, replace: true });
-    }
-  }, [selectedCourseKey, searchCourseParam, navigate]);
   async function refreshCourseData(course: Course) {
     const key = courseKey(course);
 
