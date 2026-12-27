@@ -292,6 +292,7 @@ type Token =
   | { kind: "course"; code: string; minGrade?: number }
   | { kind: "credits"; raw: string }
   | { kind: "text"; text: string }
+  | { kind: "minGrade"; minGrade: number }
   | { kind: "op"; value: ";" | "," | "/" }
   | { kind: "lparen" }
   | { kind: "rparen" }
@@ -308,6 +309,23 @@ const QUANTIFIER_WORDS: Record<string, number> = {
   "3": 3,
   "4": 4,
 };
+
+// A grade written before what it applies to: "60% or higher in", "minimum of
+// 77% in", "a minimum grade of 73% in", "85% in".
+const GRADE_PREFIX =
+  /^(?:(?:and\s+)?(?:with\s+)?(?:a\s+)?(?:minimum|at\s+least)(?:\s+(?:grade|mark))?(?:\s+of)?\s+)?(\d{1,3})\s*%(?:\s+or\s+(?:higher|better|more|greater))?\s+in\s+/i;
+const COURSE_OR_GROUP = /^(?:[A-Z]{3,4}\d{2,3}[HY]\d|[([])/;
+
+/** Matches a grade prefix only when a course or bracketed group follows it. */
+function matchGradePrefix(rest: string): { minGrade: number; length: number } | null {
+  const match = rest.match(GRADE_PREFIX);
+
+  if (!match || !COURSE_OR_GROUP.test(rest.slice(match[0].length))) {
+    return null;
+  }
+
+  return { minGrade: Number.parseInt(match[1]!, 10), length: match[0].length };
+}
 
 function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
@@ -357,19 +375,30 @@ function tokenize(input: string): Token[] {
 
     const rest = input.slice(i);
 
-    // Prefix grade: "60% or higher in CSC148H1"
-    const prefixGrade = rest.match(
-      /^(\d{1,3})\s*%\s+or\s+(?:higher|better|more)\s+in\s+([A-Z]{3,4}\d{2,3}[HY]\d)/i,
-    );
-    if (prefixGrade) {
+    // Prefix grade: "60% or higher in CSC148H1", "minimum of 77% in (...)"
+    const gradePrefix = matchGradePrefix(rest);
+    if (gradePrefix) {
       flushText();
-      tokens.push({
-        kind: "course",
-        code: prefixGrade[2]!,
-        minGrade: Number.parseInt(prefixGrade[1]!, 10),
-      });
-      i += prefixGrade[0].length;
+      tokens.push({ kind: "minGrade", minGrade: gradePrefix.minGrade });
+      i += gradePrefix.length;
       continue;
+    }
+
+    // "and" directly joining two requirements. Adjacent items are already ANDed,
+    // so the word itself carries nothing. After a comma it stays as text: in
+    // "one of A/ B, and C" it is what keeps C out of the "one of" list.
+    const and = rest.match(/^and\s+/);
+    if (and && !textBuffer.some((word) => /[a-z0-9]/i.test(word))) {
+      const previous = tokens.at(-1)?.kind;
+      const following = rest.slice(and[0].length);
+
+      if (
+        (previous === "course" || previous === "rparen") &&
+        (COURSE_OR_GROUP.test(following) || matchGradePrefix(following))
+      ) {
+        i += and[0].length;
+        continue;
+      }
     }
 
     // Course code (optionally followed by grade suffix)
@@ -439,7 +468,87 @@ function tokenize(input: string): Token[] {
   }
 
   flushText();
-  return tokens;
+  return applyGradePrefixes(tokens);
+}
+
+/**
+ * Move each grade prefix onto the courses it covers, and drop the prefix.
+ *
+ * "minimum of 73% in A/ B/ C" covers the whole list up to the next comma or
+ * semicolon. When another option in that list states its own grade ("73% in A/
+ * 67% in B"), each prefix covers only the course or group right after it.
+ */
+function applyGradePrefixes(tokens: Token[]): Token[] {
+  const result = tokens.map((token) => ({ ...token }));
+
+  result.forEach((token, start) => {
+    if (token.kind !== "minGrade") {
+      return;
+    }
+
+    const list = gradeListEnd(result, start + 1);
+    const shared = !result
+      .slice(start + 1, list)
+      .some((other) => other.kind === "minGrade");
+    const end = shared ? list : firstItemEnd(result, start + 1);
+
+    for (const covered of result.slice(start + 1, end)) {
+      if (covered.kind === "course") {
+        covered.minGrade ??= token.minGrade;
+      }
+    }
+  });
+
+  return result.filter((token) => token.kind !== "minGrade");
+}
+
+/** Index just past the `/` and "and" list that starts at `start`. */
+function gradeListEnd(tokens: Token[], start: number): number {
+  let depth = 0;
+
+  for (let i = start; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+
+    if (token.kind === "lparen") {
+      depth += 1;
+    } else if (token.kind === "rparen") {
+      depth -= 1;
+      if (depth < 0) {
+        return i;
+      }
+    } else if (depth === 0) {
+      const continues =
+        token.kind === "course" ||
+        token.kind === "minGrade" ||
+        (token.kind === "op" && token.value === "/");
+      if (!continues) {
+        return i;
+      }
+    }
+  }
+
+  return tokens.length;
+}
+
+/** Index just past the single course or bracketed group at `start`. */
+function firstItemEnd(tokens: Token[], start: number): number {
+  let depth = 0;
+
+  for (let i = start; i < tokens.length; i += 1) {
+    const kind = tokens[i]!.kind;
+
+    if (kind === "lparen") {
+      depth += 1;
+    } else if (kind === "rparen") {
+      depth -= 1;
+    }
+
+    if (depth === 0) {
+      return i + 1;
+    }
+  }
+
+  return tokens.length;
 }
 
 // Marker phrases that introduce an OR list (e.g. "from any of the following:").
