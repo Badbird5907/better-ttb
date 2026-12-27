@@ -250,7 +250,10 @@ function splitRuns(
 const isPlain = (item: ReqView): boolean => item.kind !== "group";
 const isLeaf = (item: ReqView): boolean => item.kind === "leaf";
 
+type Assignments = ReadonlyMap<ProgramReq, readonly string[]>;
+
 interface ReqContextValue {
+  assignments: Assignments | undefined;
   graph: RequisiteGraph | null;
   onOpenCourse: (code: string) => void;
 }
@@ -258,13 +261,14 @@ interface ReqContextValue {
 const ReqContext = React.createContext<ReqContextValue | null>(null);
 
 export function ReqProvider({
+  assignments,
   graph,
   onOpenCourse,
   children,
 }: ReqContextValue & { children: React.ReactNode }): React.ReactElement {
   const value = React.useMemo<ReqContextValue>(
-    () => ({ graph, onOpenCourse }),
-    [graph, onOpenCourse],
+    () => ({ graph, onOpenCourse, assignments }),
+    [graph, onOpenCourse, assignments],
   );
 
   return <ReqContext.Provider value={value}>{children}</ReqContext.Provider>;
@@ -280,13 +284,26 @@ function useReqContext(): ReqContextValue {
   return value;
 }
 
-/** Whether the courses completed so far fulfil this part of a requirement. */
-function useReqStatus(req: ProgramReq): ClauseStatus {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+// The steps view sometimes regroups options. Its leaves still refer to the
+// original nodes, so only collect courses awarded to those exact options.
+function assignedCodes(req: ProgramReq, assignments: Assignments): readonly string[] {
+  switch (req.kind) {
+    case "oneOf":
+    case "allOf":
+    case "chooseCredits": {
+      const children = req.kind === "chooseCredits" ? req.from : req.items;
+      return children.flatMap((item) => assignedCodes(item, assignments));
+    }
+    default:
+      return assignments.get(req) ?? [];
+  }
+}
 
+function useReqStatus(req: ProgramReq): ClauseStatus {
+  const { assignments } = useReqContext();
   return React.useMemo(
-    () => evaluateRequirement(req, Object.keys(completed)),
-    [completed, req],
+    () => evaluateRequirement(req, assignments ? assignedCodes(req, assignments) : []),
+    [assignments, req],
   );
 }
 

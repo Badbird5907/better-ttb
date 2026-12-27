@@ -2,8 +2,22 @@ import {
   CALENDAR_YEARS,
   CURRENT_CALENDAR,
   calendarLabel,
+  programIntake,
   type CalendarYear,
 } from "@/lib/degree/calendar";
+
+export function DegreeExplorerLink() {
+  return (
+    <a
+      href="https://www.acorn.utoronto.ca/degree-explorer/"
+      target="_blank"
+      rel="noreferrer"
+      className="underline underline-offset-2 hover:text-foreground"
+    >
+      Degree Explorer
+    </a>
+  );
+}
 
 export function CalendarSelect({
   year,
@@ -17,11 +31,11 @@ export function CalendarSelect({
   disabled?: boolean;
 }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      Calendar
+    <label className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
+      {name ? "Requirements year" : "Browse calendar"}
       <select
-        aria-label={name ? `Calendar year for ${name}` : "Calendar year"}
-        className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground tabular-nums focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        aria-label={name ? `Requirements year for ${name}` : "Browse calendar"}
+        className="h-8 min-w-0 max-w-full rounded-md border border-input bg-background px-1.5 text-xs text-foreground tabular-nums focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
         value={year}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value as CalendarYear)}
@@ -29,7 +43,7 @@ export function CalendarSelect({
         {CALENDAR_YEARS.map((value) => (
           <option key={value} value={value}>
             {calendarLabel(value)}
-            {value === CURRENT_CALENDAR ? " (current)" : ""}
+            {name ? ` · ${programIntake(value)} intake` : value === CURRENT_CALENDAR ? " (latest)" : ""}
           </option>
         ))}
       </select>

@@ -17,7 +17,7 @@ import {
   type CalendarYear,
 } from "@/lib/degree/calendar";
 import { loadProgramCatalog } from "@/lib/degree/use-programs";
-import { CalendarSelect } from "./calendar-select";
+import { CalendarSelect, DegreeExplorerLink } from "./calendar-select";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import {
   pendingInProgressCodes,
@@ -102,7 +102,9 @@ export function useProgramEvaluation(
   const inProgress = useInProgressCourseCodes();
 
   return React.useMemo(() => {
-    const progress = evaluateProgram(program, creditWeights, overrideSet);
+    const progress = evaluateProgram(program, creditWeights, overrideSet, {
+      includeAssignments: true,
+    });
     const pending = pendingInProgressCodes(creditWeights, inProgress);
 
     if (pending.length === 0) {
@@ -150,6 +152,9 @@ function ProgramCalendar({ program }: { program: DegreeProgram }) {
     <>
       <CalendarSelect year={pending ?? year} name={program.name} disabled={!!pending} onChange={change} />
       {pending && <span role="status">Loading…</span>}
+      <span className="basis-full text-xs text-muted-foreground">
+        Use the calendar from when you first enrolled in this program. Check <DegreeExplorerLink />.
+      </span>
       {error && <span role="alert" className="basis-full text-destructive">{error}</span>}
     </>
   );
@@ -251,7 +256,6 @@ export function ProgramCard({
                 {program.code ?? "calendar"}
                 <ExternalLink className="size-3" />
               </a>
-              {program.code && <ProgramCalendar key={program.id} program={program} />}
               {program.sections.length > 0 && (
                 <span className="truncate">{program.sections.join(" · ")}</span>
               )}
@@ -290,6 +294,12 @@ export function ProgramCard({
             </Button>
           )}
         </div>
+
+        {program.code && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <ProgramCalendar key={program.id} program={program} />
+          </div>
+        )}
 
         <ProgramProgressSummary
           earnedCredits={progress.earnedCredits}
@@ -348,7 +358,11 @@ export function ProgramCard({
               )}
 
               {completion.confidence !== "none" && (
-                <ReqProvider graph={graph} onOpenCourse={onOpenCourse}>
+                <ReqProvider
+                  graph={graph}
+                  onOpenCourse={onOpenCourse}
+                  assignments={progress.assignments}
+                >
                   <RequirementList
                     key={program.id}
                     programId={program.id}

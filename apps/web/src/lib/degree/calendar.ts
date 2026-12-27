@@ -18,6 +18,12 @@ export function calendarLabel(year: CalendarYear): string {
   return year.replace("-", "–");
 }
 
+/** The March–September program intake follows the calendar ending that year.
+ * https://artsci.calendar.utoronto.ca/how-calendar-changes */
+export function programIntake(year: CalendarYear): string {
+  return `Mar–Sep ${Number(year.slice(0, 4)) + 1}`;
+}
+
 // IDs without a suffix predate calendar selection. Keep their original keys
 // for both local storage and synced manual checks, including after a switch back.
 export function programKey(id: string): string {

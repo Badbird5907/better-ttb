@@ -42,7 +42,7 @@ export function ProgramPicker({
   className,
 }: {
   selectedIds: readonly string[];
-  onAdd: (programId: string) => void;
+  onAdd: (program: DegreeProgram) => void;
   autoFocus?: boolean | undefined;
   listClassName?: string | undefined;
   className?: string | undefined;
@@ -169,7 +169,7 @@ export function ProgramPicker({
               program={program}
               added={saved === program.id}
               switching={!!saved && saved !== program.id}
-              onAdd={() => (saved ? setYearForProgram(saved, year) : onAdd(program.id))}
+              onAdd={() => (saved ? setYearForProgram(saved, year) : onAdd(program))}
             />
           );
         })}

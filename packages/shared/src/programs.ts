@@ -1745,6 +1745,8 @@ export interface ClauseProgress {
 }
 
 export interface ProgramProgress {
+  /** Optional display detail, keyed by the original course and pool nodes. */
+  assignments?: ReadonlyMap<ProgramReq, readonly string[]>;
   totalCredits: number | null;
   earnedCredits: number;
   /** Percentage of `totalCredits` earned, clamped 0-100; null when unknown. */
@@ -1829,6 +1831,7 @@ function reqHasPool(req: ProgramReq): boolean {
 
 /** Mutable bookkeeping for one clause's claim walk. */
 interface ClaimState {
+  assignments: Map<ProgramReq, string[]> | undefined;
   /** Courses still unclaimed by any clause; claiming removes from this set. */
   available: Set<string>;
   /** Courses this clause has claimed, in claim order. */
@@ -1862,13 +1865,15 @@ function claimMatches(
   available: Set<string>,
   completed: Readonly<Record<string, number | null>>,
   cap: number | null,
+  assignments?: Map<ProgramReq, string[]>,
 ): ClaimState & { status: ClauseStatus } {
-  const state: ClaimState = { available, claimed: [], earned: 0 };
+  const state: ClaimState = { available, claimed: [], earned: 0, assignments };
   const status = claimReq(req, state, completed, cap);
   return { ...state, status };
 }
 
 function takeCourse(
+  option: ProgramReq,
   code: string,
   state: ClaimState,
   completed: Readonly<Record<string, number | null>>,
@@ -1878,6 +1883,11 @@ function takeCourse(
   if (cap !== null && state.earned >= cap) return;
   state.available.delete(code);
   state.claimed.push(code);
+  if (state.assignments) {
+    const codes = state.assignments.get(option) ?? [];
+    codes.push(code);
+    state.assignments.set(option, codes);
+  }
   state.earned = round2(state.earned + weightOf(code, completed));
 }
 
@@ -1892,7 +1902,7 @@ function claimReq(
   const start = state.earned;
   switch (node.kind) {
     case "course":
-      takeCourse(node.code, state, completed, cap);
+      takeCourse(node, node.code, state, completed, cap);
       return state.earned > start ? "met" : "unmet";
 
     case "allOf": {
@@ -1949,7 +1959,7 @@ function claimReq(
       claimBestFit(
         candidates,
         (code) => weightOf(code, completed),
-        (code, codeLimit) => takeCourse(code, state, completed, codeLimit),
+        (code, codeLimit) => takeCourse(node, code, state, completed, codeLimit),
         state,
         limit,
       );
@@ -1977,7 +1987,7 @@ function claimConstrainedChoice(
   cap: number,
 ): void {
   const start = state.earned;
-  const candidates = [...state.available].filter((code) => reqAccepts(node, code)).sort();
+  const candidates = [...state.available].filter((code) => requirementAccepts(node, code)).sort();
   const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits }]
     .sort((a, b) => b.level - a.level);
   let remaining = node.limit?.credits ?? Infinity;
@@ -1994,7 +2004,14 @@ function claimConstrainedChoice(
         const limited = node.limit?.courses.includes(code);
         if (limited && remaining <= 0) return;
         const before = state.earned;
-        takeCourse(code, state, completed, bound);
+        // Constrained choices select codes directly, bypassing claimReq.
+        // Attribute each one to only one option, preferring a named course.
+        const option = state.assignments
+          ? node.from.find((item) => item.kind === "course" && item.code === code)
+            ?? matchingOption(node, code)
+          : node;
+        if (!option) return;
+        takeCourse(option, code, state, completed, bound);
         if (limited) {
           state.earned = Math.min(state.earned, round2(before + remaining));
           remaining = round2(remaining - (state.earned - before));
@@ -2090,6 +2107,7 @@ function claimBestBranch(
   let status: ClauseStatus = "unknown";
   for (const item of items) {
     const trial: ClaimState = {
+      assignments: state.assignments && new Map(),
       available: new Set(state.available),
       claimed: [],
       earned: state.earned,
@@ -2103,7 +2121,7 @@ function claimBestBranch(
       );
       if (
         named.length &&
-        !named.some((part) => trial.claimed.some((code) => reqAccepts(part, code)))
+        !named.some((part) => trial.claimed.some((code) => requirementAccepts(part, code)))
       )
         continue;
     }
@@ -2120,30 +2138,36 @@ function claimBestBranch(
   if (best) {
     for (const code of best.claimed) state.available.delete(code);
     state.claimed.push(...best.claimed);
+    if (best.assignments && state.assignments) {
+      for (const [option, codes] of best.assignments) state.assignments.set(option, codes);
+    }
     state.earned = best.earned;
   }
   return status;
 }
 
-function reqAccepts(req: ProgramReq, code: string): boolean {
+function matchingOption(req: ProgramReq, code: string): ProgramReq | undefined {
   switch (req.kind) {
     case "course":
-      return req.code === code;
+      return req.code === code ? req : undefined;
     case "allOf":
     case "oneOf":
-      return req.items.some((item) => reqAccepts(item, code));
     case "chooseCredits":
-      return req.from.some((item) => reqAccepts(item, code));
+      for (const item of req.kind === "chooseCredits" ? req.from : req.items) {
+        const option = matchingOption(item, code);
+        if (option) return option;
+      }
+      return undefined;
     case "pool":
-      return isPoolConstrained(req) && poolAccepts(req, code);
+      return isPoolConstrained(req) && poolAccepts(req, code) ? req : undefined;
     case "text":
-      return false;
+      return undefined;
   }
 }
 
 /** Whether a course could ever count towards a requirement. */
 export function requirementAccepts(req: ProgramReq, code: string): boolean {
-  return reqAccepts(req, code);
+  return matchingOption(req, code) !== undefined;
 }
 
 /**
@@ -2180,7 +2204,9 @@ export function evaluateProgram(
   program: DegreeProgram,
   completed: Readonly<Record<string, number | null>>,
   manualOverrides: ReadonlySet<string>,
+  options?: { includeAssignments?: boolean },
 ): ProgramProgress {
+  const assignments = options?.includeAssignments ? new Map<ProgramReq, string[]>() : undefined;
   const completion = program.completion;
   const clauses: Record<string, ClauseProgress> = {};
 
@@ -2246,7 +2272,7 @@ export function evaluateProgram(
       if (entry.explicit !== pass) continue;
 
       const { claimed, earned: claimedCredits, status } = claimMatches(
-        entry.req, available, completed, entry.cap,
+        entry.req, available, completed, entry.cap, assignments,
       );
 
       // A single Y course may overshoot a 0.5-credit clause; the clause is
@@ -2288,6 +2314,7 @@ export function evaluateProgram(
   }
 
   return {
+    ...(assignments && { assignments }),
     totalCredits,
     earnedCredits,
     percent:

@@ -1,12 +1,21 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DegreeProgram, ProgramCatalog } from "@better-ttb/shared";
 import { evaluateProgram, parseCompletionRequirements } from "@better-ttb/shared";
 
 import { creditWeightsFromCompleted } from "@/components/completed-courses/utils";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import * as completedStore from "@/stores/completed-courses";
 import { ProgramCard, ProgramProgressSummary } from "./program-card";
+import { ProgramYearDialog } from "./program-year-dialog";
+
+// Render dialog contents inline because the server has no portal target.
+vi.mock("@/components/ui/dialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/ui/dialog")>()),
+  DialogContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+}));
 
 const program: DegreeProgram = {
   id: "TEST0001",
@@ -96,6 +105,34 @@ describe("published Mathematics Major requirements", () => {
     expect(run("MAT223H1", "MAT240H1").clauses["0.3"]?.status).toBe("partial");
   });
 
+  it("only highlights an elective pool when its own pathway claimed the course", () => {
+    const initial = completedStore.useCompletedCoursesStore.getInitialState();
+    const render = (...codes: string[]) => {
+      const courses = Object.fromEntries(codes.map((code) => [code, null]));
+      const spy = vi.spyOn(completedStore, "useCompletedCoursesStore")
+        .mockImplementation((select) => select({ ...initial, courses }));
+      try {
+        return renderToStaticMarkup(
+          <TooltipProvider>
+            <ProgramCard program={major} defaultExpanded graph={null} onOpenCourse={() => {}} />
+          </TooltipProvider>,
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    const pool = "0.5 credits APM/MAT 200+ courses";
+    const fulfilled = `Fulfilled:</span>${pool}`;
+    const screenshot = render("MAT135H1", "MAT136H1", "MAT223H1", "MAT224H1");
+    expect(screenshot).toContain("1.0 / 2.5 cr");
+    expect(screenshot).toContain(pool);
+    expect(screenshot).not.toContain(fulfilled);
+    expect(render("MAT135H1", "MAT136H1", "MAT246H1")).not.toContain(fulfilled);
+    expect(render("MAT157Y1", "MAT237Y1")).not.toContain(fulfilled);
+    expect(render("MAT157Y1", "MAT237Y1", "APM236H1")).toContain(fulfilled);
+  });
+
   it("does not give advanced electives to an unselected introductory pathway", () => {
     const progress = run("MAT309H1", "MAT363H1", "APM348H1", "MAT401H1");
     expect(progress.clauses["0.10"]).toMatchObject({ status: "met", earnedCredits: 2 });
@@ -156,6 +193,17 @@ describe("ProgramProgressSummary", () => {
   });
 });
 
+it("asks for program enrolment before adding a program and offers a planning option", () => {
+  const html = renderToStaticMarkup(
+    <ProgramYearDialog program={program} onCancel={() => {}} onAdd={() => {}} />,
+  );
+  expect(html).toContain("When did you join this program?");
+  expect(html).toContain("first enrolled in this program");
+  expect(html).toContain('value="2025-26">Mar–Sep 2026 · 2025–26 calendar');
+  expect(html).toContain("Just exploring");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add program/);
+});
+
 describe("archived program card", () => {
   it("shows the selected year and links to the printed requirements", () => {
     const archived = {
@@ -166,9 +214,12 @@ describe("archived program card", () => {
     const html = renderToStaticMarkup(
       <ProgramCard program={archived} defaultExpanded graph={null} onOpenCourse={() => {}} />,
     );
-    expect(html).toContain("Calendar year for Test Program");
+    expect(html).toContain("Requirements year for Test Program");
     expect(html).toContain('value="2025-26" selected=""');
     expect(html).toContain("2025–26 calendar PDF");
+    expect(html).toContain("2025–26 · Mar–Sep 2026 intake");
+    expect(html).toContain("when you first enrolled in this program");
+    expect(html).toContain("Degree Explorer");
     expect(html).toContain(archived.url);
   });
 });

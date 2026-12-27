@@ -18,6 +18,7 @@ import {
   programCardDomId,
   useProgramProgress,
 } from "@/components/degree/program-card";
+import { ProgramYearDialog } from "@/components/degree/program-year-dialog";
 import { ProgramPicker } from "@/components/degree/program-picker";
 import { formatCredits } from "@/components/degree/program-meta";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
@@ -77,6 +78,7 @@ function DegreeRoute() {
   const selectedIds = useDegreePlanStore((state) => state.selectedPrograms);
   const addProgram = useDegreePlanStore((state) => state.addProgram);
 
+  const [pendingProgram, setPendingProgram] = React.useState<DegreeProgram | null>(null);
   const removeProgram = useDegreePlanStore((state) => state.removeProgram);
   // A plain program link should open an existing card in its saved edition.
   const deepLinkParam = search.program
@@ -104,60 +106,38 @@ function DegreeRoute() {
     [programsById, selectedIds],
   );
 
-  // Deep link: `?program=ASMAJ1689` adds the program and scrolls to its card.
-  // Handled exactly once: the id is latched into state for the expand/scroll
-  // behaviour and the search param is dropped, so removing the card and
-  // reloading does not add the program straight back.
+  const [focusProgramId, setFocusProgramId] = React.useState<string | null>(deepLinkParam);
+  const showProgram = React.useCallback((id: string) => {
+    addProgram(id);
+    setPendingProgram(null);
+    setFocusProgramId(id);
+  }, [addProgram]);
+
+  const requestProgram = React.useCallback((program: DegreeProgram) => {
+    // Archived editions can only be matched by program code.
+    if (program.code) setPendingProgram(program);
+    else showProgram(program.id);
+  }, [showProgram]);
+
+  // New deep links follow the same calendar selection as the picker. Existing
+  // programs keep their saved edition. Consume the link even if cancelled.
   const navigate = Route.useNavigate();
-  const [deepLinkId, setDeepLinkId] = React.useState<string | null>(
-    deepLinkParam,
-  );
   const deepLinkHandled = React.useRef(false);
-  // The scroll timeout must survive dependency churn (`programsById` gets a
-  // new identity whenever the catalog updates): the effect runs its body at
-  // most once, so a dependency-driven cleanup would cancel the scroll without
-  // ever rescheduling it. Clear on unmount only.
-  const deepLinkTimeout = React.useRef<number | null>(null);
-  React.useEffect(
-    () => () => {
-      if (deepLinkTimeout.current !== null) {
-        window.clearTimeout(deepLinkTimeout.current);
-      }
-    },
-    [],
-  );
+  React.useEffect(() => {
+    if (!deepLinkParam || deepLinkHandled.current || loading) return;
+    deepLinkHandled.current = true;
+    const program = programsById.get(deepLinkParam);
+    if (program && !selectedIds.includes(program.id)) requestProgram(program);
+    void navigate({ search: {}, replace: true });
+  }, [deepLinkParam, loading, navigate, programsById, requestProgram, selectedIds]);
 
   React.useEffect(() => {
-    if (deepLinkParam === null || deepLinkHandled.current) {
-      return;
-    }
-
-    // Wait for the catalog: an unknown id may just not have loaded yet.
-    if (loading) {
-      return;
-    }
-
-    deepLinkHandled.current = true;
-
-    const clearParam = () => void navigate({ search: {}, replace: true });
-
-    if (!programsById.has(deepLinkParam)) {
-      clearParam();
-      return;
-    }
-
-    setDeepLinkId(deepLinkParam);
-    addProgram(deepLinkParam);
-
-    // Let the card mount before scrolling to it, and only drop the param
-    // afterwards so clearing it cannot cancel this timeout.
-    deepLinkTimeout.current = window.setTimeout(() => {
-      document
-        .getElementById(programCardDomId(deepLinkParam))
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-      clearParam();
-    }, 60);
-  }, [addProgram, deepLinkParam, navigate, programsById, loading]);
+    if (!focusProgramId || !selectedIds.includes(focusProgramId) || loading) return;
+    document
+      .getElementById(programCardDomId(focusProgramId))
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setFocusProgramId(null);
+  }, [focusProgramId, selectedIds, loading]);
 
   const [focusCode, setFocusCode] = React.useState<string | null>(null);
 
@@ -181,7 +161,7 @@ function DegreeRoute() {
               {!loading && !hasPrograms && (
                 <EmptyHero
                   selectedIds={selectedIds}
-                  onAdd={addProgram}
+                  onAdd={requestProgram}
                 />
               )}
 
@@ -190,7 +170,7 @@ function DegreeRoute() {
                   <SummaryStrip
                     programs={selectedPrograms}
                     selectedIds={selectedIds}
-                    onAdd={addProgram}
+                    onAdd={requestProgram}
                   />
 
                   <NextCoursesPanel
@@ -203,7 +183,7 @@ function DegreeRoute() {
                     <ProgramCard
                       key={programKey(program.id)}
                       program={program}
-                      defaultExpanded={index === 0 || program.id === deepLinkId}
+                      defaultExpanded={index === 0 || program.id === focusProgramId}
                       graph={graph}
                       onOpenCourse={openCourse}
                     />
@@ -252,6 +232,15 @@ function DegreeRoute() {
           </div>
         </div>
 
+        {pendingProgram && (
+          <ProgramYearDialog
+            key={pendingProgram.id}
+            program={pendingProgram}
+            onCancel={() => setPendingProgram(null)}
+            onAdd={showProgram}
+          />
+        )}
+
         <PathSheet
           code={focusCode}
           courses={courseCatalog?.courses ?? null}
@@ -285,7 +274,7 @@ function EmptyHero({
   onAdd,
 }: {
   selectedIds: readonly string[];
-  onAdd: (programId: string) => void;
+  onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
   return (
     <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
@@ -322,7 +311,7 @@ function SummaryStrip({
 }: {
   programs: readonly DegreeProgram[];
   selectedIds: readonly string[];
-  onAdd: (programId: string) => void;
+  onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
   const completed = useCompletedCoursesStore((state) => state.courses);
   const inProgress = useInProgressCourseCodes();
@@ -406,7 +395,7 @@ function AddProgramPopover({
   onAdd,
 }: {
   selectedIds: readonly string[];
-  onAdd: (programId: string) => void;
+  onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(false);
 
@@ -424,7 +413,10 @@ function AddProgramPopover({
       >
         <ProgramPicker
           selectedIds={selectedIds}
-          onAdd={onAdd}
+          onAdd={(program) => {
+            setOpen(false);
+            onAdd(program);
+          }}
           autoFocus
           listClassName="max-h-64"
         />
