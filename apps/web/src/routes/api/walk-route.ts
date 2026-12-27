@@ -2,7 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import type {} from "@tanstack/react-start";
 
 import buildingsData from "@/data/buildings.json";
-import { BUILDING_DATA_VERSION } from "@/lib/buildings";
+import walkDoorsData from "@/data/walk-doors.json";
+import { BUILDING_DATA_VERSION, BUILDING_DOORS } from "@/lib/buildings";
+import { walkCandidates, type WalkPoint } from "@/lib/walk-doors";
 import { bindings } from "@/server/env";
 
 export interface BuildingRecord {
@@ -22,6 +24,28 @@ const BUILDINGS_BY_CODE = new Map<string, BuildingRecord>(
   (buildingsData as BuildingRecord[]).map((building) => [building.code, building]),
 );
 
+const WALK_DOOR_ROWS = new Map(
+  walkDoorsData.codes.map((code, index) => [code, { index, row: walkDoorsData.doors[index]! }]),
+);
+
+/**
+ * The doors the walk matrix timed this pair between, so the drawn route and the
+ * minutes agree. They are chosen when the matrix is built because OSRM's table
+ * service, which compares doors, takes seconds to answer.
+ */
+export function walkDoors(
+  origin: BuildingRecord,
+  destination: BuildingRecord,
+): { from: WalkPoint; to: WalkPoint } {
+  const { row } = WALK_DOOR_ROWS.get(origin.code)!;
+  const { index } = WALK_DOOR_ROWS.get(destination.code)!;
+
+  return {
+    from: walkCandidates(origin, BUILDING_DOORS)[Number(row[index * 2])]!,
+    to: walkCandidates(destination, BUILDING_DOORS)[Number(row[index * 2 + 1])]!,
+  };
+}
+
 export function lookupBuildingRecord(code: string): BuildingRecord | null {
   return BUILDINGS_BY_CODE.get(code.trim().toUpperCase()) ?? null;
 }
@@ -29,10 +53,7 @@ export function lookupBuildingRecord(code: string): BuildingRecord | null {
 const OSRM_BASE = "https://routing.openstreetmap.de/routed-foot/route/v1/foot";
 const OSRM_USER_AGENT = "better-ttb/1.0 (+https://ttb.evanyu.dev)";
 
-export function osrmRouteUrl(
-  origin: BuildingRecord,
-  destination: BuildingRecord,
-): string {
+export function osrmRouteUrl(origin: WalkPoint, destination: WalkPoint): string {
   return (
     `${OSRM_BASE}/${origin.lng},${origin.lat};${destination.lng},${destination.lat}` +
     `?overview=full&geometries=geojson&alternatives=false&steps=false`
@@ -81,7 +102,8 @@ export const Route = createFileRoute("/api/walk-route")({
         let route: WalkRoute;
 
         try {
-          const response = await fetch(osrmRouteUrl(origin, destination), {
+          const doors = walkDoors(origin, destination);
+          const response = await fetch(osrmRouteUrl(doors.from, doors.to), {
             headers: osrmRequestHeaders(),
           });
 

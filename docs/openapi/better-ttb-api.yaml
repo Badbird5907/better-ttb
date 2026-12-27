@@ -269,9 +269,12 @@ paths:
       description: |
         Returns the pedestrian walking route between two St. George buildings, sourced from the
         OSRM foot profile at `routing.openstreetmap.de` (FOSSGIS), over OpenStreetMap data (ODbL).
+        The route runs between the quickest pair of doors, so its duration and distance leave out
+        the walk inside each building.
 
         Coordinates are returned as `[lat, lng]` pairs (converted from OSRM's GeoJSON `lng,lat`
-        ordering). Results are cached permanently in KV under `route:v1:<from>:<to>` and served with
+        ordering). Results are cached permanently in KV under
+        `route:<building data version>:<from>:<to>` and served with
         `Cache-Control: public, max-age=31536000`, since campus walking geometry does not change.
       operationId: getRoute
       parameters:

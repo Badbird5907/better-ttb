@@ -196,6 +196,10 @@ straight-line estimates:
   classroom directory. New LSM-only buildings are geocoded through a cached,
   bounded Nominatim maintenance lookup; the deployed app does not contact these
   sources.
+- `apps/web/src/data/building-doors.json` lists the doors OpenStreetMap has mapped
+  for each building. A walk uses the quickest pair of doors, counting the walk
+  from the middle of each building to its door (`apps/web/src/lib/walk-doors.ts`).
+  Buildings without mapped doors start from their middle.
 - `tools/walk-matrix.json` (vendored to `apps/web/src/data/walk-matrix.json`) is
   a precomputed `codes × codes` matrix of foot-profile walking seconds between
   every UTSG building, generated from the OSRM foot profile at
@@ -203,7 +207,8 @@ straight-line estimates:
   into the generator's `walkSeconds` config; the `@better-ttb/generator` package
   stays data-free and falls back to a haversine estimate for unknown pairs.
 - The `/api/walk-route` worker route fetches live walking geometry from the same OSRM
-  service on demand and caches it permanently in KV (`route:v1:<from>:<to>`); the
+  service on demand and caches it permanently in KV
+  (`route:<building data version>:<from>:<to>`); the
   `/map` view draws these routes and falls back to a dashed straight line on
   failure.
 - UofT classes start 10 minutes after their listed time
