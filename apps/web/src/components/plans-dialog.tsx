@@ -208,6 +208,13 @@ function PlansManager({
     lastTickedRef.current = null;
   }
 
+  // Or it would come back with the next plan that is added.
+  React.useEffect(() => {
+    if (plans.length <= 1) {
+      stopTicking();
+    }
+  }, [plans.length]);
+
   const isTicking = ticked !== null;
 
   React.useEffect(() => {
