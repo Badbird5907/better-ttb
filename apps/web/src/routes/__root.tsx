@@ -71,9 +71,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         <PostHogProvider
           apiKey={import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN!}
           options={{
-            api_host: import.meta.env.DEV
-              ? "/ingest"
-              : import.meta.env.VITE_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com",
+            api_host: "/ingest",
             ui_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.startsWith("https://eu.")
               ? "https://eu.posthog.com"
               : "https://us.posthog.com",

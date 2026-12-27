@@ -1,6 +1,7 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 import type { Env } from "./server/env";
+import { proxyIngest } from "./server/ingest";
 import { createWorkerScraperDeps, runScheduledScrape } from "./server/scraper";
 
 const start = createServerEntry({
@@ -11,7 +12,7 @@ const start = createServerEntry({
 
 export default {
   fetch(request) {
-    return start.fetch(request);
+    return proxyIngest(request) ?? start.fetch(request);
   },
   scheduled(_controller, env, ctx) {
     ctx.waitUntil(
