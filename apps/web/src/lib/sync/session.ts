@@ -1,3 +1,4 @@
+import { identifyVisit } from "@/lib/ridge-client";
 import { cloud, SignedOutError } from "@/lib/sync/cloud";
 import {
   clearDevice,
@@ -96,12 +97,21 @@ export async function loadAccount(): Promise<AccountUser | null> {
       return null;
     }
 
-    const { user, methods } = (await response.json()) as {
+    const { user, methods, ridgeEnabled } = (await response.json()) as {
+      ridgeEnabled?: boolean;
       user: AccountUser | null;
       methods: { google: boolean; email: boolean };
     };
 
+    const previous = useAccountStore.getState();
     useAccountStore.setState({ user, methods, sessionStatus: "checked", expired: !user && readSyncRecord() !== null });
+
+    // First confirmed visit (including guests), then a fresh event on sign-in.
+    // Repeated account checks, plan sync and sign-out do not identify again.
+    const newSignIn = user && user.id !== previous.user?.id;
+    if (ridgeEnabled && (previous.sessionStatus === "loading" || newSignIn)) {
+      void identifyVisit(user?.id);
+    }
 
     if (user) {
       await checkNow();

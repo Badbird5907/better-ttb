@@ -14,6 +14,7 @@ export interface Env {
   /** The one origin people can sign in on. Unset only in local development. */
   AUTH_URL?: string;
   BETTER_AUTH_SECRET?: string;
+  RIDGE_SECRET_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** Sign-in codes come from this address. Email sign-in is off without it. */

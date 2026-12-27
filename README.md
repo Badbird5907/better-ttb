@@ -133,6 +133,34 @@ are set, the app has no sign-in and works from the browser alone:
 In `pnpm dev`, accounts live in `apps/web/.wrangler/local-accounts.sqlite` and
 sign-in codes are printed in the terminal.
 
+### Ridge browser identification (optional)
+
+Use the same **Live** environment for both [Ridge keys](https://useridge.dev/dashboard/api-keys).
+Allow `https://ttb.evanyu.dev` in [Projects](https://useridge.dev/dashboard/projects).
+This is the frontend origin configured by `AUTH_URL` in Alchemy. Both SDKs use
+`https://edge.useridge.dev`.
+
+- `VITE_PUBLIC_RIDGE_PUBLISHABLE_KEY` is the browser key with **Identify browsers**.
+  Set it in the Workers Builds environment at build time. The ignored local file
+  is `apps/web/.env.local`.
+- `RIDGE_SECRET_KEY` is the server key with **Verify proofs** and **Link accounts**.
+  Store it as an encrypted deploy secret for Alchemy, or in the ignored root
+  `.env` for a local Alchemy deployment. Alchemy binds it as a Worker secret.
+  Never put it in a Vite variable.
+
+After the first successful account check on each page load, guests produce an
+identification event only. Signed-in visits and subsequent sign-ins each get a
+fresh proof. The app posts only the proof and event ID to `/api/link-browser`.
+The Worker checks the existing Better Auth session, verifies the proof once
+against the configured origin, rejects replays and links the verified browser
+to the session user. Browser recognition never grants account access.
+The demo, local development server and previews skip identification.
+
+After deployment, open **Events** in the same Live environment to check the
+new identification. After signing in, check **Identities → Linked accounts**
+for the account association. The [Ridge quickstart](https://docs.useridge.dev/quickstart.md)
+describes permissions and troubleshooting.
+
 ### Pull request previews
 
 Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,

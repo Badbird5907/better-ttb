@@ -86,6 +86,12 @@ importers:
       '@tanstack/react-start':
         specifier: ^1.168.27
         version: 1.168.27(esbuild@0.28.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.1.5)(supports-color@10.2.2)(vite@8.1.4(@types/node@26.1.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.0))
+      '@useridge/api':
+        specifier: ^0.0.1
+        version: 0.0.1
+      '@useridge/js':
+        specifier: ^0.0.1
+        version: 0.0.1
       '@xyflow/react':
         specifier: ^12.11.2
         version: 12.11.2(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -2661,6 +2667,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@useridge/api@0.0.1':
+    resolution: {integrity: sha512-+Lpv/UaaWDa0isF01u+y1mlp+I/4ahYltTaw5v/z6OGehHdmaLOHolfmcz2SPri6Io+1B9jZsqdLUdgGM25oRw==}
+
+  '@useridge/js@0.0.1':
+    resolution: {integrity: sha512-CCKGVA1yVwGeeRg7rW3KH1eyoV9U4uUdEjDIMn8zKZ9IsWvZj6IbhyLh2GdmeBrAtZW7nzL6Tg/uG1I8BdJfYQ==}
+
   '@vitejs/plugin-react@6.0.3':
     resolution: {integrity: sha512-vmFvco5/QuC2f9Oj+wTk0+9XeDFkHxSamwZKYc7MxYwKICfvUvlMhqKI0VuICPltGqh1neqBKDvO4kes1ya8vg==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -4231,6 +4243,9 @@ packages:
 
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
+
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
   zustand@4.5.7:
     resolution: {integrity: sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==}
@@ -6585,6 +6600,12 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
+  '@useridge/api@0.0.1':
+    dependencies:
+      zod: 4.6.7
+
+  '@useridge/js@0.0.1': {}
+
   '@vitejs/plugin-react@6.0.3(vite@8.1.4(@types/node@26.1.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.0)(yaml@2.9.0))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
@@ -8026,6 +8047,8 @@ snapshots:
   zod@4.4.3: {}
 
   zod@4.6.6: {}
+
+  zod@4.6.7: {}
 
   zustand@4.5.7(@types/react@19.2.17)(react@19.2.7):
     dependencies:

@@ -19,7 +19,11 @@ export const Route = createFileRoute("/api/account")({
 
         const { user, cookies } = await getSignedInUser(request);
 
-        return respond({ user, methods }, cookies);
+        // Local development and previews must never send production events.
+        const ridgeEnabled = Boolean(
+          bindings.AUTH_URL && bindings.RIDGE_SECRET_KEY?.startsWith("sk_live_"),
+        );
+        return respond({ user, methods, ridgeEnabled }, cookies);
       },
     },
   },

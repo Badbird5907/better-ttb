@@ -144,9 +144,11 @@ export interface SignedInUser {
  */
 export async function getSignedInUser(
   request: Request,
+  { fresh = false } = {},
 ): Promise<{ user: SignedInUser | null; cookies: Headers }> {
   const session = await getAuth()?.api.getSession({
     headers: request.headers,
+    query: { disableCookieCache: fresh },
     returnHeaders: true,
   });
   const cookies = new Headers();

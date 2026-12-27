@@ -20,6 +20,7 @@ import { Route as ApiWaitlistHistoryRouteImport } from './routes/api/waitlist-hi
 import { Route as ApiShareRouteImport } from './routes/api/share'
 import { Route as ApiReferenceDataRouteImport } from './routes/api/reference-data'
 import { Route as ApiProfRatingRouteImport } from './routes/api/prof-rating'
+import { Route as ApiLinkBrowserRouteImport } from './routes/api/link-browser'
 import { Route as ApiLibraryRouteImport } from './routes/api/library'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiCourseHistoryRouteImport } from './routes/api/course-history'
@@ -86,6 +87,11 @@ const ApiProfRatingRoute = ApiProfRatingRouteImport.update({
   path: '/api/prof-rating',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLinkBrowserRoute = ApiLinkBrowserRouteImport.update({
+  id: '/api/link-browser',
+  path: '/api/link-browser',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLibraryRoute = ApiLibraryRouteImport.update({
   id: '/api/library',
   path: '/api/library',
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/api/course-history': typeof ApiCourseHistoryRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
+  '/api/link-browser': typeof ApiLinkBrowserRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
@@ -171,6 +178,7 @@ export interface FileRoutesByTo {
   '/api/course-history': typeof ApiCourseHistoryRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
+  '/api/link-browser': typeof ApiLinkBrowserRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
@@ -195,6 +203,7 @@ export interface FileRoutesById {
   '/api/course-history': typeof ApiCourseHistoryRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
+  '/api/link-browser': typeof ApiLinkBrowserRoute
   '/api/prof-rating': typeof ApiProfRatingRoute
   '/api/reference-data': typeof ApiReferenceDataRoute
   '/api/share': typeof ApiShareRouteWithChildren
@@ -220,6 +229,7 @@ export interface FileRouteTypes {
     | '/api/course-history'
     | '/api/health'
     | '/api/library'
+    | '/api/link-browser'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
@@ -243,6 +253,7 @@ export interface FileRouteTypes {
     | '/api/course-history'
     | '/api/health'
     | '/api/library'
+    | '/api/link-browser'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
@@ -266,6 +277,7 @@ export interface FileRouteTypes {
     | '/api/course-history'
     | '/api/health'
     | '/api/library'
+    | '/api/link-browser'
     | '/api/prof-rating'
     | '/api/reference-data'
     | '/api/share'
@@ -290,6 +302,7 @@ export interface RootRouteChildren {
   ApiCourseHistoryRoute: typeof ApiCourseHistoryRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiLibraryRoute: typeof ApiLibraryRoute
+  ApiLinkBrowserRoute: typeof ApiLinkBrowserRoute
   ApiProfRatingRoute: typeof ApiProfRatingRoute
   ApiReferenceDataRoute: typeof ApiReferenceDataRoute
   ApiShareRoute: typeof ApiShareRouteWithChildren
@@ -378,6 +391,13 @@ declare module '@tanstack/react-router' {
       path: '/api/prof-rating'
       fullPath: '/api/prof-rating'
       preLoaderRoute: typeof ApiProfRatingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/link-browser': {
+      id: '/api/link-browser'
+      path: '/api/link-browser'
+      fullPath: '/api/link-browser'
+      preLoaderRoute: typeof ApiLinkBrowserRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/library': {
@@ -488,6 +508,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCourseHistoryRoute: ApiCourseHistoryRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiLibraryRoute: ApiLibraryRoute,
+  ApiLinkBrowserRoute: ApiLinkBrowserRoute,
   ApiProfRatingRoute: ApiProfRatingRoute,
   ApiReferenceDataRoute: ApiReferenceDataRoute,
   ApiShareRoute: ApiShareRouteWithChildren,

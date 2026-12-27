@@ -64,6 +64,7 @@ const {
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
   AUTH_EMAIL_FROM,
+  RIDGE_SECRET_KEY,
 } = process.env;
 
 export const web = await TanStackStart("web", {
@@ -80,6 +81,7 @@ export const web = await TanStackStart("web", {
     AUTH_URL: "https://ttb.evanyu.dev",
     AUTH_RATE_LIMIT: authRateLimit,
     AUTH_EMAIL_RATE_LIMIT: authEmailRateLimit,
+    ...(RIDGE_SECRET_KEY && { RIDGE_SECRET_KEY: alchemy.secret(RIDGE_SECRET_KEY) }),
     ...(BETTER_AUTH_SECRET && {
       BETTER_AUTH_SECRET: alchemy.secret(BETTER_AUTH_SECRET),
     }),

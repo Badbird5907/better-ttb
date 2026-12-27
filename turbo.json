@@ -2,7 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
     "build": {
-      "env": ["VITE_PUBLIC_POSTHOG_PROJECT_TOKEN", "VITE_PUBLIC_POSTHOG_HOST"],
+      "env": ["VITE_PUBLIC_POSTHOG_PROJECT_TOKEN", "VITE_PUBLIC_POSTHOG_HOST", "VITE_PUBLIC_RIDGE_PUBLISHABLE_KEY"],
       "dependsOn": [
         "^build"
       ],
