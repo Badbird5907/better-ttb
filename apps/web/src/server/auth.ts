@@ -83,6 +83,15 @@ export function createAuth(
       : {},
     account: { encryptOAuthTokens: true },
     user: { deleteUser: { enabled: true } },
+    databaseHooks: {
+      user: {
+        update: {
+          // Accounts keep the email they were made with. Otherwise a new one at
+          // Google would be copied over, which fails if another account has it.
+          before: async () => ({ data: { email: undefined } }),
+        },
+      },
+    },
     plugins: methods.email
       ? [
           emailOTP({

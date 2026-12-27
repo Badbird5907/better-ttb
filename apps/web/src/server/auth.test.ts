@@ -149,9 +149,9 @@ describe("signing in with Google", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   /** Goes to Google and back, as someone whose picture there is `picture`. */
-  async function signInWithGoogle(picture: string) {
+  async function signInWithGoogle(picture: string, email = "a@b.ca") {
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-    const claims = { sub: "g1", email: "a@b.ca", email_verified: true, name: "A", picture };
+    const claims = { sub: "g1", email, email_verified: true, name: "A", picture };
 
     vi.stubGlobal("fetch", async () =>
       Response.json({
@@ -179,6 +179,20 @@ describe("signing in with Google", () => {
     expect((await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/new")))?.user.image).toBe(
       "https://lh3.googleusercontent.com/new",
     );
+  });
+
+  it("keeps the account's own email when the one at Google changes", async () => {
+    const before = await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/old"));
+    await post("/email-otp/send-verification-otp", { email: "taken@b.ca", type: "sign-in" });
+    await post("/sign-in/email-otp", { email: "taken@b.ca", otp: lastCode() });
+
+    const after = await whoami(await signInWithGoogle("https://lh3.googleusercontent.com/new", "taken@b.ca"));
+
+    expect(after?.user).toMatchObject({
+      id: before!.user.id,
+      email: "a@b.ca",
+      image: "https://lh3.googleusercontent.com/new",
+    });
   });
 
   it("adds the picture to an account made with an email code", async () => {
