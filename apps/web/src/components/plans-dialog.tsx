@@ -153,7 +153,9 @@ function PlansManager({ onClose }: { onClose: () => void }) {
   const [undoStep, setUndoStep] = React.useState<UndoStep | null>(null);
   const [importFailed, setImportFailed] = React.useState(false);
   /** The plans ticked for deletion, or null when the list isn't being ticked. */
-  const [ticked, setTicked] = React.useState<ReadonlySet<string> | null>(null);
+  const [tickedIds, setTicked] = React.useState<ReadonlySet<string> | null>(null);
+  // The last plan can't be deleted, so there is nothing to tick then.
+  const ticked = plans.length > 1 ? tickedIds : null;
   const lastTickedRef = React.useRef<string | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const backRef = React.useRef<HTMLButtonElement>(null);
@@ -311,7 +313,10 @@ function PlansManager({ onClose }: { onClose: () => void }) {
                   variant="ghost"
                   size="sm"
                   className="px-2.5"
-                  onClick={() => setTicked(new Set(allTicked ? [] : listed.map((plan) => plan.id)))}
+                  onClick={() => {
+                    setTicked(new Set(allTicked ? [] : listed.map((plan) => plan.id)));
+                    lastTickedRef.current = null;
+                  }}
                 >
                   {allTicked ? "Select none" : "Select all"}
                 </Button>

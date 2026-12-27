@@ -42,6 +42,8 @@ export function RenamePlanDialog({
 }
 
 function RenameForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
+  // Another tab or a sync can switch the open plan while this is being typed.
+  const [planId] = React.useState(plan.id);
   const [name, setName] = React.useState(plan.name);
 
   return (
@@ -51,7 +53,7 @@ function RenameForm({ plan, onDone }: { plan: Plan; onDone: () => void }) {
         event.preventDefault();
 
         if (name.trim()) {
-          usePlanStore.getState().renamePlan(plan.id, name);
+          usePlanStore.getState().renamePlan(planId, name);
           onDone();
         }
       }}
