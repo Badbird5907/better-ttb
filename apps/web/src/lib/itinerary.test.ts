@@ -65,11 +65,11 @@ describe("buildDayItinerary", () => {
     const transfer = itinerary.transfers[0]!;
     expect(transfer.gapMin).toBe(0);
     expect(transfer.walkMin).toBeGreaterThan(0);
-    // BA->MP is 285s (4.75 min) in the walk matrix.
-    expect(transfer.walkMin).toBeCloseTo(4.75, 1);
+    // BA->MP is 219s (3.65 min) in the walk matrix.
+    expect(transfer.walkMin).toBeCloseTo(3.65, 1);
     expect(itinerary.totalWalkMinutes).toBe(transfer.walkMin);
     // 10-min UofT grace turns a 0-min listed gap into a 10-min window, and the
-    // ~4.75-min BA->MP walk fits comfortably within it.
+    // ~3.65-min BA->MP walk fits comfortably within it.
     expect(transfer.graceGapMin).toBe(10);
     expect(transfer.severity).toBe("ok");
   });
@@ -90,7 +90,7 @@ describe("buildDayItinerary", () => {
       graceGapMin: 10,
       severity: "tight",
     });
-    expect(itinerary.transfers[0]!.walkMin).toBeCloseTo(11.7, 1);
+    expect(itinerary.transfers[0]!.walkMin).toBeCloseTo(12.2, 1);
   });
 
   it("classifies transfers as ok, warn, and tight", () => {

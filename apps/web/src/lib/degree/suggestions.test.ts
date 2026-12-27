@@ -170,7 +170,8 @@ describe("suggestCourses", () => {
 
   it.each([
     ["60% or higher in CSC148H1", "Needs 60% in CSC148H1"],
-    ["60% or higher in (CSC148H1/ CSC148H5)", "Check its prerequisites"],
+    ["60% or higher in (CSC148H1/ CSC148H5)", "Needs 60% in CSC148H1"],
+    ["A minimum grade of 78% is required in CSC148H1", "Check its prerequisites"],
   ])("explains the prerequisite %s", (prereq, check) => {
     const graded = [...courses, course("CSC258H1", "S", { prereq })];
     const pick = suggest({

@@ -2,26 +2,48 @@
  * One-off: build a walking-duration matrix for all UTSG buildings using the
  * FOSSGIS OSRM instance (foot profile). Output: tools/walk-matrix.json
  *   { version, generatedAt, source, codes: string[], seconds: number[][] }
- * seconds[i][j] = walk seconds from codes[i] to codes[j] (-1 = unroutable).
- * Chunked requests (sources x destinations <= ~85x85) to respect table limits,
+ * seconds[i][j] = walk seconds from codes[i] to codes[j] (-1 = unroutable),
+ * using the quickest doors and counting the walk inside each building. See
+ * apps/web/src/lib/walk-doors.ts.
+ * Also writes tools/walk-doors.json, the doors each time was measured between,
+ * so /api/walk-route draws the same walk:
+ *   { version, codes: string[], doors: string[] }
+ * doors[i] has two digits per destination: the door of codes[i], then the door
+ * of codes[j]. 0 is the middle of the building, and 1 is its first door in
+ * building-doors.json.
+ * Chunked requests (sources x destinations <= ~95x95) to respect table limits,
  * 1s pause between requests to be polite to the public server.
  */
 import { readFile, writeFile } from "node:fs/promises";
 
+import { indoorSeconds, quickestWalk, walkCandidates } from "../apps/web/src/lib/walk-doors.ts";
+
 const OSRM = "https://routing.openstreetmap.de/routed-foot/table/v1/foot/";
-const CHUNK = 85;
+const CHUNK = 95;
 
 const buildings = JSON.parse(
   await readFile(new URL("../apps/web/src/data/buildings.json", import.meta.url), "utf8"),
 );
+const doors = JSON.parse(
+  await readFile(new URL("../apps/web/src/data/building-doors.json", import.meta.url), "utf8"),
+);
 const codes = buildings.map((b) => b.code);
-const coords = buildings.map((b) => `${b.lng},${b.lat}`);
 const n = codes.length;
-console.log(`buildings: ${n}`);
 
-const seconds = Array.from({ length: n }, () => new Array(n).fill(-1));
+// Route between every candidate start: the middle of each building and its doors.
+const points = [];
+const candidates = buildings.map((b) =>
+  walkCandidates(b, doors).map((point) => points.push(point) - 1),
+);
+const coords = points.map((point) => `${point.lng},${point.lat}`);
+const routed = points.map(() => new Array(points.length).fill(null));
+const starts = [];
+console.log(`buildings: ${n}, starting points: ${points.length}`);
+
 const chunks = [];
-for (let i = 0; i < n; i += CHUNK) chunks.push([i, Math.min(i + CHUNK, n)]);
+for (let i = 0; i < points.length; i += CHUNK) {
+  chunks.push([i, Math.min(i + CHUNK, points.length)]);
+}
 
 for (const [srcStart, srcEnd] of chunks) {
   for (const [dstStart, dstEnd] of chunks) {
@@ -44,13 +66,35 @@ for (const [srcStart, srcEnd] of chunks) {
 
     data.durations.forEach((row, si) => {
       row.forEach((value, dj) => {
-        seconds[srcIdx[si]][dstIdx[dj]] = value == null ? -1 : Math.round(value);
+        routed[srcIdx[si]][dstIdx[dj]] = value;
       });
+    });
+    // OSRM moves each point to the nearest path, which is where the walk starts.
+    data.sources.forEach(({ location: [lng, lat] }, si) => {
+      starts[srcIdx[si]] = { lat, lng };
     });
     console.log(`chunk src[${srcStart}-${srcEnd}) x dst[${dstStart}-${dstEnd}) done`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 }
+
+const indoor = candidates.map((indexes, i) =>
+  indexes.map((index) => indoorSeconds(buildings[i], starts[index])),
+);
+const crowded = candidates.findIndex((indexes) => indexes.length > 10);
+if (crowded >= 0) throw new Error(`${codes[crowded]} has too many doors for one digit`);
+
+const walks = candidates.map((from, i) =>
+  candidates.map((to, j) =>
+    i === j
+      ? { from: 0, to: 0, seconds: 0 }
+      : quickestWalk(indoor[i], indoor[j], (a, b) => routed[from[a]][to[b]]),
+  ),
+);
+const seconds = walks.map((row) => row.map((walk) => (walk ? Math.round(walk.seconds) : -1)));
+const walkDoors = walks.map((row) =>
+  row.map((walk) => (walk ? `${walk.from}${walk.to}` : "00")).join(""),
+);
 
 // sanity: BA -> MP should be a short walk (2-6 min)
 const ba = codes.indexOf("BA");
@@ -75,4 +119,8 @@ await writeFile(
     seconds,
   }),
 );
-console.log("wrote tools/walk-matrix.json");
+await writeFile(
+  new URL("./walk-doors.json", import.meta.url),
+  `${JSON.stringify({ version: 1, codes, doors: walkDoors }, null, 1)}\n`,
+);
+console.log("wrote tools/walk-matrix.json and tools/walk-doors.json");

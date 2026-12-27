@@ -167,7 +167,7 @@ describe("walkFromPreviousBlock", () => {
       "MP",
     );
 
-    expect(walk).toEqual({ fromCode: "BA", minutes: 5 });
+    expect(walk).toEqual({ fromCode: "BA", minutes: 4 });
   });
 
   it("returns null when no previous block is close enough", () => {

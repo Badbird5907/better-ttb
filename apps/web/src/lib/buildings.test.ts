@@ -4,9 +4,11 @@ import buildingsData from "@/data/buildings.json";
 import matrixData from "@/data/walk-matrix.json";
 import {
   BUILDING_DATA_VERSION,
+  BUILDING_DOORS,
   BUILDING_INDEX,
   computeBuildingDataVersion,
 } from "@/lib/buildings";
+import { indoorSeconds } from "@/lib/walk-doors";
 import { lookupWalkSeconds, type WalkMatrix } from "@/lib/walk-matrix";
 
 interface BuildingRecord {
@@ -63,6 +65,41 @@ describe("vendored building geography", () => {
     expect(seconds).not.toBeNull();
     expect(seconds!).toBeGreaterThanOrEqual(10 * 60);
     expect(seconds!).toBeLessThanOrEqual(15 * 60);
+  });
+
+  it("keeps every mapped door on a known building", () => {
+    const byCode = new Map(buildings.map((building) => [building.code, building]));
+
+    Object.entries(BUILDING_DOORS).forEach(([code, doors]) => {
+      const building = byCode.get(code)!;
+
+      expect(building, code).toBeDefined();
+      expect(doors.length, code).toBeGreaterThan(0);
+      doors.forEach(([lat, lng]) => {
+        // Even Medical Sciences reaches less than two minutes from its middle.
+        expect(indoorSeconds(building, { lat: lat!, lng: lng! }), code).toBeLessThan(120);
+      });
+    });
+  });
+
+  it("walks through buildings instead of around them", () => {
+    // Before doors were mapped these took 226, 504 and 257 seconds.
+    expect(lookupWalkSeconds("MP", "MY")!).toBeLessThan(180);
+    expect(lookupWalkSeconds("MS", "UC")!).toBeLessThan(330);
+    expect(lookupWalkSeconds("LM", "MP")!).toBeLessThan(120);
+    // Crossing a building still takes time.
+    expect(lookupWalkSeconds("LM", "MP")!).toBeGreaterThan(60);
+  });
+
+  it("changes the route-cache version when a door changes", () => {
+    const point = [{ code: "MP", lat: 43.660912, lng: -79.39859 }];
+
+    expect(computeBuildingDataVersion(point, { MP: [[43.6607357, -79.3982189]] })).not.toBe(
+      computeBuildingDataVersion(point),
+    );
+    expect(computeBuildingDataVersion(point, { MY: [[43.6609084, -79.3968404]] })).toBe(
+      computeBuildingDataVersion(point),
+    );
   });
 
   it("changes the route-cache version when OH coordinates move", () => {

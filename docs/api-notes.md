@@ -62,6 +62,23 @@ Future terms should be configured from `GET /reference-data`, not guessed from t
 
 ## Buildings
 
+### Doors
+
+`apps/web/src/data/building-doors.json` holds the doors that OpenStreetMap maps for each building.
+Routing from a building's middle leaves by whichever path is nearest, which can be the wrong side:
+McLennan to Myhal went around McLennan and took twice as long. Building the walk matrix picks the
+quickest pair of starting points with `apps/web/src/lib/walk-doors.ts`, counting the straight-line
+walk from the middle to the door. It records the doors in `apps/web/src/data/walk-doors.json`, and
+`/api/walk-route` draws the route between them.
+
+`tools/refresh-building-doors.mjs` asks Overpass for building outlines and `entrance=*` nodes and
+writes a review artifact to `tools/building-doors.refreshed.json`. It keeps public doors that sit on
+the outline around the building's point, and skips emergency exits, garages, loading docks and
+private doors. To fix a wrong door, correct it in OpenStreetMap and refresh. `OVERPASS_URL` and
+`OVERPASS_USER_AGENT` can be overridden.
+
+### Locations
+
 The primary buildings dataset is vendored rather than loaded from any upstream service at runtime.
 The app reads `apps/web/src/data/buildings.json`; its map, generator, walk connector, and
 `/api/walk-route` validation all resolve building codes from that file.
@@ -104,9 +121,11 @@ Maintenance sequence:
 1. Run `pnpm buildings:refresh`.
 2. Review `tools/buildings.refreshed.json` and the printed resolution report.
 3. Copy the reviewed file to `apps/web/src/data/buildings.json`.
-4. Run `pnpm buildings:matrix`.
-5. Review and copy `tools/walk-matrix.json` to `apps/web/src/data/walk-matrix.json`.
-6. Run tests, typecheck, and build; the data tests require the building and matrix code lists to
+4. Run `pnpm buildings:doors`, review the printed changes, and copy
+   `tools/building-doors.refreshed.json` to `apps/web/src/data/building-doors.json`.
+5. Run `pnpm buildings:matrix`. It takes a few minutes.
+6. Review and copy `tools/walk-matrix.json` and `tools/walk-doors.json` to `apps/web/src/data/`.
+7. Run tests, typecheck, and build; the data tests require the building and matrix code lists to
    match exactly.
 
 Concept3D's observed public embedded key is `0001085cc708b9cef47080f064612ca5`. Treat it as unofficial and unstable.

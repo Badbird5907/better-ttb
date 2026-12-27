@@ -6,6 +6,7 @@ import {
   type ReqNode,
 } from "./ast";
 import { extractCourseCodes, parseRequisite } from "./parse";
+import { evaluateReq } from "./satisfies";
 
 function courseLeaves(node: ReqNode | null): Extract<ReqNode, { type: "course" }>[] {
   const leaves: Extract<ReqNode, { type: "course" }>[] = [];
@@ -51,6 +52,18 @@ function findNode(
   }
 
   return null;
+}
+
+/** Compact form of a tree, e.g. `all(A, any(B>=70, C))`. */
+function outline(node: ReqNode | null): string {
+  if (!node) return "none";
+  if (node.type === "course") {
+    return node.minGrade === undefined ? node.code : `${node.code}>=${node.minGrade}`;
+  }
+  if (node.type === "credits") return `credits[${node.raw}]`;
+  if (node.type === "text") return `text[${node.text}]`;
+  const label = { and: "all", or: "any", nOf: `${node.type === "nOf" ? node.n : ""}of` }[node.type];
+  return `${label}(${node.children.map(outline).join(", ")})`;
 }
 
 describe("parseRequisite", () => {
@@ -290,5 +303,93 @@ describe("parseRequisite", () => {
   it("collects course codes from the AST via helper", () => {
     const result = parseRequisite("CSC108H1/ CSC148H1");
     expect(collectCourseCodes(result.root)).toEqual(["CSC108H1", "CSC148H1"]);
+  });
+
+  describe("grades written before the courses they cover", () => {
+    // Copied from the catalog, including the zero-width spaces after some slashes.
+    const CSC311H1 =
+      "<p>CSC207H1/ CSC207H5/ CSCB07H3; MAT235H1/ MAT235Y1/\u200b MAT237Y1/\u200b MAT257Y1/ (minimum of 77% in MAT130H1/ MAT135H1 and MAT136H1)/ (minimum of 73% in MAT148H1/ minimum of 67% in MAT158H1 and minimum of 73% in MAT149H1/ minimum of 67% in MAT159H1)/ minimum of 73% in MAT137Y1/ minimum of 67% in MAT157Y1; MAT223H1/ MAT240H1; STA237H1/ STA247H1/ STA255H1/ STA257H1</p>";
+
+    it("parses CSC311H1 in full", () => {
+      const result = parseRequisite(CSC311H1);
+
+      expect(result.confidence).toBe("full");
+      expect(outline(result.root)).toBe(
+        "all(" +
+          "any(CSC207H1, CSC207H5, CSCB07H3), " +
+          "any(MAT235H1, MAT235Y1, MAT237Y1, MAT257Y1, " +
+          "all(any(MAT130H1>=77, MAT135H1>=77), MAT136H1>=77), " +
+          "all(any(MAT148H1>=73, MAT158H1>=67), any(MAT149H1>=73, MAT159H1>=67)), " +
+          "MAT137Y1>=73, MAT157Y1>=67), " +
+          "any(MAT223H1, MAT240H1), " +
+          "any(STA237H1, STA247H1, STA255H1, STA257H1))",
+      );
+    });
+
+    it("checks CSC311H1 against completed courses", () => {
+      const { root } = parseRequisite(CSC311H1);
+      const others = { CSC207H1: 80, MAT223H1: 80, STA237H1: 80 };
+
+      expect(evaluateReq(root, { ...others, MAT137Y1: 73 })).toBe("met");
+      expect(evaluateReq(root, { ...others, MAT137Y1: 72 })).toBe("unmet");
+      expect(evaluateReq(root, { ...others, MAT135H1: 77, MAT136H1: 77 })).toBe("met");
+      expect(evaluateReq(root, { ...others, MAT135H1: 90, MAT136H1: 76 })).toBe("unmet");
+    });
+
+    it.each([
+      [
+        "a bracketed group (CSC258H1)",
+        "(60% or higher in (CSC148H1/ CSC148H5), 60% or higher in (CSC165H1/ CSC240H1))/ 60% or higher in CSC111H1",
+        "any(all(any(CSC148H1>=60, CSC148H5>=60), any(CSC165H1>=60, CSC240H1>=60)), CSC111H1>=60)",
+      ],
+      [
+        "a list, up to the next comma (CSB434H1)",
+        "Minimum 75% in MAT136H1/ (MAT148H1, MAT149H1)/ MAT138H1, and minimum 75% in BIO271H1/ PSL300H1",
+        "all(any(MAT136H1>=75, all(MAT148H1>=75, MAT149H1>=75), MAT138H1>=75), any(BIO271H1>=75, PSL300H1>=75))",
+      ],
+      [
+        "only its own course when the options differ (CSC265H1)",
+        "minimum of 70% in CSC240H1/ (minimum of 85% in CSC236H1/ minimum of 85% in CSC236H5, MAT377H1/ STA237H1)",
+        "any(CSC240H1>=70, all(any(CSC236H1>=85, CSC236H5>=85), any(MAT377H1, STA237H1)))",
+      ],
+      [
+        "a bare percentage (MAT347Y1)",
+        "MAT257Y1/(85% in MAT247H1/MAT247H5)",
+        "any(MAT257Y1, MAT247H1>=85, MAT247H5>=85)",
+      ],
+      [
+        "but not a grade the course already states",
+        "minimum of 70% in MAT223H1/ MAT221H1 (80%)",
+        "any(MAT223H1>=70, MAT221H1>=80)",
+      ],
+    ])("covers %s", (_name, text, expected) => {
+      const result = parseRequisite(text);
+
+      expect(outline(result.root)).toBe(expected);
+      expect(result.confidence).toBe("full");
+    });
+
+    it("leaves a grade that isn't about a course as text", () => {
+      const result = parseRequisite("DRM101Y1; minimum 70% in required courses");
+
+      expect(outline(result.root)).toBe(
+        "all(DRM101Y1, text[minimum 70% in required courses])",
+      );
+    });
+  });
+
+  it("drops an 'and' that directly joins two requirements", () => {
+    const result = parseRequisite("ECO374H1/ ECO375H1 and ECO372H1");
+
+    expect(outline(result.root)).toBe("all(any(ECO374H1, ECO375H1), ECO372H1)");
+    expect(result.confidence).toBe("full");
+  });
+
+  it("keeps a course after ', and' out of a 'one of' list", () => {
+    const result = parseRequisite("one of BIO230H1/ BIO255H1, and PSL300H1");
+
+    const oneOf = findNode(result.root, (node) => node.type === "nOf");
+    expect(collectCourseCodes(oneOf)).toEqual(["BIO230H1", "BIO255H1"]);
+    expect(collectCourseCodes(result.root)).toContain("PSL300H1");
   });
 });

@@ -83,12 +83,12 @@ describe("WeekGrid", () => {
     const nextBlock = nextBackToBackBlock({ buildingCode: "MP", room: "MP 102" });
     const html = renderToStaticMarkup(React.createElement(WeekGrid, { blocks: [block, nextBlock] }));
 
-    expect(html).toContain("5 min");
-    expect(html).toContain("Walk BA -&gt; MP, ~5 min");
+    expect(html).toContain("4 min");
+    expect(html).toContain("Walk BA -&gt; MP, ~4 min");
     expect(html).toContain("text-white");
   });
 
-  it("renders the TL-to-BF back-to-back transfer as a red twelve-minute walk", () => {
+  it("renders the TL-to-BF back-to-back transfer as a red thirteen-minute walk", () => {
     const lawsonBlock: TimetableBlock = {
       ...block,
       id: "POL106H1:F:TUT:TUT1002:0",
@@ -116,14 +116,14 @@ describe("WeekGrid", () => {
       React.createElement(WeekGrid, { blocks: [lawsonBlock, bancroftBlock] }),
     );
 
-    expect(html).toContain("12 min");
-    expect(html).toContain("Walk TL -&gt; BF, ~12 min");
+    expect(html).toContain("13 min");
+    expect(html).toContain("Walk TL -&gt; BF, ~13 min");
     expect(html).toContain("text-red-400");
   });
 
   it.each([
-    ["SS", "7 min", "text-amber-400"],
-    ["AH", "15 min", "text-red-400"],
+    ["UC", "7 min", "text-amber-400"],
+    ["AH", "14 min", "text-red-400"],
   ])("uses the walking connector warning tone for %s", (buildingCode, label, toneClass) => {
     const nextBlock = nextBackToBackBlock({ buildingCode, room: `${buildingCode} 102` });
     const html = renderToStaticMarkup(React.createElement(WeekGrid, { blocks: [block, nextBlock] }));
