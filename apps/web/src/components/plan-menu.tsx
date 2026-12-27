@@ -2,6 +2,7 @@ import { usePostHog } from "@posthog/react";
 import { CalendarDays, ChevronDown, GitBranch, Layers2, Plus } from "lucide-react";
 import * as React from "react";
 
+import { SignInItem } from "@/components/more-menu";
 import { PlanLabel, PlansDialog } from "@/components/plans-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,6 +19,7 @@ import { buildIcsCalendar } from "@/lib/ics";
 import { describeVariation, groupPlans, mainPlanOf } from "@/lib/plan-variations";
 import { selectedSectionsFromPlan } from "@/lib/timetable";
 import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
+import { useAccountStore, useCanSignIn } from "@/stores/account";
 import { usePlanStore } from "@/stores/plan";
 
 /** Switches plans and starts new ones. Everything else is in the plans dialog. */
@@ -29,6 +31,8 @@ export function PlanMenu() {
   const createVariation = usePlanStore((state) => state.createVariation);
   const activePlan = useActivePlan();
   const coursesByKey = useCoursesByKey();
+  const signedIn = useAccountStore((state) => state.user !== null);
+  const canSignIn = useCanSignIn();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const mainPlan = mainPlanOf(plans, activePlan);
@@ -127,6 +131,12 @@ export function PlanMenu() {
             <CalendarDays />
             Export calendar (.ics)
           </DropdownMenuItem>
+          {canSignIn && !signedIn && (
+            <>
+              <DropdownMenuSeparator />
+              <SignInItem returnFocusRef={triggerRef} />
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

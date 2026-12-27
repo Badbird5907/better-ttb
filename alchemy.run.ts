@@ -2,6 +2,7 @@ import alchemy from "alchemy";
 import {
   D1Database,
   DOStateStore,
+  EmailSender,
   KVNamespace,
   RateLimit,
   TanStackStart,
@@ -19,6 +20,15 @@ const db = await D1Database("db", {
   adopt: true,
 });
 
+// Accounts and synced plans. Separate from the catalog so the scraper's bulk
+// writes never hold up a save, and kept even if this resource is removed.
+const accountsDb = await D1Database("accounts-db", {
+  name: "better-ttb-accounts",
+  migrationsDir: "apps/web/migrations-accounts",
+  adopt: true,
+  delete: false,
+});
+
 const kv = await KVNamespace("kv", {
   title: "better-ttb-kv",
   adopt: true,
@@ -32,6 +42,28 @@ const courseRefreshRateLimit = RateLimit({
   },
 });
 
+// Sign-in attempts, per address and per email. Loose, since a whole residence
+// can share one address.
+const authRateLimit = RateLimit({
+  namespace_id: 1003,
+  simple: { limit: 20, period: 60 },
+});
+
+// Sign-in emails, per recipient.
+const authEmailRateLimit = RateLimit({
+  namespace_id: 1004,
+  simple: { limit: 3, period: 60 },
+});
+
+// Each way to sign in turns on once its settings exist. With no
+// BETTER_AUTH_SECRET the app has no accounts and works from the browser alone.
+const {
+  BETTER_AUTH_SECRET,
+  GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET,
+  AUTH_EMAIL_FROM,
+} = process.env;
+
 export const web = await TanStackStart("web", {
   cwd: "apps/web",
   adopt: true,
@@ -42,6 +74,22 @@ export const web = await TanStackStart("web", {
     COURSE_REFRESH_RATE_LIMIT: courseRefreshRateLimit,
     SESSIONS: "20269,20271,20269-20271",
     ADMIN_TOKEN: alchemy.secret(process.env.ADMIN_TOKEN ?? ""),
+    ACCOUNTS_DB: accountsDb,
+    AUTH_URL: "https://ttb.evanyu.dev",
+    AUTH_RATE_LIMIT: authRateLimit,
+    AUTH_EMAIL_RATE_LIMIT: authEmailRateLimit,
+    ...(BETTER_AUTH_SECRET && {
+      BETTER_AUTH_SECRET: alchemy.secret(BETTER_AUTH_SECRET),
+    }),
+    ...(GOOGLE_CLIENT_ID &&
+      GOOGLE_CLIENT_SECRET && {
+        GOOGLE_CLIENT_ID,
+        GOOGLE_CLIENT_SECRET: alchemy.secret(GOOGLE_CLIENT_SECRET),
+      }),
+    ...(AUTH_EMAIL_FROM && {
+      AUTH_EMAIL_FROM,
+      EMAIL: EmailSender({ allowedSenderAddresses: [AUTH_EMAIL_FROM] }),
+    }),
   },
   crons: ["*/15 * * * *"],
   domains: [

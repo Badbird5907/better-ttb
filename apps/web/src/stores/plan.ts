@@ -579,10 +579,7 @@ export function migratePlanStoreState(
     return createInitialPlanState();
   }
 
-  const rawPlans = Array.isArray(persisted.plans) ? persisted.plans : [];
-  const plans = withValidVariations(
-    rawPlans.map(normalizePlan).filter((plan): plan is Plan => Boolean(plan)),
-  );
+  const plans = normalizePlans(persisted.plans);
 
   if (plans.length === 0) {
     return createInitialPlanState();
@@ -598,6 +595,15 @@ export function migratePlanStoreState(
     plans,
     activePlanId,
   };
+}
+
+/** The usable plans in a stored list, with broken links between them dropped. */
+export function normalizePlans(value: unknown): Plan[] {
+  const raw = Array.isArray(value) ? value : [];
+
+  return withValidVariations(
+    raw.map(normalizePlan).filter((plan): plan is Plan => Boolean(plan)),
+  );
 }
 
 function updatePlan(
@@ -1020,7 +1026,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function createId(): string {
+export function createId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }

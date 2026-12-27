@@ -192,9 +192,10 @@ function MapCanvas({
     return <div className="h-full w-full bg-background" />;
   }
 
+  // Isolated, because Leaflet's z-indexes go above our menus and dialogs.
   return (
     <React.Suspense fallback={<div className="h-full w-full bg-background" />}>
-      <div className="relative h-full w-full bg-background">
+      <div className="relative isolate h-full w-full bg-background">
         <CampusMap itinerary={itinerary} hoveredTransferIndex={hoveredTransferIndex} />
         {itinerary.markers.length === 0 && (
           <div className="pointer-events-none absolute inset-0 z-[500] flex items-center justify-center">

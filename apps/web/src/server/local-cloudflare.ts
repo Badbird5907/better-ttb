@@ -1,3 +1,7 @@
+import { fileURLToPath } from "node:url";
+
+import { createLocalD1 } from "./local-d1";
+
 interface StoredKvValue {
   value: string | ArrayBuffer;
   expiresAt: number | null;
@@ -15,6 +19,25 @@ export const env = {
   },
   SESSIONS: "20269,20271,20269-20271",
   ADMIN_TOKEN: "dev-admin-token",
+  ACCOUNTS_DB: createLocalD1(
+    process.env.VITEST
+      ? ":memory:"
+      : fileURLToPath(new URL("../../.wrangler/local-accounts.sqlite", import.meta.url)),
+    fileURLToPath(new URL("../../migrations-accounts", import.meta.url)),
+  ),
+  BETTER_AUTH_SECRET: "local-development-only-not-a-real-secret",
+  // Google sign-in needs real credentials, with
+  // http://localhost:<port>/api/auth/callback/google as a redirect URI.
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+  AUTH_EMAIL_FROM: "login@localhost",
+  EMAIL: {
+    /** Prints sign-in codes instead of sending them. */
+    async send({ to, subject }: EmailMessageBuilder): Promise<EmailSendResult> {
+      console.info(`[local email] to ${JSON.stringify(to)}: ${subject}`);
+      return { messageId: "local" };
+    },
+  },
 };
 
 export function waitUntil(promise: Promise<unknown>): void {

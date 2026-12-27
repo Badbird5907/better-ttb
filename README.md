@@ -18,6 +18,8 @@ Science course timetables, running on Cloudflare Workers.
   transfer warnings.
 - **Shared plans** (`/p/$id`) — read-only view of a shared plan.
 - Share links, plan files (JSON), and calendar (ICS) export from the header.
+- Optional accounts that sync plans, completed courses and programs between
+  devices. Signed out, everything stays in the browser.
 - Light / dark / system theme with no-flash startup.
 
 ## Setup
@@ -89,12 +91,31 @@ curl https://<your-worker>/api/admin/scrape \
 `GET /api/health` returns HTTP 503 when the catalog is older than 36 hours or
 an active scrape has not progressed for two hours.
 
+### Accounts
+
+Accounts use [Better Auth](https://www.better-auth.com) and their own D1
+database, `better-ttb-accounts`, which the deploy creates. Until these variables
+are set, the app has no sign-in and works from the browser alone:
+
+- `BETTER_AUTH_SECRET` turns accounts on. Generate it with
+  `openssl rand -base64 32` and keep it stable. It must be set along with at
+  least one of the two below.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` add Google. Create a web OAuth
+  client with `https://ttb.evanyu.dev/api/auth/callback/google` as an authorized
+  redirect URI.
+- `AUTH_EMAIL_FROM` (such as `login@evanyu.dev`) adds email codes and passwords.
+  First onboard its domain under Compute > Email Service > Email Sending in the
+  Cloudflare dashboard. Sending to anyone needs the Workers Paid plan.
+
+In `pnpm dev`, accounts live in `apps/web/.wrangler/local-accounts.sqlite` and
+sign-in codes are printed in the terminal.
+
 ### Pull request previews
 
 Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,
 which deploys a Worker preview with the `cf` CLI and
 `apps/web/cloudflare.config.ts`. Previews use the **live** database and KV
-namespace. Use Alchemy, not `cf deploy`, for production.
+namespace, and have no accounts. Use Alchemy, not `cf deploy`, for production.
 
 `apps/web` depends on v2 of `@cloudflare/vite-plugin` for `cf`, while Alchemy
 needs v1. Alchemy is therefore only installed at the workspace root, next to v1.
@@ -108,6 +129,23 @@ Complete catalogs are stored as versioned gzip blobs in KV. Per-course live
 refreshes and completed scrape pages are stored in D1 and delivered as catalog
 deltas, so updated rooms, meeting times, instructors, requisites, and enrolment
 data survive reload before the next complete catalog publication.
+
+### Syncing accounts
+
+Each account is one row in `library`: a JSON document and a revision number.
+D1 runs one query at a time, so saves are kept small and rare:
+
+- Edits go to localStorage right away and to the account 1.5 seconds after the
+  last one, as a single indexed write.
+- A save names the revision it was based on and only applies if that is still
+  current. Otherwise the server returns the newer version, the browser merges
+  the two against the last version they shared (`apps/web/src/lib/sync/library.ts`),
+  and it saves again.
+- Pages check for other devices' changes when they come into view and every 30
+  seconds while visible.
+
+The first sign-in in a browser adds what was already there to the account.
+Signing out clears the browser's copy.
 
 ### Walking distances and routes
 

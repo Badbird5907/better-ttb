@@ -17,7 +17,9 @@
         "../../packages/shared/src/index.ts"
       ]
     },
-    "noEmit": true
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false
   },
   "include": [
     "src/**/*.ts",
