@@ -110,7 +110,7 @@ an active scrape has not progressed for two hours.
 ### Accounts
 
 Accounts use [Better Auth](https://www.better-auth.com) and their own D1
-database, `better-ttb-accounts`, which the deploy creates. Until these variables
+database, `better-ttb-accounts-enam`, in Eastern North America. Until these variables
 are set, the app has no sign-in and works from the browser alone:
 
 - `BETTER_AUTH_SECRET` turns accounts on. Generate it with

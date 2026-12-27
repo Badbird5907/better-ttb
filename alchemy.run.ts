@@ -14,6 +14,7 @@ const app = await alchemy("better-ttb", {
   stateStore: (scope) => new DOStateStore(scope),
 });
 
+// Already in ENAM. Alchemy rejects adding a location hint after creation.
 const db = await D1Database("db", {
   name: "better-ttb-db",
   migrationsDir: "apps/web/migrations",
@@ -22,8 +23,9 @@ const db = await D1Database("db", {
 
 // Accounts and synced plans. Separate from the catalog so the scraper's bulk
 // writes never hold up a save, and kept even if this resource is removed.
-const accountsDb = await D1Database("accounts-db", {
-  name: "better-ttb-accounts",
+const accountsDb = await D1Database("accounts-db-enam", {
+  name: "better-ttb-accounts-enam",
+  primaryLocationHint: "enam",
   migrationsDir: "apps/web/migrations-accounts",
   adopt: true,
   delete: false,
