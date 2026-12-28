@@ -1,4 +1,4 @@
-import { ArrowUpRight, Download, GraduationCap } from "lucide-react";
+import { ArrowUpRight, Download } from "lucide-react";
 
 const TIMETABLE_URL = "https://acorn.utoronto.ca/sws/#/timetable-and-exams";
 
@@ -18,8 +18,9 @@ export function AcornGuide() {
       >
         {/* A diagram of the relevant ACORN controls, without any account data. */}
         <div aria-hidden="true" className="overflow-hidden rounded-lg bg-[#e6e6e6] font-sans text-[#333] outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10">
-          <div className="flex items-center gap-2 bg-[#043969] px-3 py-1.5 text-xs font-bold text-white">
-            <GraduationCap className="size-4" /> ACORN
+          <div className="flex items-center gap-5 bg-[#043969] px-2.5 py-1.5 text-xs font-bold text-white">
+            <img src="/uoft-logo.svg" alt="" width="65" height="24" className="h-6 w-auto" />
+            ACORN
           </div>
           <div className="flex">
             <div className="w-[24%] min-w-[76px] shrink-0 bg-[#333] py-3 text-[9px] text-white">
