@@ -38,7 +38,7 @@ export default function StartPlanDialog({ source, onClose, returnFocusRef }: {
           </DialogDescription>
         </DialogHeader>
         {importing
-          ? <PlanStarter source="acorn" program={null} onFinish={onClose} />
+          ? <PlanStarter source="acorn" program={null} onFinish={(created) => onClose(created)} />
           : <CurriculumPicker onClose={onClose} />}
       </DialogContent>
     </Dialog>

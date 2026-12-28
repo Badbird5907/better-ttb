@@ -1,11 +1,12 @@
 import type { DegreeProgram } from "@better-ttb/shared";
+import { usePostHog } from "@posthog/react";
 import { ArrowLeft, ArrowRight, Check, Layers } from "lucide-react";
 import * as React from "react";
 
 import { PROGRAM_TYPE_LABELS } from "@/components/degree/program-meta";
 import { FacultyArt } from "@/components/faculty-art";
-import { useSetupWrite } from "@/components/first-visit";
-import { PlanStarter } from "@/components/plan-starter";
+import { type SetupSource, useSetupWrite } from "@/components/first-visit";
+import { PlanStarter, type SetupMethod } from "@/components/plan-starter";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -31,26 +32,58 @@ const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
 const STEPS = ["Faculty", "Program", "Timetable"];
 
-export default function FirstVisitDialog({ onDismiss, returnFocusRef }: {
+export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: {
+  source: SetupSource;
   onDismiss: (created?: boolean) => void;
   returnFocusRef: React.RefObject<HTMLElement | null>;
 }) {
   const [faculty, setFaculty] = React.useState<Faculty | null>(null);
   const [program, setProgram] = React.useState<DegreeProgram | null>(null);
+  const [method, setMethod] = React.useState<SetupMethod>("blank");
   const [step, setStep] = React.useState(0);
   const title = React.useRef<HTMLHeadingElement>(null);
   const panel = React.useRef<HTMLDivElement>(null);
   const write = useSetupWrite();
+
+  const posthog = usePostHog();
+  const [wizardId] = React.useState(() => crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-"));
+  const lastStep = React.useRef<number | null>(null);
+  // Only send the choices relevant to the visible step. Never include search
+  // terms, program names, file metadata, courses or free-form input.
+  const context = React.useMemo(() => ({
+    wizard_id: wizardId,
+    source,
+    step: STEPS[step]!.toLowerCase(),
+    ...(step >= 1 && { faculty }),
+    ...(step === 2 && { program_type: program?.type, method }),
+  }), [wizardId, source, step, faculty, program, method]);
+
+  React.useEffect(() => {
+    // Count revisits, but don't count a re-render or Strict Mode's effect replay.
+    if (lastStep.current === step) return;
+    const previous = lastStep.current;
+    lastStep.current = step;
+    if (previous === null) posthog.capture("setup_wizard_opened", context);
+    posthog.capture("setup_wizard_step_viewed", {
+      ...context,
+      ...(previous !== null && { from_step: STEPS[previous]!.toLowerCase() }),
+    });
+  }, [context, posthog, step]);
 
   React.useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0;
     if (step !== 1) title.current?.focus({ preventScroll: true });
   }, [step]);
 
-  function submit(created: boolean) {
+  function submit(created: boolean, year: number | undefined) {
     if (!faculty || !program) return;
     write(() => useTermStore.getState().setFaculty(faculty));
     write(() => useDegreePlanStore.getState().addProgram(program.id));
+    posthog.capture("setup_wizard_completed", {
+      ...context,
+      plan_created: created,
+      ...(year && { year_of_study: year }),
+    });
     onDismiss(created);
   }
 
@@ -58,11 +91,13 @@ export default function FirstVisitDialog({ onDismiss, returnFocusRef }: {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onDismiss();
+        if (open) return;
+        posthog.capture("setup_wizard_dismissed", context);
+        onDismiss();
       }}
     >
       <DialogContent
-        className="flex h-dvh max-w-full flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[min(92dvh,48rem)] sm:max-w-[min(94vw,66rem)] sm:rounded-2xl sm:border [&_[data-slot=dialog-close]]:-m-2.5 [&_[data-slot=dialog-close]]:rounded-md [&_[data-slot=dialog-close]]:p-3 [&_[data-slot=dialog-close]]:hover:bg-accent"
+        className="ph-no-capture ph-mask flex h-dvh max-w-full flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[min(92dvh,48rem)] sm:max-w-[min(94vw,66rem)] sm:rounded-2xl sm:border [&_[data-slot=dialog-close]]:-m-2.5 [&_[data-slot=dialog-close]]:rounded-md [&_[data-slot=dialog-close]]:p-3 [&_[data-slot=dialog-close]]:hover:bg-accent"
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
@@ -149,13 +184,25 @@ export default function FirstVisitDialog({ onDismiss, returnFocusRef }: {
             )}
             {faculty && step === 1 && (
               <ProgramSearch faculty={faculty} selected={program?.id} onSelect={(choice) => {
+                if (program?.id !== choice.id) setMethod("blank");
                 setProgram(choice);
                 setStep(2);
               }} />
             )}
             {program && (
               <div hidden={step !== 2}>
-                <PlanStarter key={program.id} program={program} onFinish={submit} />
+                <PlanStarter
+                  key={program.id}
+                  program={program}
+                  method={method}
+                  onMethodChange={(next) => {
+                    setMethod(next);
+                    posthog.capture("setup_wizard_method_changed", {
+                      ...context, previous_method: method, method: next,
+                    });
+                  }}
+                  onFinish={submit}
+                />
               </div>
             )}
           </div>

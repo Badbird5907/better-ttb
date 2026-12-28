@@ -14,6 +14,9 @@ import StartPlanDialog from "./start-plan-dialog";
 import { FirstVisit } from "./first-visit";
 import { MoreMenu } from "./more-menu";
 
+const analytics = vi.hoisted(() => ({ capture: vi.fn() }));
+vi.mock("@posthog/react", () => ({ usePostHog: () => analytics }));
+
 const failures = vi.hoisted(() => new Set<string>());
 const saved = vi.hoisted(() => new Map<string, string>());
 vi.mock("@/lib/demo/mode", async (importOriginal) => ({
@@ -34,6 +37,7 @@ const submit = () =>
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 
 beforeEach(async () => {
+  analytics.capture.mockClear();
   failures.clear();
   saved.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -70,6 +74,35 @@ async function expectDismissed() {
   await React.act(() => root.render(<FirstVisit key="next-visit" />));
   expect(dialog()).toBeNull();
 }
+
+it("tracks each visible step once per visit, including backtracking, then records an explicit close", async () => {
+  const { capture } = analytics;
+  const id = capture.mock.calls[0]?.[1].wizard_id;
+  expect(id).toBeTruthy();
+  expect(dialog()?.classList.contains("ph-no-capture")).toBe(true);
+  await click('button[value="APSC"]');
+  await click('[data-value="AECIVBASC"]');
+  await click('input[value="acorn"]');
+  await click('button[aria-label="Back"]');
+  await click('[data-value="AECIVBASC"]');
+  await click('[data-slot="dialog-close"]');
+  await expectDismissed();
+
+  const common = { wizard_id: id, source: "first_visit" };
+  const faculty = { ...common, step: "faculty" };
+  const program = { ...common, step: "program", faculty: "APSC" };
+  const timetable = { ...program, step: "timetable", program_type: "engineering" };
+  expect(capture.mock.calls).toEqual([
+    ["setup_wizard_opened", faculty],
+    ["setup_wizard_step_viewed", faculty],
+    ["setup_wizard_step_viewed", { ...program, from_step: "faculty" }],
+    ["setup_wizard_step_viewed", { ...timetable, from_step: "program", method: "blank" }],
+    ["setup_wizard_method_changed", { ...timetable, previous_method: "blank", method: "acorn" }],
+    ["setup_wizard_step_viewed", { ...program, from_step: "timetable" }],
+    ["setup_wizard_step_viewed", { ...timetable, from_step: "program", method: "acorn" }],
+    ["setup_wizard_dismissed", { ...timetable, method: "acorn" }],
+  ]);
+});
 
 it("ignores outside clicks, taps and Escape, then remembers closing without saving", async () => {
   expect(submit()).toBeUndefined();
@@ -115,6 +148,7 @@ it("resets the program on faculty change and adds only the submitted choice", as
   await React.act(() => submit().click());
   await expectDismissed();
   expect(useTermStore.getState().faculty).toBe("APSC");
+  expect(JSON.stringify(analytics.capture.mock.calls)).not.toMatch(/cs major|ASMAJ1689|AEELEBASC/);
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["ASMAJ1165@2025-26", "AEELEBASC"]);
 });
 
@@ -167,6 +201,10 @@ it("imports a mixed timetable from Arts & Science without changing the previous 
     { courseCode: "ECE244H1", sectionCode: "F", chosen: { LEC: "LEC0101" } },
   ]);
   expect(useTermStore.getState().term).toBe("fall");
+  expect(analytics.capture).toHaveBeenLastCalledWith("setup_wizard_completed", expect.objectContaining({
+    faculty: "ARTSC", method: "acorn", plan_created: true,
+  }));
+  expect(JSON.stringify(analytics.capture.mock.calls)).not.toMatch(/CSC108|ECE244|LEC0101/);
 });
 
 it("previews an Engineering year and creates flexible pins only on submit", async () => {
@@ -181,6 +219,9 @@ it("previews an Engineering year and creates flexible pins only on submit", asyn
     { courseCode: "ECE244H1", sectionCode: "F", chosen: {} },
   ]);
   expect(useTermStore.getState().engineeringYear).toBe(2);
+  expect(analytics.capture).toHaveBeenLastCalledWith("setup_wizard_completed", expect.objectContaining({
+    method: "curriculum", year_of_study: 2, plan_created: true,
+  }));
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["AEELEBASC"]);
 });
 
@@ -294,6 +335,7 @@ it("preserves the draft when revisiting the same program and saves only on Submi
 
 it("accepts one dropped .ics file from the standalone ACORN guide", async () => {
   await click('[data-slot="dialog-close"]');
+  analytics.capture.mockClear();
   const onClose = vi.fn();
   await React.act(() => root.render(<StartPlanDialog source="acorn" onClose={onClose} />));
   expect(get("a").textContent).toContain("Open ACORN");
@@ -318,6 +360,7 @@ it("accepts one dropped .ics file from the standalone ACORN guide", async () => 
   const create = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Create plan")!;
   await React.act(() => create.click());
   expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
+  expect(analytics.capture).not.toHaveBeenCalled();
 });
 
 it("reopens setup from More without resetting the current plan or first-visit preference", async () => {
@@ -355,4 +398,10 @@ it("reopens setup from More without resetting the current plan or first-visit pr
   expect(useTermStore.getState().faculty).toBe("APSC");
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["ASMAJ1165@2025-26", "AECIVBASC"]);
   expect(activePlanFromState(usePlanStore.getState())).toEqual(original);
+  const opens = analytics.capture.mock.calls.filter(([event]) => event === "setup_wizard_opened");
+  expect(opens.map(([, props]) => props.source)).toEqual(["first_visit", "more_menu", "more_menu"]);
+  expect(new Set(opens.map(([, props]) => props.wizard_id)).size).toBe(3);
+  expect(analytics.capture).toHaveBeenLastCalledWith("setup_wizard_completed", expect.objectContaining({
+    wizard_id: opens[2]![1].wizard_id, source: "more_menu", method: "blank", plan_created: false,
+  }));
 });

@@ -61,6 +61,17 @@ map, and separate tab storage. Account sync and link sharing are disabled.
 Turn it off to return to your own plans. You can resume the demo in the same
 tab, reset its sample data, or start with an empty demo to test onboarding.
 
+### Setup wizard analytics
+
+In PostHog, group events by `wizard_id` for one opening and use `source` to
+separate `first_visit` from `more_menu`. The funnel starts at
+`setup_wizard_opened`. Each `setup_wizard_step_viewed` records the visible
+step and, on navigation, `from_step`. Backtracking can repeat a step.
+`setup_wizard_method_changed` records switches between `blank`, `acorn` and
+`curriculum`. Use the final `method` on `setup_wizard_completed` to include
+people who kept the default. `setup_wizard_dismissed` means an explicit ×.
+Closing the browser can leave an opening without either outcome.
+
 ## Setup
 
 This repo uses pnpm (pinned via the `packageManager` field). If pnpm isn't on
