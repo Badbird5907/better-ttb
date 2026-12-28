@@ -8,7 +8,11 @@ The University of Toronto Timetable Builder API is available server-side at `htt
 
 ## Pagination and scraping
 
-`POST /getPageableCourses` has a server-side `pageSize` hard cap of 20. A full ARTSC Fall-Winter scrape for `20269`, `20271`, and `20269-20271` is about 3,751 courses, or roughly 188 page requests.
+`POST /getPageableCourses` has a server-side `pageSize` hard cap of 20. A combined ARTSC and APSC Fall-Winter scrape for `20269`, `20271`, and `20269-20271` is about 4,285 offerings, or 215 page requests. Each run keeps the same division filter across pages.
+
+Engineering elective tags are in `breadths` under `org.code === "APSC"` with `breadthTypes[].kind === "ELECTIVE"`. They apply across teaching faculties. For scheduling, the client groups simultaneous Engineering room bookings and displays one full-year pin for the two unscheduled PEY400Y1 rows. Enrolment predictions and program suggestions remain Arts & Science only.
+
+The [Engineering Calendar program feed](https://engineering.calendar.utoronto.ca/jsonapi/node/programs) is separate from the timetable API. The degree importer reads the curriculum tables in `field_completion_req` and identifies programs by `field_post_code`. Students can keep both faculties’ programs in one workspace.
 
 The scraper runs in D1-backed chunks:
 

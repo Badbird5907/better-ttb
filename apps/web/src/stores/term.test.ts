@@ -29,6 +29,28 @@ describe("useTermStore", () => {
     expect((await loadStore()).getState().term).toBe("winter");
   });
 
+  it("keeps the faculty across reloads and upgrades existing term preferences", async () => {
+    storage.set(KEY, JSON.stringify({ state: { term: "fall", searchBothTerms: true }, version: 1 }));
+    const store = await loadStore();
+    expect(store.getState().faculty).toBe("ARTSC");
+    store.getState().setFaculty("APSC");
+    expect((await loadStore()).getState()).toMatchObject({
+      faculty: "APSC", term: "fall", searchBothTerms: true,
+    });
+  });
+
+  it("preserves another tab's setup when a stale tab changes its term or search", async () => {
+    const stale = await loadStore();
+    const setup = await loadStore();
+    setup.getState().setFaculty("APSC");
+    setup.getState().setEngineeringYear(3);
+    stale.getState().setTerm("fall");
+    stale.getState().setSearchBothTerms(true);
+    expect((await loadStore()).getState()).toMatchObject({
+      faculty: "APSC", engineeringYear: 3, term: "fall", searchBothTerms: true,
+    });
+  });
+
   it("remembers the chosen term over the date", async () => {
     (await loadStore()).getState().setTerm("fall");
 

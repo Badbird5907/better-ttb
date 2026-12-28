@@ -1,8 +1,10 @@
-import { CircleUserRound, GraduationCap, MoreHorizontal, Share2 } from "lucide-react";
+import { CircleUserRound, GraduationCap, ListRestart, MoreHorizontal, Share2 } from "lucide-react";
 import * as React from "react";
 
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { describeSync } from "@/components/account/sync-label";
+import { useReopenSetup } from "@/components/first-visit";
+import { FacultyOptions } from "@/components/faculty-menu";
 import { CompletedCoursesDialog } from "@/components/completed-courses-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { THEMES, isTheme, type Theme } from "@/lib/theme";
+import { useTermStore } from "@/stores/term";
 import { useTheme } from "@/lib/use-theme";
 import { useAccountStore, useCanSignIn } from "@/stores/account";
 
@@ -35,6 +38,9 @@ export function MoreMenu({
   sharing?: boolean;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const reopenSetup = useReopenSetup();
+  const faculty = useTermStore((state) => state.faculty);
+  const setFaculty = useTermStore((state) => state.setFaculty);
   const { theme, setTheme } = useTheme();
   const user = useAccountStore((state) => state.user);
   const sync = useAccountStore((state) => state.sync);
@@ -108,6 +114,17 @@ export function MoreMenu({
             <GraduationCap />
             Completed courses
           </DropdownMenuItem>
+          {reopenSetup && (
+            <DropdownMenuItem onSelect={() => reopenSetup(buttonRef.current)}>
+              <ListRestart />
+              Reopen setup wizard
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            Faculty
+          </DropdownMenuLabel>
+          <FacultyOptions value={faculty} onChange={setFaculty} />
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Theme

@@ -14,10 +14,13 @@ import {
   CURRENT_CALENDAR,
   programInYear,
   type CalendarYear,
+  type CatalogKey,
+  isEngineeringProgram,
 } from "./calendar";
 
 interface ArchiveEntry {
-  code: string;
+  code: string | null;
+  slug?: string;
   title: string;
   page: number;
   completionHtml: string;
@@ -32,8 +35,9 @@ function archivedProgram(
   source: string,
 ): DegreeProgram {
   const { code, title, page, completionHtml, enrolmentHtml } = entry;
-  const type = parseProgramCode(code)?.type ?? inferProgramType(title);
-  if (!type || !Number.isInteger(page) || page < 1 || !completionHtml) {
+  const key = code ?? entry.slug;
+  const type = (code && parseProgramCode(code)?.type) || inferProgramType(title);
+  if (!key || !type || !Number.isInteger(page) || page < 1 || !completionHtml) {
     throw new Error(`Invalid archived program in ${year}: ${code}`);
   }
 
@@ -44,12 +48,12 @@ function archivedProgram(
   const getCompletion = () =>
     (completion ??= parseCompletionRequirements(completionHtml));
   return {
-    id: programInYear(code, year),
+    id: programInYear(key, year),
     code,
     title,
     ...parseProgramTitle(title),
     type,
-    slug: code.toLowerCase(),
+    slug: key.toLowerCase(),
     sections: [],
     changed: "",
     url: `${source}#page=${page}`,
@@ -69,17 +73,22 @@ function archivedProgram(
   };
 }
 
-async function fetchCatalog(year: CalendarYear): Promise<Catalog> {
-  if (!CALENDAR_YEARS.includes(year)) throw new Error("Unsupported calendar year");
-  const current = year === CURRENT_CALENDAR;
-  const response = await fetch(current ? "/programs.json" : `/programs/${year}.json`);
+const CATALOG_KEYS: readonly CatalogKey[] = [...CALENDAR_YEARS, "engineering"];
+
+async function fetchCatalog(year: CatalogKey): Promise<Catalog> {
+  if (!CATALOG_KEYS.includes(year)) throw new Error("Unsupported calendar year");
+  const current = year === CURRENT_CALENDAR || year === "engineering";
+  const response = await fetch(year === CURRENT_CALENDAR ? "/programs.json" : `/programs/${year}.json`);
   if (!response.ok) throw new Error(`Calendar request failed (${response.status})`);
   const data = (await response.json()) as
     ProgramCatalog | { year: string; source: string; programs: ArchiveEntry[] };
   if (!Array.isArray(data?.programs) || !data.programs.length) {
     throw new Error("Invalid program catalogue");
   }
-  if (current && "version" in data && data.version === 1) return data;
+  if (current && "version" in data && data.version === 1 &&
+      data.programs.every((p) => isEngineeringProgram(p.id) === (year === "engineering"))) {
+    return data;
+  }
   if (
     !current &&
     "year" in data &&
@@ -100,12 +109,12 @@ type CatalogState =
   { status: "loading" | "error"; catalog: null } | { status: "ready"; catalog: Catalog };
 
 const loading = { status: "loading", catalog: null } as const;
-const empty = new Map<CalendarYear, CatalogState>();
+const empty = new Map<CatalogKey, CatalogState>();
 let catalogs = empty;
-const requests = new Map<CalendarYear, Promise<Catalog>>();
+const requests = new Map<CatalogKey, Promise<Catalog>>();
 const listeners = new Set<() => void>();
 
-function publish(year: CalendarYear, state: CatalogState) {
+function publish(year: CatalogKey, state: CatalogState) {
   catalogs = new Map(catalogs).set(year, state);
   listeners.forEach((notify) => notify());
 }
@@ -113,7 +122,7 @@ function publish(year: CalendarYear, state: CatalogState) {
 /** Each edition is a separate static asset. Coalesce simultaneous requests and
  * keep failed downloads retryable without losing other years' programs. */
 export function loadProgramCatalog(
-  year: CalendarYear = CURRENT_CALENDAR,
+  year: CatalogKey = CURRENT_CALENDAR,
 ): Promise<Catalog> {
   const existing = requests.get(year);
   if (existing) return existing;
@@ -143,21 +152,21 @@ function subscribe(notify: () => void) {
   return () => listeners.delete(notify);
 }
 
-export function useProgramCatalogs(years: readonly CalendarYear[]) {
+export function useProgramCatalogs(years: readonly CatalogKey[]) {
   const snapshot = React.useSyncExternalStore(
     subscribe,
     () => catalogs,
     () => empty,
   );
-  const key = CALENDAR_YEARS.filter((year) => years.includes(year)).join(",");
+  const key = CATALOG_KEYS.filter((year) => years.includes(year)).join(",");
   React.useEffect(() => {
-    for (const year of CALENDAR_YEARS) {
+    for (const year of CATALOG_KEYS) {
       if (key.includes(year)) void loadProgramCatalog(year).catch(() => {});
     }
   }, [key]);
   return snapshot;
 }
 
-export function useProgramCatalog(year: CalendarYear = CURRENT_CALENDAR): CatalogState {
+export function useProgramCatalog(year: CatalogKey = CURRENT_CALENDAR): CatalogState {
   return useProgramCatalogs([year]).get(year) ?? loading;
 }

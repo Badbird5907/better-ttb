@@ -55,6 +55,10 @@ function creditRule(raw: string): Threshold[] | null {
   return rule;
 }
 
+export function canEvaluateCredits(raw: string): boolean {
+  return creditRule(raw) !== null;
+}
+
 /** Each "including" threshold counts only courses eligible for its parent.
  * A course contributes to both totals, never twice to the same threshold. */
 export function creditProgress(

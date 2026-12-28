@@ -48,15 +48,8 @@ export function isCancelled(section: Section): boolean {
   return section.cancelInd === "Y";
 }
 
-export function isAsyncSection(section: Section): boolean {
-  return section.tbaInd === "Y" || section.meetingTimes.length === 0;
-}
-
 export function activeMeetings(section: Section): MeetingTime[] {
-  if (isAsyncSection(section)) {
-    return [];
-  }
-
+  // TBA can apply to just one term of a full-year section.
   return section.meetingTimes.filter(
     (meeting) => meeting.end.millisofday > meeting.start.millisofday,
   );
@@ -109,13 +102,25 @@ export function repetitionsCanConflict(a: MeetingTime, b: MeetingTime): boolean 
 }
 
 /** Full-year sections list each term's meetings separately, by session code. */
-export function meetingRunsInTerm(meeting: MeetingTime, term: Term): boolean {
+function meetingTerm(meeting: MeetingTime) {
   try {
-    const session = parseSessionCode(meeting.sessionCode);
-    return session.term === "year" || session.term === term;
+    return parseSessionCode(meeting.sessionCode).term;
   } catch {
-    return true;
+    // An unknown session cannot safely rule out an overlap in either term.
+    return "year";
   }
+}
+
+export function meetingRunsInTerm(meeting: MeetingTime, term: Term): boolean {
+  const session = meetingTerm(meeting);
+  return session === "year" || session === term;
+}
+
+export function meetingsShareTerm(first: MeetingTime, second: MeetingTime): boolean {
+  if (first.sessionCode === second.sessionCode) return true;
+  const a = meetingTerm(first);
+  const b = meetingTerm(second);
+  return a === "year" || b === "year" || a === b;
 }
 
 export function isFullSection(section: Section): boolean {
@@ -123,13 +128,7 @@ export function isFullSection(section: Section): boolean {
 }
 
 export function sectionDeliveryModes(section: Section): DeliveryMode[] {
-  const modes = new Set(section.deliveryModes.map((deliveryMode) => deliveryMode.mode));
-
-  if (isAsyncSection(section)) {
-    modes.add("ASYNC");
-  }
-
-  return [...modes];
+  return [...new Set(section.deliveryModes.map(({ mode }) => mode))];
 }
 
 export function sectionInstructorText(section: Section): string {

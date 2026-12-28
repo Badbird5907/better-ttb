@@ -5,10 +5,10 @@ import type {
   TtbPageableCoursesResponse,
 } from "@better-ttb/shared";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createLocalD1 } from "./local-d1";
-import { readCatalogManifest } from "./catalog-storage";
+import { getCatalogResponse, readCatalogManifest } from "./catalog-storage";
 import {
   abandonActiveRun,
   runScheduledScrape,
@@ -38,7 +38,7 @@ describe("D1-backed catalog scraper", () => {
     const options = { sessions: ["20269"] };
     expect((await runScheduledScrape(options, deps))?.status).toBe("running");
     expect((await runScheduledScrape(options, deps))?.status).toBe("complete");
-    const manifest = await readCatalogManifest(kv, options.sessions);
+    const manifest = await readCatalogManifest(kv, options.sessions, db);
     const json = await gunzip(kv.binaryStore.get(manifest!.active.key)!);
     expect(manifest?.active.uncompressedBytes).toBe(new TextEncoder().encode(json).length);
     expect(JSON.parse(json).courses).toEqual(courses);
@@ -59,6 +59,112 @@ describe("D1-backed catalog scraper", () => {
     expect(await db.prepare("SELECT COUNT(*) AS n FROM enrolment_snapshots").first("n")).toBe(521);
   });
 
+  it.each([true, false])("rejects a late KV writer after lease takeover (reset %s)", async (reset) => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const kv = new MemoryKv();
+    const sessions = ["20269"];
+    const deps = {
+      db, kv, fetchImpl: createPageFetch([makePage(makeCourses(1, 2), 2, 1)]),
+      now: () => new Date("2026-07-10T12:00:00Z"),
+    };
+    const put = kv.put.bind(kv);
+    vi.spyOn(kv, "put").mockImplementationOnce(async (key, value) => {
+      const later = () => new Date("2026-07-10T12:03:00Z");
+      if (reset) expect(await abandonActiveRun(db, sessions, later())).toBe("abandoned");
+      const successor = await runScrapeChunk({ sessions }, {
+        ...deps, now: later, fetchImpl: createPageFetch([makePage(makeCourses(1, 5), 5, 1)]),
+      });
+      expect(successor.status).toBe("complete");
+      await put(key, value);
+    });
+    expect((await runScrapeChunk({ sessions }, deps)).status).toBe("busy");
+    const response = await getCatalogResponse(kv, sessions, new Request("https://example.test/api/catalog"), db);
+    expect(response?.headers.get("etag")).toBe(reset ? 'W/"catalog-2"' : 'W/"catalog-1"');
+    expect(await response?.json()).toMatchObject({ total: reset ? 5 : 2, scrapedAt: "2026-07-10T12:03:00.000Z" });
+    expect(kv.binaryStore.size).toBe(1);
+  });
+
+  it("abandons an invalidated page without losing the snapshot or counting a failure", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const kv = new MemoryKv();
+    const sessions = ["20269"];
+    const deps = {
+      db, kv, fetchImpl: createPageFetch([makePage(makeCourses(1, 2), 2, 1)]),
+      now: () => new Date("2026-07-10T12:00:00Z"),
+      sleep: async () => undefined,
+    };
+    await runScheduledScrape({ sessions }, deps);
+    const first = await readCatalogManifest(kv, sessions, db);
+    const now = () => new Date("2026-07-10T17:00:00Z");
+    const result = await runScheduledScrape({ sessions }, {
+      ...deps, now, fetchImpl: createPageFetch([
+        makePage(makeCourses(1, 20), 25, 1), makePage([], 0, 2),
+      ]),
+    });
+    expect(result).toMatchObject({ status: "abandoned", cursor: null });
+    expect(await db.prepare("SELECT status, failure_count FROM scrape_runs WHERE id = 2").first())
+      .toEqual({ status: "abandoned", failure_count: 0 });
+    expect(await readCatalogManifest(kv, sessions, db)).toEqual(first);
+    expect((await runScheduledScrape({ sessions }, { ...deps, now }))?.status).toBe("complete");
+    const latest = await readCatalogManifest(kv, sessions, db);
+    expect(latest?.previous).toEqual(first?.active);
+    expect(latest?.active.etag).toBe("catalog-3");
+  });
+
+  it("retries a short page without publishing a truncated catalogue", async () => {
+    const sessions = ["20269"];
+    const db = new MemoryD1();
+    const kv = new MemoryKv();
+    const deps = makeDeps(db, kv, createPageFetch([
+      makePage(makeCourses(1, 12), 25, 1),
+    ]));
+    await expect(runScrapeChunk({ sessions }, deps)).rejects.toThrow("Incomplete timetable page 1");
+    expect(db.runs.get(1)?.pages_done).toBe(0);
+    expect(kv.binaryStore.size).toBe(0);
+    const retry = await runScrapeChunk({ sessions, maxPages: 2 }, {
+      ...deps,
+      fetchImpl: createPageFetch([
+        makePage(makeCourses(1, 20), 25, 1),
+        makePage(makeCourses(21, 5), 25, 2),
+      ]),
+    });
+    expect(retry.status).toBe("complete");
+    expect(db.courses.size).toBe(25);
+  });
+
+  it.each([5, 20, 0])(
+    "retries publication without fetching another page for a total of %i courses",
+    async (total) => {
+      const sessions = ["20269"];
+      const db = new MemoryD1();
+      const kv = new MemoryKv();
+      const courses = makeCourses(1, total);
+      const fetchImpl = vi.fn(createPageFetch([makePage(courses, total, 1)]));
+      const deps = makeDeps(db, kv, fetchImpl);
+      vi.spyOn(kv, "put").mockRejectedValueOnce(new Error("KV unavailable"));
+
+      await expect(runScrapeChunk({ sessions }, deps)).rejects.toThrow("KV unavailable");
+      expect(db.runs.get(1)).toMatchObject({
+        status: "running",
+        pages_done: 1,
+        total_courses: total,
+        lease_expires_at: null,
+      });
+
+      expect(await runScrapeChunk({ sessions }, deps)).toEqual({
+        status: "complete",
+        pagesDone: 0,
+        total,
+        cursor: null,
+      });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(db.runs.get(1)?.status).toBe("complete");
+      const manifest = await readCatalogManifest(kv, sessions, db);
+      const json = await gunzip(kv.binaryStore.get(manifest!.active.key)!);
+      expect(JSON.parse(json).courses).toEqual(courses);
+    },
+  );
+
   it("resumes a leased run and publishes a compressed catalog", async () => {
     const sessions = ["20269"];
     const db = new MemoryD1();
@@ -78,7 +184,7 @@ describe("D1-backed catalog scraper", () => {
     expect(second.status).toBe("complete");
     expect(db.runs.get(1)?.status).toBe("complete");
 
-    const manifest = await readCatalogManifest(kv, sessions);
+    const manifest = await readCatalogManifest(kv, sessions, db);
     expect(manifest?.active).toMatchObject({ total: 25, encoding: "gzip" });
     const compressed = kv.binaryStore.get(manifest!.active.key);
     expect(compressed?.byteLength).toBeGreaterThan(0);
@@ -392,7 +498,7 @@ describe("D1-backed catalog scraper", () => {
     expect((JSON.parse(row!.data_json) as Course).sections[0]?.currentEnrolment).toBe(
       99,
     );
-    const manifest = await readCatalogManifest(kv, ["20269"]);
+    const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(
       await gunzip(kv.binaryStore.get(manifest!.active.key)!),
     ) as { courses: Course[] };
@@ -434,6 +540,75 @@ describe("D1-backed catalog scraper", () => {
     );
   });
 
+  it("denies the legacy lease query on released and expired combined checkpoints", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const sessions = ["20269"];
+    const kv = new MemoryKv();
+    const courses = [
+      ...makeCourses(1, 20),
+      { ...makeCourse(21), faculty: { code: "APSC", name: "Engineering" } },
+    ];
+    const deps = {
+      db, kv,
+      fetchImpl: createPageFetch([
+        makePage(courses.slice(0, 20), 21, 1),
+        makePage(courses.slice(20), 21, 2),
+      ]),
+      now: () => new Date("2026-07-10T12:00:00Z"),
+    };
+    const first = await runScrapeChunk({ sessions, maxPages: 1 }, deps);
+    const runId = first.cursor!.runId;
+
+    // The deployed ARTSC-only Worker attempts this exact UPDATE after reading
+    // the active row. No RETURNING row means it exits busy before fetching.
+    const attemptedAt = "2026-07-10T12:03:00.000Z";
+    const legacyClaim = db.prepare(`UPDATE scrape_runs
+      SET lease_expires_at = ?, last_attempt_at = ?
+      WHERE id = ? AND status = 'running'
+        AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+      RETURNING *`).bind("2026-07-10T12:05:00.000Z", attemptedAt, runId, attemptedAt);
+    expect(await legacyClaim.first()).toBeNull();
+
+    await db.prepare(`UPDATE scrape_runs SET lease_expires_at = ?,
+      lease_generation = lease_generation + 1 WHERE id = ?`)
+      .bind("2026-07-10T12:02:00Z", runId).run();
+    expect(await legacyClaim.first()).toBeNull();
+    expect(await db.prepare("SELECT pages_done, lease_expires_at FROM scrape_runs WHERE id = ?")
+      .bind(runId).first()).toEqual({ pages_done: 1, lease_expires_at: "2026-07-10T12:02:00Z" });
+
+    deps.now = () => new Date(attemptedAt);
+    expect((await runScrapeChunk({ sessions }, deps)).status).toBe("complete");
+    const manifest = await readCatalogManifest(kv, sessions, db);
+    const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));
+    expect(catalog.courses).toEqual(courses);
+  });
+
+  it("finishes an old ARTSC pass before requesting the combined catalog from page one", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    await db.prepare(`INSERT INTO scrape_runs (started_at, pages_done, status, sessions)
+      VALUES ('2026-07-10T11:00:00Z', 1, 'running', '20269')`).run();
+    const requests: unknown[] = [];
+    const engineering = { ...makeCourse(2), faculty: { code: "APSC", name: "Engineering" } };
+    const kv = new MemoryKv();
+    const fetchImpl: TtbFetch = async (_, init) => {
+      const body = JSON.parse(String(init.body));
+      requests.push({ divisions: body.divisions, page: body.page });
+      return createPageResponse(body.page === 2
+        ? makePage([makeCourse(1)], 21, 2)
+        : makePage([makeCourse(1), engineering], 2, 1));
+    };
+    const deps = { db, kv, fetchImpl };
+    await runScrapeChunk({ sessions: ["20269"] }, deps);
+    await runScrapeChunk({ sessions: ["20269"] }, deps);
+    expect(requests).toEqual([
+      { divisions: ["ARTSC"], page: 2 },
+      { divisions: ["ARTSC", "APSC"], page: 1 },
+    ]);
+    const manifest = await readCatalogManifest(kv, ["20269"], db);
+    const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));
+    expect(catalog.courses).toEqual([makeCourse(1), engineering]);
+  });
+
   it("accumulates divisional indicators between chunks", async () => {
     const db = new MemoryD1();
     const kv = new MemoryKv();
@@ -450,7 +625,7 @@ describe("D1-backed catalog scraper", () => {
     const deps = makeDeps(db, kv, fetchImpl);
     await runScrapeChunk({ sessions: ["20269"], maxPages: 1 }, deps);
     await runScrapeChunk({ sessions: ["20269"], maxPages: 1 }, deps);
-    const manifest = await readCatalogManifest(kv, ["20269"]);
+    const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(
       await gunzip(kv.binaryStore.get(manifest!.active.key)!),
     ) as { divisionalEnrolmentIndicators: DivisionalEnrolmentIndicators };
@@ -598,6 +773,7 @@ class MemoryD1 implements ScraperDatabase {
       lease_expires_at: null,
       trigger_source: "manual",
       indicators_json: null,
+      divisions: "ARTSC",
       ...partial,
     };
     this.runs.set(id, row);
@@ -622,6 +798,9 @@ class MemoryStatement implements ScraperStatement {
       await this.db.beforeActiveRunRead?.();
       return (this.findRuns(String(this.values[0]), "running")[0] ?? null) as T | null;
     }
+    if (query.startsWith("SELECT catalog_manifest FROM scrape_runs")) {
+      return (this.findRuns(String(this.values[0]), "complete").find((run) => run.catalog_manifest) ?? null) as T | null;
+    }
     if (query.startsWith("SELECT * FROM scrape_runs WHERE sessions = ? AND status = 'complete'")) {
       return (this.findRuns(String(this.values[0]), "complete")[0] ?? null) as T | null;
     }
@@ -642,6 +821,7 @@ class MemoryStatement implements ScraperStatement {
         started_at: String(this.values[0]),
         sessions,
         trigger_source: String(this.values[2]),
+        divisions: String(this.values[3]),
       }) as T;
     }
     if (query.startsWith("UPDATE scrape_runs SET lease_expires_at = ?, last_attempt_at = ?")) {
@@ -765,16 +945,17 @@ class MemoryStatement implements ScraperStatement {
       return d1Result<T>([], 1);
     }
     if (query.startsWith("UPDATE scrape_runs SET finished_at = ?, pages_done = ?")) {
-      const run = this.requireRun(Number(this.values[3]));
+      const run = this.requireRun(Number(this.values[4]));
       if (
         run.status !== "running" ||
-        run.lease_expires_at !== String(this.values[4])
+        run.lease_expires_at !== String(this.values[5])
       ) {
         return d1Result<T>([], 0);
       }
       run.finished_at = String(this.values[0]);
       run.pages_done = Number(this.values[1]);
       run.total_pages = Number(this.values[2]);
+      run.catalog_manifest = this.values[3] as string | null;
       run.status = "complete";
       run.lease_expires_at = null;
       return d1Result<T>([], 1);

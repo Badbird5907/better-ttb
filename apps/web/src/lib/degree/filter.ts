@@ -1,7 +1,7 @@
 import type { DegreeProgram, ProgramType } from "@better-ttb/shared";
 
 /**
- * Client-side search over the 411 calendar programs.
+ * Client-side search over the selected calendar.
  *
  * The whole catalogue is in memory, so this is a plain scored scan rather than
  * an index — it runs per keystroke, so the scoring is deliberately cheap (a
@@ -32,6 +32,14 @@ export interface ProgramSearchEntry {
   initials: string;
 }
 
+const PROGRAM_ALIASES: Readonly<Record<string, string>> = {
+  chrm: "as chrm aschrm",
+  AEELEBASC: "ece",
+  AECPEBASC: "ece compeng",
+  AEESCBASE: "engsci",
+  AEENGBASC: "trackone",
+};
+
 const WORD_SPLIT = /[^a-z0-9]+/;
 
 /** Precomputes the lowercased haystacks. Do this once per catalogue load. */
@@ -42,11 +50,15 @@ export function buildProgramIndex(
     const name = program.name.toLowerCase();
     const words = name.split(WORD_SPLIT).filter((word) => word.length > 0);
 
+    // Shared focuses have one calendar entry and a code per parent program.
+    const focusCodes = !program.code && program.type === "focus"
+      ? program.enrolmentRawHtml?.match(/\bASFOC\d{4}[A-Z0-9]*\b/gi) ?? []
+      : [];
     return {
       program,
       name,
       code: (program.code ?? "").toLowerCase(),
-      sections: program.sections.join(" ").toLowerCase(),
+      sections: [...program.sections, ...focusCodes, PROGRAM_ALIASES[program.id] ?? ""].join(" ").toLowerCase(),
       words,
       initials: words.map((word) => word[0] ?? "").join(""),
     };
@@ -105,8 +117,8 @@ export interface ProgramFilterResult {
 }
 
 /**
- * Filters by type, then by query. An empty query lists everything (name order);
- * otherwise every whitespace-separated token must match somewhere.
+ * An empty query lists degrees first, then other programs by name.
+ * Every search token must match somewhere in the entry.
  */
 export function filterPrograms(
   index: readonly ProgramSearchEntry[],
@@ -133,7 +145,9 @@ export function filterPrograms(
 
   scored.sort(
     (left, right) =>
-      left.score - right.score || left.entry.name.localeCompare(right.entry.name),
+      left.score - right.score ||
+      Number(right.entry.program.type === "engineering") - Number(left.entry.program.type === "engineering") ||
+      left.entry.name.localeCompare(right.entry.name),
   );
 
   return {
@@ -150,6 +164,7 @@ export function countProgramsByType(
   const tokens = tokenizeQuery(query);
   const counts: Record<ProgramTypeFilter, number> = {
     all: 0,
+    engineering: 0,
     specialist: 0,
     major: 0,
     minor: 0,

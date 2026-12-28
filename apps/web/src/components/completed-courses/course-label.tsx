@@ -1,10 +1,10 @@
-import { creditWeightForCode, formatCredits } from "./utils";
+import { creditWeightForCode, formatCredits, useCreditWeights } from "./utils";
 
 const USUAL_CREDITS = 0.5;
 
 /** A course's full name, followed by its credit only when that's unusual. */
 export function CourseName({ code, name }: { code: string; name: string | null }) {
-  const credits = creditWeightForCode(code);
+  const credits = creditWeightForCode(code, useCreditWeights());
 
   return (
     <>

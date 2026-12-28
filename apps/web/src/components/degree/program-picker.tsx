@@ -27,6 +27,7 @@ import { formatCredits, PROGRAM_TYPE_LABELS } from "./program-meta";
 /** Rendering more than this many rows makes typing feel laggy. */
 const RESULT_LIMIT = 50;
 
+const ENGINEERING_FILTERS: readonly ProgramTypeFilter[] = ["all", "engineering", "major", "minor", "certificate"];
 const TYPE_FILTERS: readonly ProgramTypeFilter[] = ["all", ...PROGRAM_TYPES];
 
 /**
@@ -35,12 +36,14 @@ const TYPE_FILTERS: readonly ProgramTypeFilter[] = ["all", ...PROGRAM_TYPES];
  * `@/lib/degree/filter`.
  */
 export function ProgramPicker({
+  engineering,
   selectedIds,
   onAdd,
   autoFocus = false,
   listClassName,
   className,
 }: {
+  engineering: boolean;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
   autoFocus?: boolean | undefined;
@@ -48,7 +51,8 @@ export function ProgramPicker({
   className?: string | undefined;
 }): React.ReactElement {
   const [year, setYear] = React.useState<CalendarYear>(CURRENT_CALENDAR);
-  const { status, catalog } = useProgramCatalog(year);
+  const edition = engineering ? "engineering" : year;
+  const { status, catalog } = useProgramCatalog(edition);
   const index = React.useMemo(
     () => (catalog ? buildProgramIndex(catalog.programs) : null),
     [catalog],
@@ -81,7 +85,18 @@ export function ProgramPicker({
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <CalendarSelect year={year} onChange={setYear} />
+        {engineering ? (
+          <a
+            className="text-xs font-medium underline underline-offset-4"
+            href="https://engineering.calendar.utoronto.ca/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {calendarLabel(CURRENT_CALENDAR)} Engineering Calendar
+          </a>
+        ) : (
+          <CalendarSelect year={year} onChange={setYear} />
+        )}
         {year !== CURRENT_CALENDAR && (
           <span className="text-[11px] text-muted-foreground">Archived programs</span>
         )}
@@ -91,7 +106,7 @@ export function ProgramPicker({
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search programs, like “cs major”"
+          placeholder={engineering ? "Search Engineering programs" : "Search programs, like “cs major”"}
           className="h-9 pl-8"
           disabled={status !== "ready"}
           autoFocus={autoFocus}
@@ -100,7 +115,7 @@ export function ProgramPicker({
       </div>
 
       <div className="flex flex-wrap gap-1">
-        {TYPE_FILTERS.map((value) => {
+        {(engineering ? ENGINEERING_FILTERS : TYPE_FILTERS).map((value) => {
           const active = value === type;
           const count = counts?.[value] ?? 0;
 
@@ -148,7 +163,7 @@ export function ProgramPicker({
             <button
               type="button"
               className="underline underline-offset-2"
-              onClick={() => void loadProgramCatalog(year).catch(() => {})}
+              onClick={() => void loadProgramCatalog(edition).catch(() => {})}
             >
               Try again
             </button>

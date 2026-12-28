@@ -30,6 +30,8 @@ export type BreadthCredits = Record<BreadthCategory, number>;
 export interface BreadthIndex {
   /** Course code -> its categories. Empty means it has none. */
   listed: ReadonlyMap<string, readonly BreadthCategory[]>;
+  /** Catalog weights override the H/Y convention, including zero-credit courses. */
+  weights?: ReadonlyMap<string, number>;
   /** Subject -> the category nearly all of its courses are in, if there is one. */
   usual: ReadonlyMap<string, BreadthCategory>;
 }
@@ -43,26 +45,32 @@ export function isBreadthCategory(value: unknown): value is BreadthCategory {
 
 /** The calendar's own list wins; the timetable's tags cover what it leaves out. */
 export function courseBreadth(course: Course): BreadthCategory[] {
-  const listed = (course.cmCourseInfo?.breadthRequirements ?? []).map((entry) =>
-    Number(entry.match(/\(([1-5])\)/)?.[1]),
-  );
-  const tagged = getCourseBreadthCodes(course).map((code) => Number(code.slice(-1)));
-  const categories = listed.some(isBreadthCategory) ? listed : tagged;
-
-  return [...new Set(categories.filter(isBreadthCategory))].sort();
+  return getCourseBreadthCodes(course)
+    .map((code) => Number(code.slice(-1)))
+    .filter(isBreadthCategory);
 }
 
 export function buildBreadthIndex(courses: readonly Course[]): BreadthIndex {
   const listed = new Map<string, readonly BreadthCategory[]>();
+  const weights = new Map<string, number>();
+  const conflicting = new Set<string>();
 
   for (const course of courses) {
-    // Fall and winter offerings of one course can be tagged unevenly.
-    if (!listed.get(course.code)?.length) {
-      listed.set(course.code, courseBreadth(course));
+    const { code, maxCredit } = course;
+    weights.set(code, maxCredit);
+    const categories = courseBreadth(course);
+    const previous = listed.get(code);
+    if (!previous?.length) {
+      listed.set(code, categories);
+    } else if (categories.length && previous.join() !== categories.join()) {
+      // Special topics can change category by term. A code alone can't tell
+      // us which offering the student took, so let them place it.
+      conflicting.add(code);
     }
   }
 
-  return { listed, usual: usualCategories(listed) };
+  for (const code of conflicting) listed.delete(code);
+  return { listed, weights, usual: usualCategories(listed) };
 }
 
 const MIN_COURSES_FOR_USUAL = 5;
@@ -107,7 +115,11 @@ export function breadthOf(
   index: BreadthIndex,
   assignments: BreadthAssignments,
 ): readonly BreadthCategory[] | undefined {
-  const category = assignments[code] ?? index.usual.get(courseSubject(code) ?? "");
+  // Only infer a subject default for courses outside the catalog. A known
+  // course missing from "listed" has conflicting categories across terms.
+  const category =
+    assignments[code] ??
+    (index.weights?.has(code) ? undefined : index.usual.get(courseSubject(code) ?? ""));
 
   return (
     index.listed.get(code) ??
@@ -119,9 +131,8 @@ export function breadthOf(
 export function breadthContribution(
   code: string,
   categories: readonly BreadthCategory[],
+  weight = courseCreditWeight(code) ?? 0,
 ): Array<[BreadthCategory, number]> {
-  const weight = courseCreditWeight(code) ?? 0;
-
   if (weight === 1 && categories.length > 1) {
     return categories.slice(0, 2).map((category) => [category, 0.5]);
   }
@@ -133,10 +144,11 @@ export function addBreadth(
   credits: BreadthCredits,
   code: string,
   categories: readonly BreadthCategory[],
+  weight?: number,
 ): BreadthCredits {
   const next = { ...credits };
 
-  for (const [category, amount] of breadthContribution(code, categories)) {
+  for (const [category, amount] of breadthContribution(code, categories, weight)) {
     next[category] += amount;
   }
 
@@ -188,7 +200,7 @@ export function evaluateBreadth(
     if (categories === undefined) {
       unplaced.push(code);
     } else {
-      credits = addBreadth(credits, code, categories);
+      credits = addBreadth(credits, code, categories, index.weights?.get(code));
     }
   }
 

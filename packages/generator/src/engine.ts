@@ -1,7 +1,7 @@
 import type { Section, TeachMethod } from "@better-ttb/shared";
 import { selectionSatisfiesLinkage } from "@better-ttb/shared";
 
-import { conflictsBetweenSections, meetingsConflict } from "./conflicts";
+import { meetingsConflict } from "./conflicts";
 import {
   buildEvaluationContext,
   evaluateRules,
@@ -68,7 +68,7 @@ export function generate(
       candidates: [],
       stats,
       infeasible: {
-        reason: `No selectable sections for ${impossiblePlan.courseCode}. Check locks, exclusions, cancellations, or sections that must be taken together (linked sections).`,
+        reason: `No selectable sections for ${impossiblePlan.courseCode}. Check locks, exclusions, closed or cancelled sections, or sections that must be taken together (linked sections).`,
         conflictingCourses: [impossiblePlan.courseCode],
       },
     };
@@ -196,7 +196,11 @@ function buildCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
     const sections = activeSections
       .filter((section) => section.teachMethod === method)
       .filter((section) => !excluded.has(section.name))
-      .filter((section) => !lockedSectionName || section.name === lockedSectionName)
+      // Closed sections still establish a required method. A lock can retain
+      // an existing enrolment even when new enrolments are closed.
+      .filter((section) =>
+        lockedSectionName ? section.name === lockedSectionName : section.openLimitInd !== "C",
+      )
       .sort(compareSections);
 
     if (sections.length === 0) {
@@ -306,11 +310,7 @@ function selectedSectionsConflict(first: SelectedSection, second: SelectedSectio
     return false;
   }
 
-  if (activeMeetings(first.section).length === 0 || activeMeetings(second.section).length === 0) {
-    return false;
-  }
-
-  return conflictsBetweenSections(first.section, second.section).length > 0;
+  return sectionsHaveMeetingConflict(first.section, second.section);
 }
 
 function termsIntersect(
@@ -436,7 +436,7 @@ function selectionFingerprint(selectedSection: SelectedSection): string {
   const meetings = activeMeetings(section)
     .map(
       (meeting) =>
-        `${meeting.start.day}@${meeting.start.millisofday}-${meeting.end.millisofday}` +
+        `${meeting.sessionCode}:${meeting.start.day}@${meeting.start.millisofday}-${meeting.end.millisofday}` +
         `#${meeting.building.buildingCode}~${meeting.repetitionTime}`,
     )
     .sort()

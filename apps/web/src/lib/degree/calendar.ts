@@ -1,3 +1,7 @@
+import { isEngineeringProgram } from "@better-ttb/shared";
+
+export { isEngineeringProgram };
+
 /** Only these editions have local data. Never turn an arbitrary saved id into a URL. */
 export const CALENDAR_YEARS = [
   "2026-27",
@@ -37,4 +41,10 @@ export function programYear(id: string): CalendarYear {
 export function programInYear(id: string, year: CalendarYear): string {
   const key = programKey(id);
   return year === CURRENT_CALENDAR ? key : `${key}@${year}`;
+}
+
+export type CatalogKey = CalendarYear | "engineering";
+
+export function programCatalogKey(id: string): CatalogKey {
+  return isEngineeringProgram(id) ? "engineering" : programYear(id);
 }

@@ -4,10 +4,12 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
+  useRouter,
 } from "@tanstack/react-router";
 import { PostHogProvider, usePostHog } from "@posthog/react";
 
 import { observeAccountAnalytics } from "@/lib/account-analytics";
+import { FirstVisit } from "@/components/first-visit";
 import { DeveloperTools } from "@/components/developer-tools";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import { AccountDialogs } from "@/components/account/account-dialogs";
@@ -49,6 +51,7 @@ function AccountAnalytics() {
 }
 
 function RootComponent() {
+  const router = useRouter();
   // Client-only: keep plans in sync with other tabs, and with the account.
   useEffect(() => {
     if (DEMO_MODE) return;
@@ -72,7 +75,13 @@ function RootComponent() {
   return (
     <RootDocument>
       <AccountAnalytics />
-      <Outlet />
+      <FirstVisit onPlanCreated={() => {
+        const { pathname, search } = router.state.location;
+        if (pathname === "/degree" && search.program) return;
+        void router.navigate({ to: "/timetable" });
+      }}>
+        <Outlet />
+      </FirstVisit>
       <AccountDialogs />
       <DeveloperTools />
     </RootDocument>

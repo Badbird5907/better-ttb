@@ -1,5 +1,6 @@
 import { usePostHog } from "@posthog/react";
-import { CalendarDays, ChevronDown, GitBranch, Layers2, Pencil, Plus } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { BookOpen, Upload, CalendarDays, ChevronDown, GitBranch, Layers2, Pencil, Plus } from "lucide-react";
 import * as React from "react";
 
 import { SignInItem } from "@/components/more-menu";
@@ -21,11 +22,18 @@ import { describeVariation, groupPlans, mainPlanOf } from "@/lib/plan-variations
 import { selectedSectionsFromPlan } from "@/lib/timetable";
 import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
 import { useAccountStore, useCanSignIn } from "@/stores/account";
+import type { PlanSource } from "@/components/plan-starter";
+import { useTermStore } from "@/stores/term";
 import { usePlanStore } from "@/stores/plan";
+
+const StartPlanDialog = React.lazy(() => import("./start-plan-dialog"));
 
 /** Switches plans and starts new ones. Everything else is in the plans dialog. */
 export function PlanMenu() {
   const posthog = usePostHog();
+  const navigate = useNavigate();
+  const engineering = useTermStore((state) => state.faculty === "APSC");
+  const [source, setSource] = React.useState<PlanSource | null>(null);
   const plans = usePlanStore((state) => state.plans);
   const setActivePlan = usePlanStore((state) => state.setActivePlan);
   const newPlan = usePlanStore((state) => state.newPlan);
@@ -124,6 +132,16 @@ export function PlanMenu() {
             <Plus />
             New plan
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setSource("acorn")}>
+            <Upload />
+            Import from ACORN
+          </DropdownMenuItem>
+          {engineering && (
+            <DropdownMenuItem onSelect={() => setSource("curriculum")}>
+              <BookOpen />
+              Start from curriculum
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
             <Pencil />
@@ -146,6 +164,18 @@ export function PlanMenu() {
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {source && (
+        <React.Suspense fallback={null}>
+          <StartPlanDialog
+            source={source}
+            returnFocusRef={triggerRef}
+            onClose={(created) => {
+              setSource(null);
+              if (created) void navigate({ to: "/timetable" });
+            }}
+          />
+        </React.Suspense>
+      )}
       <PlansDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

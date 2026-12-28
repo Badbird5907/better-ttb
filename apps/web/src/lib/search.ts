@@ -2,11 +2,13 @@ import type {
   Course,
   DayNumber,
   DeliveryMode,
+  Section,
   SectionCode,
 } from "@better-ttb/shared";
 import MiniSearch from "minisearch";
 
 import { stripHtml } from "@/lib/sanitize";
+import type { Faculty } from "@/stores/term";
 
 export interface CourseSearchDocument {
   id: string;
@@ -22,7 +24,18 @@ export interface CourseSearchIndex {
   index: MiniSearch<CourseSearchDocument>;
 }
 
+export const ENGINEERING_ELECTIVES: Readonly<Record<string, string>> = {
+  CS: "Complementary Studies",
+  HSS: "Humanities & Social Sciences",
+  NSC: "Natural Science",
+};
+const ENGINEERING_ELECTIVE_CODES = Object.keys(ENGINEERING_ELECTIVES);
+
 export interface CourseSearchFilters {
+  /** Default browsing scope. Shared pickers leave this at "all". */
+  faculty: "all" | Faculty;
+  engineeringElectives: string[];
+  fitsSchedule: boolean;
   departments: string[];
   levels: string[];
   sectionCodes: SectionCode[];
@@ -36,6 +49,9 @@ export interface CourseSearchFilters {
 }
 
 export const DEFAULT_SEARCH_FILTERS: CourseSearchFilters = {
+  faculty: "all",
+  engineeringElectives: [],
+  fitsSchedule: false,
   departments: [],
   levels: [],
   sectionCodes: [],
@@ -99,64 +115,106 @@ export function createCourseSearch(courses: Course[]): CourseSearchIndex {
   };
 }
 
+export function getSearchFaculty(
+  query: string,
+  filters: CourseSearchFilters,
+): CourseSearchFilters["faculty"] {
+  // Departments and credit requirements can reach outside the home faculty.
+  if (
+    query.trim() ||
+    filters.departments.length ||
+    filters.breadthCodes.length ||
+    filters.engineeringElectives.length
+  ) {
+    return "all";
+  }
+  return filters.faculty;
+}
+
 export function searchCourses(
   searchIndex: CourseSearchIndex,
   query: string,
   filters: CourseSearchFilters,
+  scheduleFit?: (course: Course) => boolean,
 ): Course[] {
   const trimmedQuery = query.trim();
-  const candidates =
-    trimmedQuery.length === 0
-      ? searchIndex.courses
-      : searchIndex.index
-          .search(trimmedQuery, {
-            boost: { code: 4, name: 2, description: 1 },
-            fuzzy: 0.2,
-            prefix: true,
-          })
-          .map((result) => searchIndex.byId.get(String(result.id)))
-          .filter((course): course is Course => course !== undefined);
+  const code = /^(?:[a-z]{3}|[a-z]{3,4}\s*\d{1,4}(?:[hy]\d?)?)$/i.test(trimmedQuery)
+    ? trimmedQuery.replace(/\s+/g, "").toUpperCase()
+    : null;
+  const candidates = trimmedQuery
+    ? searchIndex.index
+        .search(code ?? trimmedQuery)
+        .map((result) => searchIndex.byId.get(String(result.id)))
+        .filter((course): course is Course => course !== undefined)
+    : searchIndex.courses;
 
-  return filterCourses(candidates, filters);
+  if (code) {
+    // Keep all offerings ahead of fuzzy hits and mentions in other descriptions.
+    candidates.sort(
+      (a, b) => Number(b.code.startsWith(code)) - Number(a.code.startsWith(code)),
+    );
+  }
+
+  return filterCourses(
+    candidates,
+    { ...filters, faculty: getSearchFaculty(query, filters) },
+    scheduleFit,
+  );
 }
 
 export function filterCourses(
   courses: readonly Course[],
   filters: CourseSearchFilters,
+  scheduleFit?: (course: Course) => boolean,
 ): Course[] {
-  return courses.filter((course) => courseMatchesFilters(course, filters));
+  return courses.filter((course) =>
+    courseMatchesFilters(course, filters, scheduleFit),
+  );
 }
 
 export function courseMatchesFilters(
   course: Course,
   filters: CourseSearchFilters,
+  scheduleFit?: (course: Course) => boolean,
 ): boolean {
   return (
+    (filters.faculty === "all" || course.faculty.code === filters.faculty) &&
     matchesDepartment(course, filters.departments) &&
     matchesLevel(course, filters.levels) &&
     matchesSectionCode(course, filters.sectionCodes) &&
     matchesDeliveryMode(course, filters.deliveryModes) &&
     matchesCreditWeight(course, filters.creditWeights) &&
     matchesBreadth(course, filters.breadthCodes) &&
+    (filters.engineeringElectives.length === 0 ||
+      getEngineeringElectives(course).some((code) =>
+        filters.engineeringElectives.includes(code),
+      )) &&
     matchesInstructor(course, filters.instructor) &&
     matchesDays(course, filters.days) &&
     (!filters.availableSpace || hasAvailableSpace(course)) &&
-    (!filters.waitlistable || isWaitlistable(course))
+    (!filters.waitlistable || isWaitlistable(course)) &&
+    (!filters.fitsSchedule || !scheduleFit || scheduleFit(course))
   );
 }
 
 export function hasActiveFilters(filters: CourseSearchFilters): boolean {
+  return countActiveFilters(filters) > 0;
+}
+
+export function countActiveFilters(filters: CourseSearchFilters): number {
   return (
-    filters.departments.length > 0 ||
-    filters.levels.length > 0 ||
-    filters.sectionCodes.length > 0 ||
-    filters.deliveryModes.length > 0 ||
-    filters.creditWeights.length > 0 ||
-    filters.breadthCodes.length > 0 ||
-    filters.instructor.trim().length > 0 ||
-    filters.days.length > 0 ||
-    filters.availableSpace ||
-    filters.waitlistable
+    filters.engineeringElectives.length +
+    Number(filters.fitsSchedule) +
+    filters.departments.length +
+    filters.levels.length +
+    filters.sectionCodes.length +
+    filters.deliveryModes.length +
+    filters.creditWeights.length +
+    filters.breadthCodes.length +
+    filters.days.length +
+    (filters.instructor.trim() ? 1 : 0) +
+    Number(filters.availableSpace) +
+    Number(filters.waitlistable)
   );
 }
 
@@ -165,54 +223,94 @@ export function courseSearchId(course: Course): string {
 }
 
 export function getCourseLevel(course: Course): string | null {
-  const digit = course.code.at(3);
+  // Graduate placeholders such as CDP1000H are not 100-level courses.
+  const number = course.code.match(/^[A-Z]{3}([1-9]\d{2,3})[HY]/)?.[1];
+  return number ? number.slice(0, 1).padEnd(number.length, "0") : null;
+}
 
-  if (!digit || !/[1-4]/.test(digit)) {
-    return null;
+// The organization granting elective credit can differ from the teaching faculty.
+export function getEngineeringElectives(course: Course): string[] {
+  // Some zero-credit learning communities carry a CS tag.
+  if (course.maxCredit === 0) return [];
+
+  const codes = new Set<string>();
+
+  for (const breadth of course.breadths) {
+    if (!isRecord(breadth)) continue;
+    const { org, breadthTypes } = breadth;
+    if (!isRecord(org) || org.code !== "APSC" || !Array.isArray(breadthTypes)) {
+      continue;
+    }
+
+    for (const type of breadthTypes) {
+      if (
+        isRecord(type) &&
+        type.kind === "ELECTIVE" &&
+        typeof type.code === "string"
+      ) {
+        codes.add(type.code);
+      }
+    }
   }
 
-  return `${digit}00`;
+  return ENGINEERING_ELECTIVE_CODES.filter((code) => codes.has(code));
 }
 
 export function getCourseBreadthCodes(course: Course): string[] {
+  if (course.maxCredit === 0) return [];
+
   const codes = new Set<string>();
 
-  course.breadths.forEach((breadth) => collectBreadthCodes(breadth, codes));
-  (course.cmCourseInfo?.breadthRequirements ?? []).forEach((breadth) => {
-    const match = breadth.match(/\bBR\s*=?\s*([1-5])\b/i);
+  // Calendar categories take precedence. TTB tags can be missing, stale,
+  // or the only source for a special topics offering.
+  for (const entry of course.cmCourseInfo?.breadthRequirements ?? []) {
+    const match = entry.match(/\(([1-5])\)|\bBR\s*=?\s*([1-5])\b/i);
+    if (match) codes.add(`BR=${match[1] ?? match[2]}`);
+  }
 
-    if (match?.[1]) {
-      codes.add(`BR=${match[1]}`);
-    }
-  });
-
-  return [...codes].sort(compareBreadthCodes);
+  if (!codes.size) {
+    course.breadths.forEach((breadth) => collectBreadthCodes(breadth, codes));
+  }
+  return [...codes].sort();
 }
 
 export function getCourseDeliveryModes(course: Course): DeliveryMode[] {
   const modes = new Set<DeliveryMode>();
 
-  course.sections.forEach((section) => {
-    section.deliveryModes.forEach((deliveryMode) => modes.add(deliveryMode.mode));
-
-    if (section.tbaInd === "Y" || section.meetingTimes.length === 0) {
-      modes.add("ASYNC");
-    }
-  });
+  for (const section of course.sections) {
+    if (section.cancelInd === "Y") continue;
+    // TBA and unscheduled placements can still be in person.
+    for (const { mode } of section.deliveryModes) modes.add(mode);
+  }
 
   return [...modes].sort();
 }
 
+function availablePrimary(course: Course, section: Section): boolean {
+  return (
+    course.cancelInd !== "Y" &&
+    section.teachMethod === course.primaryTeachMethod &&
+    section.cancelInd !== "Y" &&
+    section.openLimitInd !== "C"
+  );
+}
+
 export function hasAvailableSpace(course: Course): boolean {
-  return course.sections.some(
-    (section) => section.currentEnrolment < section.maxEnrolment,
+  return (
+    !course.primaryFull &&
+    course.sections.some(
+      (section) =>
+        availablePrimary(course, section) &&
+        section.currentEnrolment < section.maxEnrolment,
+    )
   );
 }
 
 export function isWaitlistable(course: Course): boolean {
-  return (
-    course.primaryWaitlistable ||
-    course.sections.some((section) => section.waitlistInd === "Y")
+  return course.sections.some(
+    (section) =>
+      availablePrimary(course, section) &&
+      (course.primaryWaitlistable || section.waitlistInd === "Y"),
   );
 }
 
@@ -274,10 +372,12 @@ function matchesInstructor(course: Course, instructor: string): boolean {
     return true;
   }
 
-  return course.sections.some((section) =>
-    section.instructors.some((entry) =>
-      `${entry.firstName} ${entry.lastName}`.toLowerCase().includes(normalized),
-    ),
+  return course.sections.some(
+    (section) =>
+      section.cancelInd !== "Y" &&
+      section.instructors.some((entry) =>
+        `${entry.firstName} ${entry.lastName}`.toLowerCase().includes(normalized),
+      ),
   );
 }
 
@@ -286,8 +386,10 @@ function matchesDays(course: Course, days: readonly DayNumber[]): boolean {
     return true;
   }
 
-  return course.sections.some((section) =>
-    section.meetingTimes.some((meeting) => days.includes(meeting.start.day)),
+  return course.sections.some(
+    (section) =>
+      section.cancelInd !== "Y" &&
+      section.meetingTimes.some((meeting) => days.includes(meeting.start.day)),
   );
 }
 
@@ -306,15 +408,6 @@ function collectBreadthCodes(value: unknown, codes: Set<string>): void {
   }
 
   Object.values(value).forEach((entry) => collectBreadthCodes(entry, codes));
-}
-
-function compareBreadthCodes(left: string, right: string): number {
-  return breadthRank(left) - breadthRank(right);
-}
-
-function breadthRank(value: string): number {
-  const match = value.match(/([1-5])$/);
-  return match?.[1] ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -4,13 +4,14 @@ import type { DegreeProgram } from "@better-ttb/shared";
 import { Plus } from "lucide-react";
 import * as React from "react";
 
+import { useSetupPending } from "@/components/first-visit";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import {
   CompletedCoursesManager,
   CompletedCoursesTotal,
 } from "@/components/completed-courses/manager";
-import { formatCredits as formatCompletedCredits, totalCredits } from "@/components/completed-courses/utils";
+import { formatCredits as formatCompletedCredits, totalCredits, useCreditWeights } from "@/components/completed-courses/utils";
 import { BreadthJumpChip, BreadthPanel } from "@/components/degree/breadth-panel";
 import { CoursePathView } from "@/components/degree/course-path-view";
 import { NextCoursesPanel } from "@/components/degree/next-courses";
@@ -38,13 +39,14 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { calendarLabel, programKey, programYear } from "@/lib/degree/calendar";
+import { calendarLabel, isEngineeringProgram, programCatalogKey, programKey, programYear } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalogs } from "@/lib/degree/use-programs";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { FACULTY_LABELS, useTermStore, type Faculty } from "@/stores/term";
 import { useDegreePlanStore } from "@/stores/degree";
 
 export interface DegreeSearch {
@@ -64,6 +66,14 @@ export const Route = createFileRoute("/degree")({
 });
 
 function DegreeRoute() {
+  const faculty = useTermStore((state) => state.faculty);
+  return <DegreePlanner key={faculty} home={faculty} />;
+}
+
+function DegreePlanner({ home }: { home: Faculty }) {
+  const setupPending = useSetupPending();
+  const [faculty, setView] = React.useState(home);
+  const engineering = faculty === "APSC";
   const posthog = usePostHog();
   const search = Route.useSearch();
 
@@ -77,17 +87,21 @@ function DegreeRoute() {
   // catalog array straight through — never an inline `.filter()`.
   const graph = useRequisiteGraph(courseCatalog?.courses);
 
-  const selectedIds = useDegreePlanStore((state) => state.selectedPrograms);
+  const savedIds = useDegreePlanStore((state) => state.selectedPrograms);
+  const selectedIds = React.useMemo(
+    () => savedIds.filter((id) => isEngineeringProgram(id) === engineering),
+    [savedIds, engineering],
+  );
   const addProgram = useDegreePlanStore((state) => state.addProgram);
 
   const [pendingProgram, setPendingProgram] = React.useState<DegreeProgram | null>(null);
   const removeProgram = useDegreePlanStore((state) => state.removeProgram);
   // A plain program link should open an existing card in its saved edition.
   const deepLinkParam = search.program
-    ? selectedIds.find((id) => programKey(id) === programKey(search.program!)) ?? search.program
+    ? savedIds.find((id) => programKey(id) === programKey(search.program!)) ?? search.program
     : null;
-  const years = selectedIds.map(programYear);
-  if (deepLinkParam) years.push(programYear(deepLinkParam));
+  const years = selectedIds.map(programCatalogKey);
+  if (deepLinkParam) years.push(programCatalogKey(deepLinkParam));
   const catalogs = useProgramCatalogs(years);
   const loading = years.some((year) => (catalogs.get(year)?.status ?? "loading") === "loading");
   const programsById = React.useMemo(() => {
@@ -108,7 +122,7 @@ function DegreeRoute() {
     [programsById, selectedIds],
   );
 
-  const [focusProgramId, setFocusProgramId] = React.useState<string | null>(deepLinkParam);
+  const [focusProgramId, setFocusProgramId] = React.useState<string | null>(null);
   const showProgram = React.useCallback((id: string) => {
     if (!selectedIds.includes(id)) {
       posthog.capture("degree_program_added", { calendar_year: programYear(id) });
@@ -120,21 +134,34 @@ function DegreeRoute() {
 
   const requestProgram = React.useCallback((program: DegreeProgram) => {
     // Archived editions can only be matched by program code.
-    if (program.code) setPendingProgram(program);
+    if (program.code && !isEngineeringProgram(program.id)) setPendingProgram(program);
     else showProgram(program.id);
   }, [showProgram]);
 
   // New deep links follow the same calendar selection as the picker. Existing
   // programs keep their saved edition. Consume the link even if cancelled.
   const navigate = Route.useNavigate();
-  const deepLinkHandled = React.useRef(false);
+  const handled = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!deepLinkParam || deepLinkHandled.current || loading) return;
-    deepLinkHandled.current = true;
+    if (!deepLinkParam) {
+      handled.current = null;
+      return;
+    }
+    if (setupPending || loading || handled.current === deepLinkParam) return;
     const program = programsById.get(deepLinkParam);
-    if (program && !selectedIds.includes(program.id)) requestProgram(program);
+    // A shared program may belong to the other faculty. Browse its planner
+    // locally without changing the home faculty selected during setup.
+    if (program && isEngineeringProgram(program.id) !== engineering) {
+      setView(engineering ? "ARTSC" : "APSC");
+      return;
+    }
+    handled.current = deepLinkParam;
+    if (program) {
+      if (!selectedIds.includes(program.id)) requestProgram(program);
+      else setFocusProgramId(program.id);
+    }
     void navigate({ search: {}, replace: true });
-  }, [deepLinkParam, loading, navigate, programsById, requestProgram, selectedIds]);
+  }, [deepLinkParam, setupPending, loading, navigate, programsById, requestProgram, selectedIds, engineering]);
 
   React.useEffect(() => {
     if (!focusProgramId || !selectedIds.includes(focusProgramId) || loading) return;
@@ -164,10 +191,19 @@ function DegreeRoute() {
         <div className="min-h-0 flex-1 overflow-y-auto pb-16 md:pb-0">
           <div className="mx-auto grid w-full max-w-6xl items-start gap-4 p-4 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="min-w-0 space-y-3">
+              {faculty !== home && (
+                <p className="text-sm text-muted-foreground">
+                  Viewing {FACULTY_LABELS[faculty]}.{" "}
+                  <button type="button" className="underline" onClick={() => setView(home)}>
+                    Back to {FACULTY_LABELS[home]}
+                  </button>
+                </p>
+              )}
               {loading && !hasPrograms && <LoadingHero />}
 
               {!loading && !hasPrograms && (
                 <EmptyHero
+                  engineering={engineering}
                   selectedIds={selectedIds}
                   onAdd={requestProgram}
                 />
@@ -176,22 +212,26 @@ function DegreeRoute() {
               {hasPrograms && (
                 <>
                   <SummaryStrip
+                    engineering={engineering}
+                    graph={graph}
                     programs={selectedPrograms}
                     selectedIds={selectedIds}
                     onAdd={requestProgram}
                   />
 
-                  <NextCoursesPanel
-                    programs={selectedPrograms}
-                    graph={graph}
-                    onOpenCourse={openCourse}
-                  />
+                  {!engineering && (
+                    <NextCoursesPanel
+                      programs={selectedPrograms}
+                      graph={graph}
+                      onOpenCourse={openCourse}
+                    />
+                  )}
 
                   {selectedPrograms.map((program, index) => (
                     <ProgramCard
                       key={programKey(program.id)}
                       program={program}
-                      defaultExpanded={index === 0 || program.id === focusProgramId}
+                      defaultExpanded={index === 0 || program.id === focusProgramId || program.id === deepLinkParam}
                       graph={graph}
                       onOpenCourse={openCourse}
                     />
@@ -199,17 +239,17 @@ function DegreeRoute() {
                 </>
               )}
 
-              {!loading && <BreadthPanel onOpenCourse={openCourse} />}
+              {!engineering && !loading && <BreadthPanel onOpenCourse={openCourse} />}
 
               {selectedIds.map((id) => {
                 if (programsById.has(id)) return null;
-                const year = programYear(id);
+                const year = programCatalogKey(id);
                 const state = catalogs.get(year)?.status;
                 if (!state || state === "loading") return null;
                 return (
                   <div key={id} className="flex flex-wrap gap-2 text-xs text-muted-foreground">
                     <span>
-                      {programKey(id)} is unavailable in the {calendarLabel(year)} calendar.
+                      {programKey(id)} is unavailable in the {year === "engineering" ? "Engineering" : calendarLabel(year)} calendar.
                     </span>
                     {state === "error" && (
                       <button type="button" className="underline" onClick={() => void loadProgramCatalog(year).catch(() => {})}>
@@ -278,22 +318,26 @@ function LoadingHero(): React.ReactElement {
 }
 
 function EmptyHero({
+  engineering,
   selectedIds,
   onAdd,
 }: {
+  engineering: boolean;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
   return (
     <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-      <h1 className="text-base font-semibold">Plan your degree</h1>
+      <h1 className="text-base font-semibold">{engineering ? "Plan your Engineering degree" : "Plan your Arts & Science degree"}</h1>
       <p className="mt-1 mb-3 max-w-prose text-sm text-muted-foreground">
-        Add the specialists, majors, minors, focuses and certificates you&apos;re
-        working towards. We check each requirement against your completed
-        courses. Anything we can&apos;t verify, you can tick off yourself.
+        {engineering
+          ? "Choose a program and add any majors, minors or certificates. We check required courses against your completed courses. Review electives and other rules in the Engineering Calendar."
+          : "Add the specialists, majors, minors, focuses and certificates you’re working towards. We check each requirement against your completed courses. Anything we can’t verify, you can tick off yourself."}
       </p>
 
       <ProgramPicker
+        key={String(engineering)}
+        engineering={engineering}
         selectedIds={selectedIds}
         onAdd={onAdd}
         listClassName="max-h-80"
@@ -313,10 +357,14 @@ function EmptyHero({
 // ---------------------------------------------------------------------------
 
 function SummaryStrip({
+  engineering,
+  graph,
   programs,
   selectedIds,
   onAdd,
 }: {
+  engineering: boolean;
+  graph: ReturnType<typeof useRequisiteGraph>;
   programs: readonly DegreeProgram[];
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
@@ -325,10 +373,11 @@ function SummaryStrip({
   const inProgress = useInProgressCourseCodes();
 
   const codes = React.useMemo(() => Object.keys(completed), [completed]);
-  const credits = React.useMemo(() => totalCredits(codes), [codes]);
+  const weights = useCreditWeights();
+  const credits = React.useMemo(() => totalCredits(codes, weights), [codes, weights]);
   const inProgressCredits = React.useMemo(
-    () => totalCredits(inProgress.filter((code) => !(code in completed))),
-    [completed, inProgress],
+    () => totalCredits(inProgress.filter((code) => !(code in completed)), weights),
+    [completed, inProgress, weights],
   );
 
   return (
@@ -351,6 +400,7 @@ function SummaryStrip({
         </p>
 
         <AddProgramPopover
+          engineering={engineering}
           selectedIds={selectedIds}
           onAdd={onAdd}
         />
@@ -360,9 +410,9 @@ function SummaryStrip({
           combined "earned across all programs" figure would be a lie. */}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {programs.map((program) => (
-          <ProgramJumpChip key={program.id} program={program} />
+          <ProgramJumpChip key={program.id} program={program} graph={graph} />
         ))}
-        <BreadthJumpChip className={JUMP_CHIP_CLASSES} />
+        {!engineering && <BreadthJumpChip className={JUMP_CHIP_CLASSES} />}
       </div>
     </div>
   );
@@ -373,10 +423,12 @@ const JUMP_CHIP_CLASSES =
 
 function ProgramJumpChip({
   program,
+  graph,
 }: {
+  graph: ReturnType<typeof useRequisiteGraph>;
   program: DegreeProgram;
 }): React.ReactElement {
-  const progress = useProgramProgress(program);
+  const progress = useProgramProgress(program, graph);
 
   return (
     <button
@@ -390,7 +442,9 @@ function ProgramJumpChip({
     >
       <span className="truncate">{program.name}</span>
       <span className="font-medium tabular-nums text-muted-foreground">
-        {progress.percent === null
+        {isEngineeringProgram(program.id)
+          ? `${progress.metClauses}/${progress.totalClauses} checked`
+          : progress.percent === null
           ? `${formatCredits(progress.earnedCredits)} cr`
           : `${Math.round(progress.percent)}%`}
       </span>
@@ -399,9 +453,11 @@ function ProgramJumpChip({
 }
 
 function AddProgramPopover({
+  engineering,
   selectedIds,
   onAdd,
 }: {
+  engineering: boolean;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
@@ -420,6 +476,7 @@ function AddProgramPopover({
         className="w-[min(26rem,calc(100vw-2rem))] p-2"
       >
         <ProgramPicker
+          engineering={engineering}
           selectedIds={selectedIds}
           onAdd={(program) => {
             setOpen(false);

@@ -58,6 +58,7 @@ interface ProgramAttributes {
   field_section?: string[] | null;
   path?: { alias?: string | null } | null;
   field_completion_requirements?: TextField | null;
+  field_admission_requirements?: TextField | null;
   field_enrolment_requirements?: TextField | null;
 }
 
@@ -257,7 +258,8 @@ function toProgram(resource: ProgramResource): DegreeProgram | null {
     sections: attributes.field_section ?? [],
     changed: attributes.changed ?? "",
     url: `${ORIGIN}/program/${slug}`,
-    enrolmentRawHtml: attributes.field_enrolment_requirements?.value ?? null,
+    enrolmentRawHtml: attributes.field_enrolment_requirements?.value ||
+      attributes.field_admission_requirements?.value || null,
     completion,
     courseCodes,
   };

@@ -4,6 +4,7 @@ import {
   DEFAULT_RULES,
   detectConflicts,
   generate,
+  meetingsConflict,
   walkMinutes,
   type CourseInput,
   type RuleConfig,
@@ -41,6 +42,35 @@ describe("detectConflicts", () => {
     expect(detectConflicts(overlapping)).toHaveLength(1);
     expect(detectConflicts(adjacent)).toHaveLength(0);
     expect(detectConflicts(alternating)).toHaveLength(0);
+  });
+
+  it("checks individual meeting sessions within and between courses", () => {
+    const fall = meeting(2, ms(10), ms(13), { deliverySession: "20269" });
+    const winter = meeting(2, ms(10), ms(13), { deliverySession: "20271" });
+    const tutorial = section("TUT0101", "TUT", [
+      meeting(5, ms(13), ms(14), { deliverySession: "20269" }),
+      winter,
+    ]);
+    const lecture = section("LEC0101", "LEC", [fall]);
+    const year = course("MSE498Y1", "Y", [tutorial]);
+    const aps = course("APS521H1", "F", [lecture]);
+
+    expect(meetingsConflict(fall, winter)).toBe(false);
+    expect(detectConflicts([tutorial, lecture])).toEqual([]);
+    expect(generate([{ course: year }, { course: aps }], { rules: [] }).candidates).toHaveLength(1);
+    const combined = course("YEAR101Y1", "Y", [lecture, tutorial]);
+    expect(generate([{ course: combined }], { rules: [] }).candidates).toHaveLength(1);
+
+    const clash = course("WINT101H1", "S", [section("LEC0101", "LEC", [winter])]);
+    const result = generate([{ course: year }, { course: clash }], { rules: [] });
+    expect(result.infeasible?.conflictingCourses).toEqual([year.code, clash.code]);
+  });
+
+  it("keeps year-wide and unknown sessions in conflict checks", () => {
+    const winter = meeting(2, ms(10), ms(13), { deliverySession: "20271" });
+    for (const deliverySession of ["20269-20271", "unknown"]) {
+      expect(meetingsConflict(winter, meeting(2, ms(11), ms(12), { deliverySession }))).toBe(true);
+    }
   });
 
   it("applies F/S/Y term constraints so Y conflicts with F in fall but F and S do not conflict", () => {
@@ -96,6 +126,34 @@ describe("generate selections", () => {
     ]);
   });
 
+  it("requires a practical even when all are closed and respects an existing lock", () => {
+    const lecture = section("LEC0101", "LEC", [meeting(1, ms(10), ms(11))]);
+    const closed = {
+      ...section("PRA0201", "PRA", [meeting(2, ms(13), ms(16))]),
+      openLimitInd: "C",
+    };
+    const open = section("PRA0202", "PRA", [meeting(3, ms(13), ms(16))]);
+    const input = course("BIO120H1", "F", [lecture, closed]);
+    const locked = { PRA: closed.name };
+
+    expect(generate([{ course: input }], { rules: [] }).candidates).toHaveLength(0);
+    const retained = generate([{ course: input, locked }], { rules: [] });
+    expect(retained.candidates[0]?.selections.map((s) => s.sectionName)).toEqual([
+      lecture.name,
+      closed.name,
+    ]);
+    const excluded = generate(
+      [{ course: input, locked, excludedSections: [closed.name] }],
+      { rules: [] },
+    );
+    expect(excluded.candidates).toHaveLength(0);
+
+    const mixed = course("APS380H1", "F", [lecture, closed, open]);
+    const result = generate([{ course: mixed }], { rules: [] });
+    expect(result.stats.feasible).toBe(1);
+    expect(result.candidates[0]?.selections[1]?.sectionName).toBe(open.name);
+  });
+
   it("skips cancelled sections and reports infeasible locks", () => {
     const input = course("MAT135H1", "F", [
       section("LEC0101", "LEC", [meeting(1, ms(9), ms(10))], { cancelInd: "Y" }),
@@ -112,6 +170,27 @@ describe("generate selections", () => {
 });
 
 describe("rule evaluation", () => {
+  it("counts timed TBA meetings and only matches explicitly asynchronous delivery", () => {
+    const friday = meeting(5, ms(15), ms(17), { deliverySession: "20271" });
+    const timed = section("LEC0101", "LEC", [friday], { tbaInd: "Y" });
+    const input = course("TRN299Y1", "Y", [timed]);
+    const result = generate([{ course: input }], { rules: [] });
+    expect(result.candidates[0]?.extras.earliestStartByTerm).toEqual({ fall: null, winter: ms(15) });
+    expect(detectConflicts([timed, section("TUT0101", "TUT", [friday])])).toHaveLength(1);
+
+    const choices = course("TRN299Y1", "Y", [
+      timed,
+      section("LEC0201", "LEC", []),
+      section("LEC0301", "LEC", [], { deliveryModes: ["ASYNC"] }),
+      section("LEC0401", "LEC", [], { deliveryModes: [] }),
+    ]);
+    const asyncOnly = generate([{ course: choices }], {
+      rules: [{ id: "async", kind: "prefer-delivery", mode: "hard", weight: 1, modes: ["ASYNC"] }],
+    });
+    expect(asyncOnly.stats.feasible).toBe(1);
+    expect(asyncOnly.candidates[0]?.selections[0]?.sectionName).toBe("LEC0301");
+  });
+
   it("scores soft max-gap proportionally and rejects hard max-gap violations", () => {
     const first = course("AAA100H1", "F", [
       section("LEC0101", "LEC", [meeting(1, ms(9), ms(10))]),
@@ -315,6 +394,20 @@ describe("rule evaluation", () => {
       ],
     });
     expect(blocked.candidates).toHaveLength(0);
+  });
+
+  it("counts a meeting with rooms in different buildings as a campus day", () => {
+    const lab = meeting(1, ms(10), ms(11));
+    lab.building.buildingCode = "";
+    lab.building.roomOptions = ["WB", "MB"].map((buildingCode) => ({
+      ...lab.building,
+      buildingCode,
+    }));
+    const inputs = [{ course: course("AER210H1", "F", [section("PRA0101", "PRA", [lab])]) }];
+    expect(generate(inputs, { rules: [] }).candidates[0]?.extras.daysOnCampus.fall).toEqual([1]);
+    expect(generate(inputs, {
+      rules: [{ id: "off", kind: "days-off", mode: "hard", weight: 1, days: [1] }],
+    }).candidates).toHaveLength(0);
   });
 
   it("handles blocked windows, earliest/latest bounds, days off, and lunch breaks", () => {
@@ -646,6 +739,15 @@ describe("candidate dedupe", () => {
     expect(result.candidates).toHaveLength(1);
     // Every feasible combination is still counted.
     expect(result.stats.feasible).toBe(3);
+  });
+
+  it("keeps same-time choices that meet in different terms", () => {
+    const input = course("YEAR101Y1", "Y", [
+      section("LEC0101", "LEC", [meeting(2, ms(10), ms(11), { deliverySession: "20269" })]),
+      section("LEC0201", "LEC", [meeting(2, ms(10), ms(11), { deliverySession: "20271" })]),
+    ]);
+
+    expect(generate([{ course: input }], { rules: [] }).candidates).toHaveLength(2);
   });
 
   it("keeps tutorials at different times as distinct candidates", () => {

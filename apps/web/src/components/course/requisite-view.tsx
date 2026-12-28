@@ -378,7 +378,7 @@ export function CourseChip({
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs">
-        Not in the Arts &amp; Science catalog
+        Not in this plan’s catalog
       </TooltipContent>
     </Tooltip>
   );

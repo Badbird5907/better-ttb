@@ -33,6 +33,7 @@ import * as React from "react";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { CourseDetailSheet } from "@/components/course/course-detail-sheet";
+import { ElectiveFinder } from "@/components/timetable/elective-finder";
 import { RuleEditor } from "@/components/timetable/rule-editor";
 import { NoticeList, type Notice } from "@/components/timetable/notice-list";
 import { WeekGrid, walkConnectorTone } from "@/components/timetable/WeekGrid";
@@ -175,6 +176,7 @@ function TimetableRoute() {
   const activePlan = useActivePlan();
   const activePlanId = activePlan.id;
   const generatorPrefs = activePlan.prefs.generator ?? createDefaultGeneratorPrefs();
+  const engineering = useTermStore((state) => state.faculty === "APSC");
   const term = useTermStore((state) => state.term);
   const setTerm = useTermStore((state) => state.setTerm);
   const [panelOpen, setPanelOpen] = React.useState(true);
@@ -822,8 +824,9 @@ function TimetableRoute() {
         >
           <section className="min-h-0 overflow-y-auto p-4">
             <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-4">
-              <div className="flex items-center justify-between gap-3">
-                <h1 className="text-lg font-semibold">{TERM_LABELS[term]} timetable</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="mr-auto text-lg font-semibold">{TERM_LABELS[term]} timetable</h1>
+                {engineering && !previewCandidate && !altTarget && <ElectiveFinder />}
                 <UndoRedoButtons
                   previewing={Boolean(previewCandidate)}
                   canUndo={hasUndoStep}

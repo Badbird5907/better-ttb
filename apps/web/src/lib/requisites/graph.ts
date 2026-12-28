@@ -21,7 +21,7 @@ export interface GraphNode {
   code: string;
   /** All catalog offerings for this bare code. */
   offerings: Course[];
-  /** false = referenced only (e.g. UTM/UTSC/engineering codes). */
+  /** false = referenced only (e.g. UTM/UTSC codes). */
   inCatalog: boolean;
   /** Parsed requisites from the preferred offering (F > S > Y). */
   requisites: Record<EdgeKind, ParsedRequisite | null>;

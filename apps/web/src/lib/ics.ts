@@ -1,9 +1,10 @@
-import type { DayNumber, MeetingTime } from "@better-ttb/shared";
+import { meetingLocationLabel, type DayNumber, type MeetingTime } from "@better-ttb/shared";
 
 import { CALENDAR_TIME_ZONE, TERM_DATE_BOUNDS } from "@/lib/term-dates";
 import {
   activeMeetingsForTerm,
   courseAppliesToTerm,
+  isManualMeeting,
   type SelectedTimetableSection,
   type Term,
 } from "@/lib/timetable";
@@ -30,8 +31,9 @@ export function buildIcsCalendar({
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
-    ...vtimezoneLines(),
   ];
+  const events: string[] = [];
+  const omitted = new Set<string>();
 
   selectedSections.forEach((selection) => {
     TERMS.forEach((term) => {
@@ -40,7 +42,12 @@ export function buildIcsCalendar({
       }
 
       activeMeetingsForTerm(selection.section, term).forEach((meeting, index) => {
-        lines.push(
+        // Manual slots have a weekday and time but no dates, even for the first event.
+        if (isManualMeeting(meeting)) {
+          omitted.add(`${selection.course.code} ${selection.section.name} (${term})`);
+          return;
+        }
+        events.push(
           ...eventLines({
             selection,
             term,
@@ -53,7 +60,11 @@ export function buildIcsCalendar({
     });
   });
 
-  lines.push("END:VCALENDAR");
+  if (omitted.size > 0) {
+    const note = `Manual dates unavailable. Check ACORN for omitted meetings: ${[...omitted].join(", ")}`;
+    lines.push(`X-WR-CALDESC:${escapeIcsText(note)}`);
+  }
+  lines.push(...vtimezoneLines(), ...events, "END:VCALENDAR");
 
   return `${lines.map(foldIcsLine).join(CRLF)}${CRLF}`;
 }
@@ -99,9 +110,11 @@ function eventLines({
   const firstDate = firstMeetingDate(term, meeting.start.day, meeting.repetitionTime);
   const until = `${compactDate(TERM_DATE_BOUNDS[term].end)}T235959Z`;
   const interval = isAlternatingMeeting(meeting) ? ";INTERVAL=2" : "";
-  const location = formatLocation(meeting);
+  const location = meeting.building.roomOptions?.length
+    ? meetingLocationLabel(meeting.building, selection.section, " ")
+    : formatLocation(meeting);
   const summary = `${selection.course.code} ${selection.section.name}`;
-  const description = `${selection.course.name}\n${selection.teachMethod} ${selection.section.name}`;
+  const description = `${selection.course.name}\n${selection.teachMethod} ${selection.section.name}\nSection code: ${selection.course.sectionCode}`;
 
   return [
     "BEGIN:VEVENT",

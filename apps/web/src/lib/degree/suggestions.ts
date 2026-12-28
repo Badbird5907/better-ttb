@@ -269,6 +269,8 @@ function findCandidates(
 
     if (
       !course ||
+      // Suggestions follow the Arts & Science calendar and its credit rules.
+      course.faculty?.code === "APSC" ||
       counted.has(code) ||
       !courseCreditWeight(code) ||
       course.maxCredit === 0 ||

@@ -161,6 +161,46 @@ describe("detectLinkageViolationSectionKeys", () => {
 });
 
 describe("buildTermBlocks", () => {
+  it("preserves a TBA section's known winter time and its conflicts", () => {
+    const trn = timetableSection("TRN299Y1", "Y", "LEC", "LEC0101", [
+      meeting(5, "15:00", "17:00", "20271"),
+    ]);
+    trn.section.tbaInd = "Y";
+    const other = timetableSection("MAT100H1", "S", "LEC", "LEC0101", [
+      meeting(5, "16:00", "17:00", "20271"),
+    ]);
+    expect(buildTermBlocks([trn], "fall")).toMatchObject({
+      blocks: [], unscheduled: [{ reason: "TBA" }],
+    });
+    expect(buildTermBlocks([trn, other], "winter")).toMatchObject({
+      blocks: [
+        { day: 5, startMillis: 15 * 3_600_000, endMillis: 17 * 3_600_000, conflict: true },
+        { conflict: true },
+      ],
+      unscheduled: [],
+    });
+  });
+
+  it("only calls an unscheduled section asynchronous in the declared term", () => {
+    const selected = timetableSection("ACT391H1", "Y", "LEC", "LEC0101", []);
+    selected.section.deliveryModes.push({ session: "20271", mode: "ASYNC" });
+    expect(buildTermBlocks([selected], "fall").unscheduled[0]?.reason).toBe("TBA");
+    expect(buildTermBlocks([selected], "winter").unscheduled[0]?.reason).toBe("Asynchronous");
+    selected.section.deliveryModes = [];
+    expect(buildTermBlocks([selected], "winter").unscheduled[0]?.reason).toBe("TBA");
+  });
+
+  it("shows alternating weeks and manual dates on grid blocks", () => {
+    const selected = timetableSection("AER372H1", "S", "PRA", "PRA0101", [
+      meeting(1, "09:00", "12:00", "20271"),
+    ]);
+    const slot = selected.section.meetingTimes[0]!;
+    slot.repetitionTime = "SECOND_AND_FOURTH_WEEK";
+    expect(buildTermBlocks([selected], "winter").blocks[0]?.room).toContain("Weeks 2 & 4");
+    slot.repetitionTime = "MANUAL";
+    expect(buildTermBlocks([selected], "winter").blocks[0]?.room).toContain("Manual dates");
+  });
+
   it("marks blocks whose section key is in the disallowed set", () => {
     const lecture = timetableSection("CSC207H1", "F", "LEC", "LEC0101", [
       meeting(1, "10:00", "11:00", "20269"),

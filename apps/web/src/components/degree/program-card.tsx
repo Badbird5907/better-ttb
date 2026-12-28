@@ -12,6 +12,7 @@ import * as React from "react";
 import {
   calendarLabel,
   CURRENT_CALENDAR,
+  isEngineeringProgram,
   programInYear,
   programYear,
   type CalendarYear,
@@ -20,6 +21,7 @@ import { loadProgramCatalog } from "@/lib/degree/use-programs";
 import { CalendarSelect, DegreeExplorerLink } from "./calendar-select";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import {
+  engineeringCourseWeight,
   pendingInProgressCodes,
   projectProgramProgress,
   unionCreditWeights,
@@ -47,11 +49,8 @@ export function programCardDomId(programId: string): string {
   return `degree-program-${programId.replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
-/**
- * The two pure inputs every evaluation of `program` needs: the completed
- * courses as *credit weights* and the manually ticked clause keys.
- */
-function useProgramInputs(program: DegreeProgram) {
+/** Resolve course weights once for both completed and pinned courses. */
+function useProgramInputs(program: DegreeProgram, graph: RequisiteGraph | null) {
   const completed = useCompletedCoursesStore((state) => state.courses);
   const overrides = useDegreePlanStore(
     (state) => state.manualOverrides[program.id] ?? NO_OVERRIDES,
@@ -59,22 +58,30 @@ function useProgramInputs(program: DegreeProgram) {
 
   const overrideSet = React.useMemo(() => new Set(overrides), [overrides]);
 
-  // The store maps code -> grade %, but `evaluateProgram` reads a number as an
-  // explicit credit weight — see `creditWeightsFromCompleted`.
+  const weightFor = React.useMemo(
+    () => isEngineeringProgram(program.id)
+      ? engineeringCourseWeight(program, graph)
+      : undefined,
+    [program, graph],
+  );
+  // Stored numbers are grades. Only pass credit weights to the evaluator.
   const creditWeights = React.useMemo(
-    () => creditWeightsFromCompleted(completed),
-    [completed],
+    () =>
+      weightFor
+        ? unionCreditWeights({}, Object.keys(completed), weightFor)
+        : creditWeightsFromCompleted(completed),
+    [completed, weightFor],
   );
 
-  return { creditWeights, overrideSet };
+  return { creditWeights, overrideSet, weightFor };
 }
 
-/**
- * Computes progress for one program. Split out so the memo keys are obvious:
- * the evaluation is pure over (program, completed courses, manual overrides).
- */
-export function useProgramProgress(program: DegreeProgram) {
-  const { creditWeights, overrideSet } = useProgramInputs(program);
+/** Completed progress for the summary strip, without evaluating the timetable. */
+export function useProgramProgress(
+  program: DegreeProgram,
+  graph: RequisiteGraph | null = null,
+) {
+  const { creditWeights, overrideSet } = useProgramInputs(program, graph);
 
   return React.useMemo(
     () => evaluateProgram(program, creditWeights, overrideSet),
@@ -83,6 +90,8 @@ export function useProgramProgress(program: DegreeProgram) {
 }
 
 export interface ProgramEvaluation {
+  /** Nested requirements must use the same weights as their parent clauses. */
+  creditWeights: Readonly<Record<string, number | null>>;
   /** Completed courses only — what drives the per-clause checklist. */
   progress: ProgramProgress;
   /** Same, widened with the active timetable's pinned courses. */
@@ -97,8 +106,9 @@ export interface ProgramEvaluation {
  */
 export function useProgramEvaluation(
   program: DegreeProgram,
+  graph: RequisiteGraph | null = null,
 ): ProgramEvaluation {
-  const { creditWeights, overrideSet } = useProgramInputs(program);
+  const { creditWeights, overrideSet, weightFor } = useProgramInputs(program, graph);
   const inProgress = useInProgressCourseCodes();
 
   return React.useMemo(() => {
@@ -107,21 +117,20 @@ export function useProgramEvaluation(
     });
     const pending = pendingInProgressCodes(creditWeights, inProgress);
 
-    if (pending.length === 0) {
-      return { progress, projection: projectProgramProgress(progress, null) };
-    }
-
-    const projected = evaluateProgram(
-      program,
-      unionCreditWeights(creditWeights, pending),
-      overrideSet,
-    );
+    const projected = pending.length === 0
+      ? null
+      : evaluateProgram(
+          program,
+          unionCreditWeights(creditWeights, pending, weightFor),
+          overrideSet,
+        );
 
     return {
+      creditWeights,
       progress,
       projection: projectProgramProgress(progress, projected),
     };
-  }, [program, creditWeights, overrideSet, inProgress]);
+  }, [program, creditWeights, overrideSet, inProgress, weightFor]);
 }
 
 function ProgramCalendar({ program }: { program: DegreeProgram }) {
@@ -175,13 +184,13 @@ export function ProgramCard({
   const toggleOverride = useDegreePlanStore((state) => state.toggleOverride);
   const clearOverrides = useDegreePlanStore((state) => state.clearOverrides);
 
-  const { progress, projection } = useProgramEvaluation(program);
+  const { creditWeights, progress, projection } = useProgramEvaluation(program, graph);
+  const engineering = isEngineeringProgram(program.id);
   const completion = program.completion;
 
   const [expanded, setExpanded] = React.useState(defaultExpanded);
   const [showEnrolment, setShowEnrolment] = React.useState(false);
-  // A "none" parse recovered no structure at all, so the original text is the
-  // only useful thing we can show — open it by default in that case.
+  // Open the source alongside the manual checklist if no rule was evaluable.
   const [showRaw, setShowRaw] = React.useState(
     completion?.confidence === "none",
   );
@@ -205,9 +214,8 @@ export function ProgramCard({
     [program.id, toggleOverride],
   );
 
-  const overrideCount = useDegreePlanStore(
-    (state) => (state.manualOverrides[program.id] ?? NO_OVERRIDES).length,
-  );
+  // A saved check may belong to a previous version of the curriculum.
+  const overrideCount = Object.values(progress.clauses).filter((row) => row.manual).length;
 
   return (
     <article
@@ -254,6 +262,11 @@ export function ProgramCard({
                 className="inline-flex items-center gap-1 font-mono hover:text-foreground hover:underline"
               >
                 {program.code ?? "calendar"}
+                {engineering && (
+                  <span className="font-sans">
+                    {calendarLabel(CURRENT_CALENDAR)} Engineering calendar
+                  </span>
+                )}
                 <ExternalLink className="size-3" />
               </a>
               {program.sections.length > 0 && (
@@ -295,29 +308,47 @@ export function ProgramCard({
           )}
         </div>
 
-        {program.code && (
+        {!engineering && program.code && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <ProgramCalendar key={program.id} program={program} />
           </div>
         )}
 
-        <ProgramProgressSummary
-          earnedCredits={progress.earnedCredits}
-          totalCredits={progress.totalCredits}
-          percent={progress.percent}
-          inProgressCredits={projection.inProgressCredits}
-          projectedPercent={projection.projectedPercent}
-          metClauses={progress.metClauses}
-          totalClauses={progress.totalClauses}
-          // Nothing was recovered from the calendar text, so there is no
-          // requirement count or progress to report — only the raw text below.
-          parsed={completion?.confidence !== "none"}
-        />
+        {engineering ? (
+          <div className="flex flex-wrap items-baseline gap-x-2 text-xs tabular-nums">
+            {progress.totalClauses > 0 ? (
+              <span>
+                {progress.metClauses}/{progress.totalClauses}{" "}
+                {progress.totalClauses === 1 ? "requirement" : "requirements"} checked
+              </span>
+            ) : (
+              <span>Review requirements in the Engineering calendar.</span>
+            )}
+            {projection.inProgressCredits > 0 && (
+              <span className="text-sky-700 dark:text-sky-300">
+                +{formatCredits(projection.inProgressCredits)} cr in progress
+              </span>
+            )}
+          </div>
+        ) : (
+          <ProgramProgressSummary
+            earnedCredits={progress.earnedCredits}
+            totalCredits={progress.totalCredits}
+            percent={progress.percent}
+            inProgressCredits={projection.inProgressCredits}
+            projectedPercent={projection.projectedPercent}
+            metClauses={progress.metClauses}
+            totalClauses={progress.totalClauses}
+            // Nothing was recovered from the calendar text, so there is no
+            // requirement count or progress to report — only the raw text below.
+            parsed={completion?.confidence !== "none"}
+          />
+        )}
       </header>
 
       {expanded && (
         <div className="space-y-3 border-t p-3">
-          {programYear(program.id) !== CURRENT_CALENDAR && (
+          {!engineering && programYear(program.id) !== CURRENT_CALENDAR && (
             <p className="text-xs text-muted-foreground">
               Requirements extracted from the{" "}
               <a href={program.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -334,7 +365,7 @@ export function ProgramCard({
               <div
                 className={RAW_HTML_CLASSES}
                 dangerouslySetInnerHTML={{
-                  __html: sanitizeHtml(program.enrolmentRawHtml),
+                  __html: sanitizeHtml(program.enrolmentRawHtml, engineering ? "engineering" : "artsci"),
                 }}
               />
             </Disclosure>
@@ -342,26 +373,36 @@ export function ProgramCard({
 
           {completion === null ? (
             <p className="text-sm text-muted-foreground">
-              The calendar lists no completion requirements for this program.
+              {engineering
+                ? "The checklist is unavailable for this program."
+                : program.id === "biological-physics-specialist"
+                  ? "Add your Biological Physics stream to see its requirements. Choose Biochemistry, Physiology, Advanced Physics or Immunology."
+                  : "The calendar lists no completion requirements for this program."}
             </p>
           ) : (
             <>
-              {completion.confidence !== "full" && (
+              {engineering ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Use this checklist for planning only. Check electives, substitutions
+                  and other rules in the Engineering calendar before marking them done.
+                </p>
+              ) : completion.confidence !== "full" && (
                 <p className="flex items-start gap-1.5 rounded-md border border-dashed border-border bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
                   <Info className="mt-px size-3.5 shrink-0" />
                   <span>
                     {completion.confidence === "none"
-                      ? "We couldn't parse these requirements — the calendar text below is the source of truth."
+                      ? "Check these requirements manually against the original calendar text below."
                       : "Some of these requirements couldn't be parsed. Check them against the original text and tick anything off by hand."}
                   </span>
                 </p>
               )}
 
-              {completion.confidence !== "none" && (
+              {(engineering || progress.totalClauses > 0) && (
                 <ReqProvider
                   graph={graph}
                   onOpenCourse={onOpenCourse}
                   assignments={progress.assignments}
+                  creditWeights={creditWeights}
                 >
                   <RequirementList
                     key={program.id}
@@ -376,14 +417,27 @@ export function ProgramCard({
               <Separator />
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  aria-expanded={showRaw}
-                  onClick={() => setShowRaw((current) => !current)}
-                  className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                >
-                  {showRaw ? "Hide original text" : "Show original text"}
-                </button>
+                {engineering ? (
+                  // The inline sanitizer strips the calendar's table structure.
+                  <a
+                    href={program.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    View original requirements
+                    <ExternalLink className="size-3" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={showRaw}
+                    onClick={() => setShowRaw((current) => !current)}
+                    className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    {showRaw ? "Hide original text" : "Show original text"}
+                  </button>
+                )}
                 {overrideCount > 0 && (
                   <button
                     type="button"
@@ -396,14 +450,14 @@ export function ProgramCard({
                 )}
               </div>
 
-              {showRaw && (
+              {!engineering && showRaw && (
                 <div
                   className={cn(
                     RAW_HTML_CLASSES,
                     "rounded-md border bg-muted/30 p-3",
                   )}
                   dangerouslySetInnerHTML={{
-                    __html: sanitizeHtml(completion.rawHtml),
+                    __html: sanitizeHtml(completion.rawHtml, "artsci"),
                   }}
                 />
               )}

@@ -9,6 +9,8 @@ import type {
 } from "@better-ttb/shared";
 import { create } from "zustand";
 
+import { normalizeEngineeringMeetings } from "@/lib/engineering-meetings";
+import { extractLiveCourse } from "@/lib/live-course";
 import { getCatalogCache, putCatalogCache } from "@/lib/idb";
 import { getCourseLevel } from "@/lib/search";
 
@@ -20,6 +22,8 @@ export interface CatalogArtifact {
   total: number;
   courses: Course[];
   divisionalEnrolmentIndicators?: DivisionalEnrolmentIndicators;
+  // Client-only metadata travels with the cached body across 304s and refreshes.
+  engineeringSource?: "live" | "preview";
 }
 
 export interface CatalogDepartment {
@@ -253,11 +257,31 @@ async function loadCatalog(
       };
     } else {
       body = parseCatalogArtifact(await response.json());
+      // Only the complete server snapshot can establish live coverage.
+      // Cached bodies may already include an individual APSC delta.
+      if (import.meta.env.VITE_PREVIEW_CATALOG && body.courses.some((c) => c.faculty.code === "APSC")) {
+        body.engineeringSource = "live";
+      }
       etag = response.headers.get("ETag");
       deltaCursor = { updatedAt: body.scrapedAt, id: "" };
     }
 
     let deltaError: string | null = null;
+    if (import.meta.env.VITE_PREVIEW_CATALOG && !body.engineeringSource) {
+      try {
+        const response = await fetch(import.meta.env.VITE_PREVIEW_CATALOG);
+        if (!response.ok) throw new Error(`Preview request failed with HTTP ${response.status}`);
+        const extra = parseCatalogArtifact(await response.json());
+        if (extra.sessions.join(",") === body.sessions.join(",") && extra.courses.length > 0) {
+          // A previous delta or refresh may already have newer data for an offering.
+          const courses = mergeCourses(body.courses, extra.courses, "keep");
+          courses.sort((a, b) => a.code.localeCompare(b.code));
+          body = { ...body, courses, engineeringSource: "preview" };
+        }
+      } catch {
+        deltaError = "Couldn’t load the Engineering preview. Showing the live catalog.";
+      }
+    }
     try {
       const deltas = await fetchCatalogUpdates(normalizedSessions, deltaCursor);
       body = { ...body, courses: mergeCourses(body.courses, deltas.courses) };
@@ -347,17 +371,43 @@ function setCatalogReady(
   error: string | null,
   deltaCursor: CatalogDeltaCursor | null,
 ): void {
+  const courses = coursesForPlanning(catalog.courses);
   set({
     status: "ready",
-    catalog,
+    catalog: { ...catalog, courses, total: courses.length },
     etag,
     error,
     sessionsKey,
-    departments: deriveDepartments(catalog.courses),
-    levels: deriveLevels(catalog.courses),
+    departments: deriveDepartments(courses),
+    levels: deriveLevels(courses),
     divisionalEnrolmentIndicators: catalog.divisionalEnrolmentIndicators ?? {},
     deltaCursor,
   });
+}
+
+function isPlacement(course: Course): boolean {
+  return course.code === "PEY400Y1" && course.sectionCode === "Y" &&
+    course.sections.every((section) => !section.meetingTimes.length);
+}
+
+function coursesForPlanning(source: Course[]): Course[] {
+  // PEY400Y1 is one placement. TTB repeats the same unscheduled PRA for
+  // each session, but plans and shared links identify a single full-year pin.
+  let placement: Course | undefined;
+  const courses: Course[] = [];
+  for (const course of source) {
+    if (isPlacement(course)) {
+      if (placement) {
+        placement.sessions = [...new Set([...placement.sessions, ...course.sessions])].sort();
+        continue;
+      }
+      placement = { ...course };
+      courses.push(placement);
+    } else {
+      courses.push(normalizeEngineeringMeetings(course));
+    }
+  }
+  return courses;
 }
 
 async function fetchCatalogUpdates(
@@ -404,6 +454,20 @@ async function requestCourseRefresh(
         sessions: catalogSessions,
       }),
     });
+    // The preview snapshot can precede the first combined D1 scrape.
+    if (
+      import.meta.env.VITE_PREVIEW_CATALOG &&
+      response.status === 404 &&
+      course.faculty.code === "APSC"
+    ) {
+      const result = await fetch(
+        `/api/course/${encodeURIComponent(course.code)}?sectionCode=${course.sectionCode}`,
+      );
+      if (result.ok) {
+        const live = extractLiveCourse(await result.json(), course);
+        if (live) return { course: live, updatedAt: new Date().toISOString(), cached: false };
+      }
+    }
     if (response.status === 202) {
       if (attempt >= 3) {
         throw new Error("Course refresh is still in progress");
@@ -464,7 +528,11 @@ function parseCatalogUpdatesResponse(value: unknown): CatalogUpdatesResponse {
   return value as unknown as CatalogUpdatesResponse;
 }
 
-function mergeCourses(base: readonly Course[], updates: readonly Course[]): Course[] {
+function mergeCourses(
+  base: readonly Course[],
+  updates: readonly Course[],
+  onConflict: "replace" | "keep" = "replace",
+): Course[] {
   if (updates.length === 0) {
     return [...base];
   }
@@ -477,8 +545,12 @@ function mergeCourses(base: readonly Course[], updates: readonly Course[]): Cour
       index = merged.findIndex((candidate) => sameOffering(candidate, update));
     }
     if (index >= 0) {
+      if (onConflict === "keep") continue;
       const previous = merged[index];
-      merged[index] = update;
+      // A refresh can return just one session for a merged PEY placement.
+      merged[index] = previous && isPlacement(previous) && isPlacement(update)
+        ? { ...update, sessions: [...new Set([...previous.sessions, ...update.sessions])].sort() }
+        : update;
       if (previous && previous.id !== update.id) {
         byId.delete(previous.id);
       }

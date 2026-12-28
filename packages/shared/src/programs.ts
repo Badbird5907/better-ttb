@@ -1,5 +1,5 @@
 /**
- * Degree programs: types for the U of T Arts & Science program catalogue, a
+ * Degree programs: types for U of T program catalogues, a
  * parser for the calendar's "completion requirements" HTML, and a deterministic
  * progress evaluator.
  *
@@ -13,11 +13,15 @@
  * Guiding principle: prefer an honest "unknown" over a confident guess.
  */
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 export type ProgramType =
+  | "engineering"
   | "specialist"
   | "major"
   | "minor"
@@ -107,6 +111,11 @@ export interface ProgramCatalog {
 // ---------------------------------------------------------------------------
 // Course + program code helpers
 // ---------------------------------------------------------------------------
+
+/** Engineering degrees, majors, minors and certificates share the AE prefix. */
+export function isEngineeringProgram(id: string): boolean {
+  return /^AE[A-Z0-9]+(?:@\d{4}-\d{2})?$/.test(id);
+}
 
 /**
  * U of T course codes: 3-4 letters, 2-3 digits (UTSC/UTM four-letter codes use
@@ -309,7 +318,7 @@ function htmlToText(html: string): string {
       `<a\\b[^>]*href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})[^'"]*['"][^>]*>[\\s\\S]*?<\\/a>`,
       "gi",
     ),
-    " $1 ",
+    (_, code: string) => " " + code.toUpperCase() + " ",
   );
 
   return decodeEntities(
@@ -516,6 +525,11 @@ const COUNTED_CREDITS_RE =
   /\b(?:any\s+)?(?:(?:\d|one|two|three|four)\s+)?courses?\s*\((\d+(?:\.\d+)?)\s*credits?\)\s*(?=from\b(?!\s+Group\b))/gi;
 
 const TOTAL_CREDITS_RE = /^\((\d+(?:\.\d+)?)\s*credits?\b/i;
+const LABELLED_TOTAL_RE =
+  /^(?:\(?total\s*[:=]|program course requirements:)\s*(\d+(?:\.\d+)?)\s*credits?\b|^total credits:\s*(\d+(?:\.\d+)?)\b/i;
+const SUBJECT_CREDITS_RE =
+  /^\(?(\d+(?:\.\d+)?)\s+[A-Z]{3,4}(?:\s*\/\s*[A-Z]{3,4})*\s+credits?\b/;
+const ADDITIONAL_CREDITS_RE = /^(\d+(?:\.\d+)?) additional credits?\b/i;
 const ANY_CREDITS_RE = /(\d+(?:\.\d+)?)\s*credits?\b/i;
 
 /** Archived calendars use full-course equivalents. Keep the original clause
@@ -527,12 +541,38 @@ function normalizeCreditUnits(text: string): string {
   );
 }
 
+/** A Notes list can mix program requirements with advice and exceptions. */
+function classifyNote(text: string, hasCourses: boolean): "advisory" | "manual" | "required" {
+  // A qualification on a later, optional alternative does not make the
+  // preceding requirement conditional ("..., however if desired ...").
+  const rule = normalizeCreditUnits(text).split(/,\s*however\b/i, 1)[0]!;
+  if (/\b(?:if|unless|for students who|recommended|encouraged)\b/i.test(rule)) return "advisory";
+  if (hasCourses && /\b(?:is|are) required for the program\b/i.test(rule)) return "required";
+
+  // Keep unconditional minimums for review. An unrestricted pool here
+  // would take courses away from the requirements the minimum qualifies.
+  if (!hasCourses && !ANY_CREDITS_RE.test(rule)) return "advisory";
+  if (
+    /^(?:you|(?:all )?students) (?:need|must|are required) (?:to )?(?:complete|take|earn|obtain|have|a minimum of|at least|\d)/i.test(rule) ||
+    /^(?:a minimum of|at least) \d+(?:\.\d+)? credits?\b/i.test(rule) ||
+    /^\d+(?:\.\d+)? credits? (?:must be|are required|is required)\b/i.test(rule)
+  ) {
+    return "manual";
+  }
+  return "advisory";
+}
+
 function isAdvisoryText(text: string, hasCourses: boolean): boolean {
   if (ADVISORY_RE.test(text)) return true;
+  if (/^(?:suggested related courses|first year \(recommended\)|we suggest that students|there are no specific requirements for first year\b)/i.test(text)) return true;
+  if (/^(?:up to .+? may (?:be substituted|be from other departments|count)|we will accept .+? in lieu of)\b/i.test(text)) return true;
+  if (/^.{0,100}\bare not accepted toward any .+ program\.$/i.test(text)) return true;
+  if (!hasCourses && /^(?:second|third|fourth)(?: and higher)? years?[^()]*\([^()]*\bcredits?\)\s*:?$/i.test(text)) return true;
   if (RESTATEMENT_RE.test(text)) return true;
   if (RECOMMENDED_RE.test(text)) return true;
   // Prose with neither a course nor a credit figure cannot be a requirement.
-  if (!hasCourses && !ANY_CREDITS_RE.test(normalizeCreditUnits(text))) return true;
+  if (!hasCourses && !ANY_CREDITS_RE.test(normalizeCreditUnits(text)) &&
+      !SUBJECT_CREDITS_RE.test(text) && !ADDITIONAL_CREDITS_RE.test(text)) return true;
   return false;
 }
 
@@ -589,6 +629,14 @@ const SUBJECT_TOKEN_RE = /^[A-Z]{3,4}$/;
 
 /** Consumes a trailing `except A, B and C` exclusion list. */
 function matchExclusions(rest: string): { len: number; codes: string[] } | null {
+  const bracket = rest.match(/^\s*\(\s*((?:except|excluding)\b[^()]*)\)/i);
+  if (bracket) {
+    const inner = matchExclusions(bracket[1]!);
+    if (inner && !bracket[1]!.slice(inner.len).trim()) {
+      return { len: bracket[0].length, codes: inner.codes };
+    }
+    return null;
+  }
   const head = rest.match(/^\s*(?:except|excluding|other\s+than|but\s+not)\b/i);
   if (!head) return null;
 
@@ -674,9 +722,11 @@ function matchPool(rest: string): { len: number; pool: PoolSpec } | null {
     }
   } else if (subject === undefined) {
     // Subject-only pool: "PHL courses", "additional CSC courses".
-    const subjectOnly = rest.slice(len).match(/^([A-Z]{3,4})\s+courses?\b/);
+    const subjectOnly = rest.slice(len).match(
+      /^([A-Z]{3,4}(?:\s*\/\s*[A-Z]{3,4})*)(?:\s+courses?\b|(?=\s*\((?:excluding|except)\b))/,
+    );
     const code = subjectOnly?.[1];
-    if (code !== undefined && SUBJECT_TOKEN_RE.test(code)) {
+    if (code !== undefined) {
       subject = code;
       len += subjectOnly?.[0].length ?? 0;
       matched = true;
@@ -1351,6 +1401,10 @@ function round2(value: number): number {
  * the sum ("4.0 credits, including 1.0 credit at the 300+ level" is 4.0).
  */
 function creditsForClause(req: ProgramReq, text: string): number | null {
+  const additional = text.match(ADDITIONAL_CREDITS_RE) ?? text.match(SUBJECT_CREDITS_RE);
+  if (additional && req.kind === "text" && !/\beach\b/i.test(text)) {
+    return Number(additional[1]);
+  }
   if (
     req.kind === "allOf" &&
     req.items[0]?.kind === "text" &&
@@ -1414,6 +1468,8 @@ export function parseCompletionRequirements(
   let bulletCount = 0;
   /** Whether those bullets are whole alternatives (decided by the lead-in). */
   let bulletsAreAlternatives = false;
+  let noteList = false;
+  let referenceSection = false;
 
   for (const block of blocks) {
     const lines =
@@ -1425,22 +1481,50 @@ export function parseCompletionRequirements(
       if (text.length === 0) continue;
 
       const courses = extractCourseCodes(lineHtml);
+      // Only the list immediately following a Notes heading belongs to it.
+      if (block.list === "decimal" && block.ordinal === 1) {
+        noteList = /^(?:important )?notes?\s*:\s*$/i.test(current?.clauses.at(-1)?.text ?? "");
+      } else if (block.list !== "decimal") {
+        noteList = false;
+      }
+      if (/^(?:suggested related courses\s*:|substitutions:\s*$|although thematic streams are not an official program requirement)/i.test(text) ||
+          /\bsubstitutions:\s*$/i.test(current?.clauses.at(-1)?.text ?? "")) {
+        referenceSection = true;
+      } else if (SECTION_HEADER_RE.test(text) || /^required courses\s*:/i.test(text)) {
+        referenceSection = false;
+      }
 
       // A calendar can introduce the program with a paragraph of prose
       // before stating its parenthesized total.
       let summary = false;
+      const labelled = text.match(LABELLED_TOTAL_RE);
+      if (labelled) {
+        totalCredits = Number(labelled[1] ?? labelled[2]);
+        summary = !courses.length;
+      }
+      // A subject can intervene between the quantity and "credits". A
+      // following level minimum is not the program total.
+      let levelMinimum = false;
+      const subjectTotal = blockIndex === 1 && text.match(SUBJECT_CREDITS_RE);
+      if (subjectTotal && /^(?:\(|.*\bincluding\b)/i.test(text)) {
+        totalCredits = Number(subjectTotal[1]);
+        summary = !courses.length && (text.startsWith("(") || /\bas follows\b/i.test(text) ||
+          /\bcourses must fulfill? the following requirements/i.test(rawHtml));
+        // Keep a minimum across the courses listed below in its original
+        // slot for manual review, without awarding the subject total again.
+        levelMinimum = summary && /\b[1-9]00(?:\+|[- ]*levels?\b)/i.test(text);
+      }
       if (
         block.list === null &&
         totalCredits === null &&
         (blockIndex === 1 ||
-          (text.startsWith("(") &&
-            sections.every((section) => section.clauses.every((clause) => clause.advisory))))
+          sections.every((section) => section.clauses.every((clause) => clause.advisory)))
       ) {
         const normalized = normalizeCreditUnits(text);
         const total = normalized.match(TOTAL_CREDITS_RE);
         if (total?.[1] !== undefined) {
           totalCredits = Number.parseFloat(total[1]);
-          summary = /^\([^()]*(?:\([^()]*\)[^()]*)*\)\.?$/.test(text);
+          summary = /^\([^()]*(?:\([^()]*\)[^()]*)*\)[.:]?$/.test(text);
           // Only drop the exact first-line form we already skipped. Totals
           // with legacy units or punctuation keep their saved clause slots.
           if (summary && blockIndex === 1 && TOTAL_CREDITS_RE.test(text) && text.endsWith(")")) {
@@ -1484,7 +1568,7 @@ export function parseCompletionRequirements(
 
           // The lead-in alone may have looked advisory ("Completion of either"
           // has no courses); re-judge now that the bullets are attached.
-          target.advisory = isAdvisoryText(
+          target.advisory = referenceSection || isAdvisoryText(
             target.text,
             target.courses.length > 0,
           );
@@ -1525,46 +1609,205 @@ export function parseCompletionRequirements(
         index = String(block.ordinal);
       }
 
+      const note = noteList ? classifyNote(text, courses.length > 0) : null;
+      const manual = levelMinimum || note === "manual";
       const advisory =
-        summary || block.list === "alpha" || isAdvisoryText(text, courses.length > 0);
+        referenceSection || block.list === "alpha" ||
+        (!manual && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
 
-      const req = advisory ? null : reparseClause(text);
+      const req: ProgramReq | null = advisory
+        ? null
+        : manual ? { kind: "text", text } : reparseClause(text);
 
       bulletCount = 0;
       ensureSection().clauses.push({
         index,
         text,
         req,
-        credits: req ? creditsForClause(req, text) : null,
+        credits: req && !manual ? creditsForClause(req, text) : null,
         courses,
         advisory,
       });
     }
   }
 
-  // Fall back to the first credit figure anywhere in the requirements.
-  if (totalCredits === null) {
-    const wholeText = normalizeCreditUnits(htmlToText(rawHtml));
-    const parenthesised = wholeText.match(
-      /\((\d+(?:\.\d+)?)\s*credits?\b[^)]*\)/i,
+  const clauses = sections.flatMap((section) => section.clauses);
+  const opening = normalizeCreditUnits(htmlToText(rawHtml));
+  const variable = /^\(?\d+(?:\.\d+)?\s*(?:[-–—]|to|or)\s*\d+(?:\.\d+)? credits?\b/i.test(opening);
+  // A year, elective group or parent degree can be the first credit figure.
+  // Use only explicit program totals. Ranges depend on a student's choices.
+  if (variable) {
+    totalCredits = null;
+  } else if (totalCredits === null) {
+    const explicit = opening.match(
+      /^(?:required courses\s*\(|specialist program:\s*\(|(?:students (?:must )?complete (?:a total of )?|a total of )|(?:requirements: )?the minor program requires |completion of the program requires |this focus requires (?:the )?completion of |completion of the focus in [^:]+? requires the following )(\d+(?:\.\d+)?) credits?\b/i,
     );
-    const anywhere = parenthesised ?? wholeText.match(ANY_CREDITS_RE);
-    if (anywhere?.[1] !== undefined) {
-      totalCredits = Number.parseFloat(anywhere[1]);
-    }
+    const singleTarget = opening.match(/^(\d+(?:\.\d+)?) credits?(?: chosen from those listed below|,?\s+including\b)/i);
+    const certificate = opening.match(/^A Certificate .*?Students must complete (\d+(?:\.\d+)?) credits?\b/i);
+    const amount = explicit?.[1] ?? singleTarget?.[1] ?? certificate?.[1];
+    if (amount) totalCredits = Number(amount);
   }
 
-  resolveReferences(sections.flatMap((section) => section.clauses));
+  // Biological Physics publishes the common core and stream separately.
+  const core = opening.match(/^Core Biological Physics Courses \(([\d.]+) credits\)/i);
+  const stream = opening.match(/Additional (?:Courses|Requirements) for the [^()]+ Stream \(([\d.]+) credits\)/i);
+  if (core && stream) totalCredits = Number(core[1]) + Number(stream[1]);
+
+  // Preserve the original clause keys for saved checks. A heading is not
+  // another pool of credits on top of the courses listed underneath it.
+  if (clauses.some((c) => !c.advisory && c.courses.length)) {
+    for (const [i, clause] of clauses.entries()) {
+      if (clause.courses.length || clause.advisory) continue;
+      const text = normalizeCreditUnits(clause.text);
+      if (
+        /^(?:required courses|elective courses|core biological physics courses|additional (?:courses|requirements) for the [^()]+ stream|specialist program:)\s*\([\d.]+ credits?[^()]*\)[:.]?$/i.test(text) ||
+        /^(?:this focus requires (?:the )?completion of|completion of the program requires|completion of the focus in [^:]+? requires the following) [\d.]+ credits?\b/i.test(text) ||
+        (i === 0 && (variable || /^(?:students must complete )?a total of [\d.]+ credits?\b/i.test(text)))
+      ) markAsReference(clause);
+    }
+  }
+  for (const [i, clause] of clauses.entries()) {
+    if (/^Most students will complete the [\d.]+ credits from Group A\./i.test(clause.text)) {
+      markAsReference(clause);
+    }
+    // History publishes two mutually exclusive pathways. The order of the
+    // thesis courses and eligibility of methodology courses need manual review.
+    if (/^1\.0 credit from one of the following pathways below:/i.test(clause.text)) {
+      const thesis = clauses[i + 1];
+      const coursework = clauses[i + 2];
+      if (thesis?.text.startsWith("a) Thesis Option:") && coursework?.text.startsWith("b) Coursework option:")) {
+        markAsReference(thesis);
+        markAsReference(coursework);
+      }
+    }
+  }
+  resolveReferences(clauses);
+  if (totalCredits === null && !variable) {
+    const mandatory = clauses.filter((clause) => !clause.advisory);
+    const only = mandatory.length === 1 ? mandatory[0]?.req : null;
+    if (only?.kind === "chooseCredits") totalCredits = only.credits;
+  }
+  const confidence = scoreConfidence(sections);
   return {
     rawHtml,
     totalCredits,
     sections,
-    confidence: scoreConfidence(sections),
+    confidence: variable && confidence === "full" ? "partial" : confidence,
   };
+}
+
+function markAsReference(clause: ProgramClause): void {
+  clause.advisory = true;
+  clause.credits = null;
+  clause.req = null;
+}
+
+/**
+ * Calendar appendices define eligible courses, sometimes in the paragraph
+ * after the heading. Keep their slots and original course indexes, but do not
+ * charge the student for every course in the appendix. Only expand references
+ * whose entire selection rule we recognise.
+ */
+function resolveCourseLists(clauses: ProgramClause[]): void {
+  const lists = new Map<string, Set<string>>();
+  const named = new Map<ProgramClause, string>();
+  for (const clause of clauses) {
+    const title = clause.text.match(
+      /^\d+(?:\.\d+)?\s+(?:[A-Z]{3,4}(?:\s*\/\s*[A-Z]{3,4})*\s+)?credits? from (.+?) courses from (?:the )?list below\.?$/i,
+    );
+    if (title) named.set(clause, title[1]!.toLowerCase());
+    else {
+      const reference = clause.text.match(
+        /^\d+(?:\.\d+)? (?:additional )?credits? from ([A-Z][a-zA-Z ,&-]+?)(?: which has not previously been taken to fulfill program requirements)?\.?$/,
+      );
+      if (reference && !/^group\b/i.test(reference[1]!)) {
+        named.set(clause, reference[1]!.toLowerCase());
+      }
+    }
+  }
+  const titles = new Set(named.values());
+  const hasGroups = clauses.some((c) =>
+    /\b(?:from|in|of|the|across)\b.*\b(?:groups?|lists?|clusters?)\b/i.test(c.text),
+  );
+  for (const [i, heading] of clauses.entries()) {
+    if (/\b(?:all required|must complete|mandatory)\b/i.test(heading.text)) continue;
+    const group = hasGroups && heading.text.match(/^(Group [A-Z0-9]|Cluster [A-Z]|List [A-Z]|Core Group)\b/);
+    const title = heading.text.split(":", 1)[0]!.trim().toLowerCase();
+    const key = group ? group[1]!.toLowerCase() : titles.has(title) ? title : null;
+    const appendix = /^(?:\(sub-group: [^)]+\)|temporal requirement|(?:equivalent|methodology) courses)$/i.test(heading.text);
+    // A separate list after an elective selection or an explicit
+    // "include but are not limited to" is supporting material, even if
+    // the lead-in itself states a credit requirement.
+    const examples = /\b(?:courses include but are not limited to the following|remaining credits (?:selected )?from the .+ electives group\.?$)/i.test(heading.text);
+    if (!examples && (heading.index !== null || (!key && !appendix) ||
+        ANY_CREDITS_RE.test(heading.text))) continue;
+    const list = heading.courses.length && !examples ? heading : clauses[i + 1];
+    if (
+      !list || list.index !== null || !list.courses.length ||
+      (list !== heading && !/^\(?\s*[A-Z]{3,4}\d{2,3}[HY]\d/.test(list.text))
+    ) continue;
+    markAsReference(list);
+    const fixedElective = heading.text.match(
+      /^other electives \((\d+(?:\.\d+)?) credits?\): remaining credits (?:selected )?from the .+ electives group\.?$/i,
+    );
+    if (fixedElective && list.text.split(/[,;/]/).every((code) => COURSE_CODE_ANCHORED.test(code.trim()))) {
+      heading.credits = Number(fixedElective[1]);
+      heading.courses = list.courses;
+      heading.req = {
+        kind: "chooseCredits", credits: heading.credits,
+        from: list.courses.map((code) => ({ kind: "course", code })),
+      };
+    }
+    // Don't turn conditional substitutions into unrestricted options.
+    if (examples || !key || /\b(?:permission|approval|excluding|except|only if)\b/i.test(list.text)) continue;
+    const codes = lists.get(key) ?? new Set<string>();
+    for (const course of list.courses) codes.add(course);
+    lists.set(key, codes);
+  }
+
+  if (!lists.size) return;
+  for (const clause of clauses) {
+    if (clause.advisory) continue;
+    const group = clause.text.match(
+      /^(?:at least )?\d+(?:\.\d+)? (?:additional )?credits? from:? (?:the )?(group [a-z0-9]|core group)(?: or ([a-z]))?(?: below| \([a-z ,&-]+\))?\.?$/i,
+    );
+    const cluster = clause.text.match(
+      /^\d+(?:\.\d+)? credits? in PSY at the (300\/400|400)-level from Group 1 (?:in Cluster ([A-Z])|\(any (?:of Clusters A, B, and C|Cluster(?:, excluding [^()]+)?)\))$/i,
+    );
+    const combined = /^\d+(?:\.\d+)? credits? from Group 1 \((?:any Cluster|Clusters A, B, and C)\) and\/or Group 2, at any level$/i.test(clause.text);
+    const title = named.get(clause);
+    const keys: string[] = [];
+    if (title) keys.push(title);
+    else if (cluster || combined) {
+      const ids = cluster?.[2] ? [cluster[2]] : ["A", "B", "C"];
+      for (const id of ids) keys.push("cluster " + id);
+      if (combined) keys.push("group 2");
+    } else if (group) {
+      keys.push(group[1]!);
+      if (group[2]) keys.push("group " + group[2]);
+    }
+    if (!keys.length || keys.some((key) => !lists.has(key.toLowerCase()))) continue;
+    const levels = cluster?.[1]?.split("/").map(Number);
+    const excluded = new Set(cluster ? clause.courses : []);
+    const candidates = new Set(keys.flatMap((key) => [...lists.get(key.toLowerCase())!]));
+    const codes = [...candidates].filter((code) =>
+      !excluded.has(code) && (!levels || levels.includes(courseLevel(code) ?? 0)),
+    );
+    const amount = clause.text.match(/\d+(?:\.\d+)?/);
+    if (!codes.length || !amount) continue;
+    clause.courses = [...clause.courses, ...codes];
+    clause.credits = Number(amount[0]);
+    clause.req = {
+      kind: "chooseCredits",
+      credits: clause.credits,
+      from: codes.map((code) => ({ kind: "course", code })),
+    };
+  }
 }
 
 /** Link references only when they resolve to one unambiguous clause. */
 function resolveReferences(clauses: ProgramClause[]): void {
+  resolveCourseLists(clauses);
   for (const source of clauses) {
     const list = source.text.match(
       /^Courses accepted towards? (?:this |the )?program['’]s (.+?) requirement:\s*(.+)$/i,
@@ -1586,9 +1829,7 @@ function resolveReferences(clauses: ProgramClause[]): void {
       target.req = req;
       target.credits = Number(amount[1]);
       target.courses = source.courses;
-      source.advisory = true;
-      source.req = null;
-      source.credits = null;
+      markAsReference(source);
     }
 
     if (!source.advisory) continue;
@@ -1611,6 +1852,38 @@ function resolveReferences(clauses: ProgramClause[]): void {
 
 /** "N [SUB/SUB] credits [at ...] including M credits at ...: options". */
 function parseLevelChoice(text: string): ProgramReq | null {
+  // Parenthesized minima qualify the options after the bracket. Parse
+  // semicolon-separated subjects here only if every entry is understood.
+  const basket = text.match(
+    /^(\d+(?:\.\d+)?) credits?(?: at (?:the )?([1-9]00)(\+?)[- ]level,?(?: in [a-z ]+)?)?(?: \((?:at least )?(\d+(?:\.\d+)?) credits? (?:must be )?at the ([1-9]00)(\+?)[- ]level\))? from:?\s+(.+)$/i,
+  );
+  if (basket && (basket[2] || basket[4] || /\(excluding\b/i.test(text))) {
+    const from: ProgramReq[] = [];
+    const floor = Number(basket[2] ?? 0);
+    const body = basket[7]!.replace(/\.$/, "");
+    const entries = body.split(/[,;/](?![^()]*\))/);
+    for (const entry of entries) {
+      const part = entry.trim();
+      if (COURSE_CODE_ANCHORED.test(part)) {
+        const level = courseLevel(part);
+        if (floor && !(basket[3] ? (level ?? 0) >= floor : level === floor)) return null;
+        from.push({ kind: "course", code: part });
+      } else {
+        const pool = parseCoursePool(SUBJECT_TOKEN_RE.test(part) ? part + " courses" : part);
+        if (!pool?.subject || pool.minLevel || pool.levels) return null;
+        if (floor && basket[3]) pool.minLevel = floor;
+        else if (floor) pool.levels = [floor];
+        from.push(pool);
+      }
+    }
+    return {
+      kind: "chooseCredits", credits: Number(basket[1]), from: dedupe(from),
+      ...(basket[4] ? { minimums: [
+        { credits: Number(basket[4]), level: Number(basket[5]), exact: !basket[6] },
+      ] } : {}),
+    };
+  }
+
   // A level followed by a closed list qualifies the options. It is not
   // an open pool in addition to every course in the list.
   const closed = text.match(
@@ -1663,9 +1936,24 @@ function parseLevelChoice(text: string): ProgramReq | null {
 
 function reparseClause(text: string): ProgramReq | null {
   const trimmed = normalizeCreditUnits(text.trim())
+    .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     // A permission-only alternative does not create another credit target.
-    .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "");
+    .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "")
+    // An inter-campus equivalent can be a pair of half courses.
+    .replace(/^([A-Z]{3,4}\d{2,3}[HY]\d)\s*\(\s*note: we will also accept ([A-Z]{3,4}\d{2,3}[HY]\d) from UTM, or both of ([A-Z]{3,4}\d{2,3}[HY]\d) and ([A-Z]{3,4}\d{2,3}[HY]\d) together from UTSC(?:, in place of \1 for this requirement)?\)$/i, "$1 / $2 / ($3, $4)")
+    .replace(/\s*\(\s*note:\s*[^()]*\b(?:cannot be used|is not acceptable)\b[^()]*\)/gi, "")
+    .replace(/\s+NOTE:\s+.*\bare prerequisites for\b.*$/i, "")
+    .replace(/^(?:one|two) \w+ courses? \(([\d.]+) credits?\), and no more, taken from /i, "$1 credits from ")
+    .replace(/\ball \([\d.]+ credits?\) of (?=[A-Z]{3,4}\d{2,3}[HY]\d)/i, "")
+    .replace(/\b(of which [\d.]+ credits?) must be at the /i, "$1 at the ")
+    .replace(/^(\d+(?:\.\d+)?) additional credits? from:?\s+(?=[A-Z]{3,4}\d{2,3}[HY]\d|[1-9]00\+?[- ]level [A-Z]{3,4} courses)/, "$1 credits from ")
+    .replace(/^(\d+(?:\.\d+)?) additional credits? of ([A-Z]{3,4}) at the ([1-9]00\+) level or ([A-Z]{3,4}) at the ([1-9]00\+) level\.?$/, "$1 credits from $2 $3 level / $4 $5 level");
   if (trimmed.length === 0) return null;
+  // Unresolved group references still carry a target. A level embedded
+  // in their prose must not accidentally match unrelated departments.
+  if (ADDITIONAL_CREDITS_RE.test(trimmed) && !extractCourseCodes(trimmed).length) {
+    return { kind: "text", text: trimmed };
+  }
 
   try {
     // Preserve punctuation inside a title as a single label, so commas in
@@ -1674,6 +1962,32 @@ function reparseClause(text: string): ProgramReq | null {
     if (title) {
       const body = reparseClause(title[2]!);
       if (body) return combine("allOf", [{ kind: "text", text: title[1]! }, body]);
+    }
+    // A subject total followed by a restatement of its distribution
+    // should not become several independent, unqualified level pools.
+    if (SUBJECT_CREDITS_RE.test(trimmed) && /\bwhich includes\b/i.test(trimmed)) {
+      return { kind: "text", text: trimmed };
+    }
+    // A parenthetical substitution is an alternative, never an extra
+    // mandatory course. Keep notes about credit caps out of the options.
+    const alternative = trimmed.match(
+      /^([A-Z]{3,4}\d{2,3}[HY]\d)\s*\(or (?:one of )?(?:its exclusions?: )?([^();]+?)(?:; only 0\.5 credit [^()]+)?\)\.?(?: Please note only 0\.5 .+)?$/i,
+    );
+    if (alternative) {
+      const options = alternative[2]!.split(/\s*[,/]\s*/).map((code) => code.trim());
+      if (options.every((code) => COURSE_CODE_ANCHORED.test(code))) {
+        const items = [alternative[1]!, ...options].map((code) => ({ kind: "course" as const, code }));
+        return /only 0\.5/i.test(trimmed)
+          ? { kind: "chooseCredits", credits: 0.5, from: items }
+          : { kind: "oneOf", items };
+      }
+    }
+    // "2.0 credits: A; B/C; D/E; F/G" gives a subtotal for all four
+    // selections. Quantifying only A would charge the subtotal twice.
+    const subtotal = trimmed.match(/^(\d+(?:\.\d+)?) credits?: (.+;.+)$/i);
+    if (subtotal) {
+      const groups = new ReqParser(tokenize(subtotal[2]!)).parseSequence();
+      if (creditsForReq(groups) === Number(subtotal[1])) return groups;
     }
     const choice = parseLevelChoice(trimmed);
     if (choice) return choice;
@@ -1748,6 +2062,8 @@ export interface ClauseProgress {
   earnedCredits: number;
   requiredCredits: number | null;
   matchedCourses: string[];
+  /** Persist this key for manual checks. The progress lookup key is positional. */
+  overrideKey: string;
   /** True when the user manually marked this clause satisfied. */
   manual: boolean;
 }
@@ -1765,12 +2081,20 @@ export interface ProgramProgress {
   totalClauses: number;
 }
 
-/** Stable key for a clause within a program's parsed sections. */
+/** Row position within the current rendering of a program. */
 export function programClauseKey(
   sectionIndex: number,
   clauseIndex: number,
 ): string {
   return `${sectionIndex}.${clauseIndex}`;
+}
+
+// Older checks stored the entire serialized clause in the synced library.
+// Include the occurrence number in the fingerprint so repeated rows stay distinct.
+export function compactEngineeringCheck(key: string): string {
+  if (!/^ae:\d+:\[/.test(key)) return key;
+  const digest = sha256(new TextEncoder().encode(key));
+  return `ae:${bytesToHex(digest.subarray(0, 16))}`;
 }
 
 function weightOf(
@@ -1909,9 +2233,12 @@ function claimReq(
   // matches lets a sibling's course also satisfy a nested subject pool.
   const start = state.earned;
   switch (node.kind) {
-    case "course":
-      takeCourse(node, node.code, state, completed, cap);
-      return state.earned > start ? "met" : "unmet";
+    case "course": {
+      // A mandatory zero-credit course still needs to be completed.
+      const before = state.claimed.length;
+      takeCourse(node, node.code, state, completed, cap === 0 ? null : cap);
+      return state.claimed.length > before ? "met" : "unmet";
+    }
 
     case "allOf": {
       // Reserve named alternatives before a flexible pool can consume them.
@@ -2186,8 +2513,9 @@ export function requirementAccepts(req: ProgramReq, code: string): boolean {
 export function evaluateRequirement(
   req: ProgramReq,
   completedCodes: Iterable<string>,
+  weights: Readonly<Record<string, number | null>> = {},
 ): ClauseStatus {
-  return claimMatches(req, new Set(completedCodes), {}, null).status;
+  return claimMatches(req, new Set(completedCodes), weights, null).status;
 }
 
 /**
@@ -2231,11 +2559,16 @@ export function evaluateProgram(
 
   interface Entry {
     key: string;
+    overrideKey: string;
     req: ProgramReq;
     cap: number | null;
     explicit: boolean;
   }
 
+  // Engineering refreshes in place. Bind checks to the exact requirement and
+  // term, with separate slots for repeated rows such as two free electives.
+  // A changed clause or a legacy positional check requires reconfirmation.
+  const slots = isEngineeringProgram(program.id) ? new Map<string, number>() : null;
   const entries: Entry[] = [];
   let totalClauses = 0;
   /** Credits contributed by overridden clauses that claim nothing at all. */
@@ -2245,14 +2578,22 @@ export function evaluateProgram(
     section.clauses.forEach((clause, clauseIndex) => {
       if (clause.advisory) return;
       const key = programClauseKey(sectionIndex, clauseIndex);
+      let overrideKey = key;
+      if (slots) {
+        const identity = JSON.stringify([section.label, clause]);
+        const slot = slots.get(identity) ?? 0;
+        slots.set(identity, slot + 1);
+        overrideKey = compactEngineeringCheck(`ae:${slot}:${identity}`);
+      }
       totalClauses += 1;
 
       if (clause.req === null) {
         // Nothing to match against, so an override is all this clause can be.
-        const manual = manualOverrides.has(key);
+        const manual = manualOverrides.has(overrideKey);
         const earned = manual ? (clause.credits ?? 0) : 0;
         overrideCredits = round2(overrideCredits + earned);
         clauses[key] = {
+          overrideKey,
           status: manual ? "met" : "unknown",
           earnedCredits: earned,
           requiredCredits: clause.credits,
@@ -2264,6 +2605,7 @@ export function evaluateProgram(
 
       entries.push({
         key,
+        overrideKey,
         req: clause.req,
         cap: clause.credits,
         explicit: !reqHasPool(clause.req),
@@ -2288,7 +2630,7 @@ export function evaluateProgram(
       let clauseEarned =
         entry.cap === null ? claimedCredits : Math.min(claimedCredits, entry.cap);
 
-      const manual = manualOverrides.has(entry.key);
+      const manual = manualOverrides.has(entry.overrideKey);
       // A hand-ticked clause counts for its full worth. Taking the max (rather
       // than adding) keeps the courses it already claimed from counting twice.
       if (manual && entry.cap !== null) {
@@ -2298,6 +2640,7 @@ export function evaluateProgram(
       earnedCredits = round2(earnedCredits + clauseEarned);
 
       clauses[entry.key] = {
+        overrideKey: entry.overrideKey,
         status: manual ? "met" : status,
         earnedCredits: clauseEarned,
         requiredCredits: entry.cap,

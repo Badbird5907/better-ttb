@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { evaluateProgram } from "@better-ttb/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CALENDAR_YEARS, CURRENT_CALENDAR, programInYear } from "./calendar";
+import { CALENDAR_YEARS, CURRENT_CALENDAR, programCatalogKey, programInYear } from "./calendar";
 import { buildProgramIndex, filterPrograms } from "./filter";
 import { loadProgramCatalog, resetProgramCatalogCache } from "./use-programs";
 
@@ -29,6 +29,27 @@ describe("calendar catalogues", () => {
     expect(get).toHaveBeenLastCalledWith("/programs.json");
     expect(current.programs.some((program) => program.id === "ASMAJ1165")).toBe(true);
     expect(first.programs.some((program) => program.id === "ASMAJ1165")).toBe(false);
+  });
+
+  it("loads Engineering separately and finds programs by familiar abbreviations", async () => {
+    const get = vi.fn(async (path: string) => new Response(publicFile(path)));
+    vi.stubGlobal("fetch", get);
+    const engineering = await loadProgramCatalog(programCatalogKey("AEELEBASC"));
+    expect(get.mock.calls).toEqual([["/programs/engineering.json"]]);
+    const index = buildProgramIndex(engineering.programs);
+    expect(filterPrograms(index, "", "all", 10).matches.every((p) => p.type === "engineering")).toBe(true);
+    expect(filterPrograms(index, "ece", "engineering", 5).matches.map((p) => p.id))
+      .toEqual(["AECPEBASC", "AEELEBASC"]);
+    expect(filterPrograms(index, "engsci", "all", 1).matches[0]?.id).toBe("AEESCBASE");
+    const arts = await loadProgramCatalog(programCatalogKey("ASMAJ1165"));
+    expect(arts.programs.some((p) => p.id === "ASMAJ1165")).toBe(true);
+    expect(await loadProgramCatalog("engineering")).toBe(engineering);
+    expect(programCatalogKey("ASMAJ1165@2025-26")).toBe("2025-26");
+  });
+
+  it("rejects the other faculty's catalogue", async () => {
+    vi.stubGlobal("fetch", async () => new Response(publicFile("/programs.json")));
+    await expect(loadProgramCatalog("engineering")).rejects.toThrow("edition");
   });
 
   it("retries failures and refuses an archive tagged with a different year", async () => {
@@ -93,4 +114,30 @@ describe("calendar catalogues", () => {
     expect(run(...base, "HPS390H1", "MAT391H1", "MAT401H1").earnedCredits).toBe(7);
     expect(run(...base, "STA247H1", "MAT335H1", "MAT363H1").earnedCredits).toBe(7);
   });
+});
+
+it("finds shared focuses by each parent code in current and archived calendars", async () => {
+  vi.stubGlobal("fetch", async (path: string) => new Response(publicFile(path)));
+  for (const year of [CURRENT_CALENDAR, "2025-26"] as const) {
+    const { programs } = await loadProgramCatalog(year);
+    const index = buildProgramIndex(programs);
+    const shared = programs.filter((p) => !p.code && p.type === "focus");
+    expect(shared).toHaveLength(5);
+    const codes = new Set<string>();
+    for (const program of shared) {
+      for (const code of program.enrolmentRawHtml?.match(/\bASFOC\d{4}[A-Z0-9]*\b/g) ?? []) {
+        codes.add(code);
+        expect(filterPrograms(index, code, "focus", 1).matches[0]?.id).toBe(program.id);
+      }
+    }
+    expect(codes.size).toBe(25);
+    expect(filterPrograms(index, "ASFOC2431G", "all", 1).matches[0]?.id)
+      .toBe(programInYear("focus-data-science-business", year));
+    if (year === CURRENT_CALENDAR) {
+      const chrm = filterPrograms(index, "AS CHRM", "all", 1).matches[0];
+      expect(chrm?.id).toBe("chrm");
+      expect(chrm?.enrolmentRawHtml).toContain("Admissions");
+      expect(programs.find((p) => p.id === "ASMIN1244")?.courseCodes).toContain("ITA250Y1");
+    }
+  }
 });

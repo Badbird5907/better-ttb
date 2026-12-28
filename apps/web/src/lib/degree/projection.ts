@@ -1,4 +1,7 @@
-import type { ProgramProgress } from "@better-ttb/shared";
+import type { DegreeProgram, ProgramProgress } from "@better-ttb/shared";
+
+import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { preferredOffering } from "@/lib/requisites/use-graph";
 
 /**
  * Projected degree progress: "where would I be if the courses in my current
@@ -14,24 +17,51 @@ function round2(value: number): number {
 }
 
 /**
+ * Engineering credit weights vary even among courses with the same H/Y suffix.
+ * Only a single named course has an unambiguous weight in a calendar row.
+ * For choices, use the offering's own weight, never the entire choice target.
+ */
+export function engineeringCourseWeight(
+  program: DegreeProgram,
+  graph: RequisiteGraph | null,
+): (code: string) => number {
+  const published = new Map<string, number>();
+  for (const section of program.completion?.sections ?? []) {
+    for (const { advisory, req, credits } of section.clauses) {
+      if (!advisory && req?.kind === "course" && credits !== null) {
+        published.set(req.code, credits);
+      }
+    }
+  }
+
+  return (code) => {
+    const weight = published.get(code)
+      ?? preferredOffering(graph?.nodes.get(code)?.offerings ?? [])?.maxCredit;
+    // Leave unknown weights for manual review instead of inventing credits.
+    return weight !== undefined && Number.isFinite(weight) && weight >= 0 ? weight : 0;
+  };
+}
+
+/**
  * Widens a completed-courses weight map with the in-progress codes it does not
  * already contain.
  *
  * The input must already be a *credit weight* map (see
  * `creditWeightsFromCompleted`) — never the completed-courses store's raw
- * grades. Added codes map to `null`, which tells `evaluateProgram` to use the
- * weight implied by the course code. Completed entries are never overwritten,
+ * grades. Without a resolver added codes map to `null`, which tells the
+ * evaluator to use the code's weight. Completed entries are never overwritten,
  * so a course that is both completed and pinned stays completed.
  */
 export function unionCreditWeights(
   completedWeights: Readonly<Record<string, number | null>>,
   inProgressCodes: readonly string[],
+  weightFor?: (code: string) => number,
 ): Record<string, number | null> {
   const union: Record<string, number | null> = { ...completedWeights };
 
   for (const code of inProgressCodes) {
     if (!Object.prototype.hasOwnProperty.call(union, code)) {
-      union[code] = null;
+      union[code] = weightFor?.(code) ?? null;
     }
   }
 

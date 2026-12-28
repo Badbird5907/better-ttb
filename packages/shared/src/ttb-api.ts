@@ -35,6 +35,8 @@ export interface MeetingBuilding {
   buildingRoomSuffix: string;
   buildingUrl: string;
   buildingName: string | null;
+  /** Original room assignments when one meeting has multiple possible locations. */
+  roomOptions?: MeetingBuilding[];
   [key: string]: unknown;
 }
 

@@ -1,12 +1,7 @@
 import type { MeetingTime, Section } from "@better-ttb/shared";
 
 import type { TimetableConflict } from "./types";
-import {
-  activeMeetings,
-  intervalsOverlap,
-  overlapMillis,
-  repetitionsCanConflict,
-} from "./time";
+import { activeMeetings, meetingsShareTerm, repetitionsCanConflict } from "./time";
 
 export function detectConflicts(sections: readonly Section[]): TimetableConflict[] {
   const conflicts: TimetableConflict[] = [];
@@ -72,31 +67,12 @@ function meetingConflictOverlap(
     return null;
   }
 
-  if (
-    !intervalsOverlap(
-      first.start.millisofday,
-      first.end.millisofday,
-      second.start.millisofday,
-      second.end.millisofday,
-    )
-  ) {
+  const startMillis = Math.max(first.start.millisofday, second.start.millisofday);
+  const endMillis = Math.min(first.end.millisofday, second.end.millisofday);
+  if (endMillis <= startMillis || !meetingsShareTerm(first, second)) {
     return null;
   }
 
-  const duration = overlapMillis(
-    first.start.millisofday,
-    first.end.millisofday,
-    second.start.millisofday,
-    second.end.millisofday,
-  );
-
-  if (duration <= 0) {
-    return null;
-  }
-
-  return {
-    startMillis: Math.max(first.start.millisofday, second.start.millisofday),
-    endMillis: Math.min(first.end.millisofday, second.end.millisofday),
-  };
+  return { startMillis, endMillis };
 }
 

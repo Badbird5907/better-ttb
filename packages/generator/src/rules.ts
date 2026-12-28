@@ -577,7 +577,7 @@ function evaluatePreferDelivery(
   const preferred = new Set(rule.modes);
   const mismatches = context.selectedSections.filter((selectedSection) => {
     const modes = sectionDeliveryModes(selectedSection.section);
-    return modes.length > 0 && !modes.some((mode) => preferred.has(mode));
+    return !modes.some((mode) => preferred.has(mode));
   });
   const penalty =
     context.selectedSections.length === 0 ? 0 : mismatches.length / context.selectedSections.length;
@@ -713,10 +713,12 @@ function daysForMeetings(meetings: ScheduledMeeting[]): DayNumber[] {
 }
 
 function isOnCampusMeeting(meeting: ScheduledMeeting): boolean {
-  return (
-    meeting.meeting.building.buildingCode.trim().length > 0 &&
-    !isNonGeographicMeetingBuilding(meeting.meeting.building)
-  );
+  const { building } = meeting.meeting;
+  // Multiple room assignments can imply campus attendance without a single
+  // known destination for the walking-time calculation.
+  const physical = (room: MeetingTime["building"]) =>
+    room.buildingCode.trim().length > 0 && !isNonGeographicMeetingBuilding(room);
+  return physical(building) || !!building.roomOptions?.some(physical);
 }
 
 function compareScheduledMeetings(first: ScheduledMeeting, second: ScheduledMeeting): number {

@@ -10,17 +10,19 @@ import type {
   TeachMethod,
 } from "@better-ttb/shared";
 import {
+  compareMeetingTimes,
   compareSectionsByTime,
   formatDay,
+  formatSessionLabel,
   isSectionFull,
   meetingLocationLabel,
   millisofdayToHHMM,
-  sortedMeetingTimes,
 } from "@better-ttb/shared";
 import { ChevronDown, ChevronRight, Pin, PinOff, RefreshCw } from "lucide-react";
 import * as React from "react";
 
 import { CourseHistoryPanel } from "./course-history";
+import { formatCredits } from "@/lib/credits";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import buildings from "@/data/buildings.json";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
@@ -32,7 +34,9 @@ import {
 } from "@/lib/enrolment";
 import {
   DELIVERY_MODE_LABELS,
+  ENGINEERING_ELECTIVES,
   getCourseBreadthCodes,
+  getEngineeringElectives,
 } from "@/lib/search";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
 import {
@@ -42,8 +46,13 @@ import {
   type SectionAvailability,
 } from "@/lib/section-status";
 import {
+  activeMeetingsForTerm,
+  courseAppliesToTerm,
   courseKey,
+  isManualMeeting,
+  meetingRecurrenceLabel,
   sectionConflictsWithPlan,
+  unscheduledReason,
   type PlanSelectedSection,
 } from "@/lib/timetable";
 import { useCoursesByKey } from "@/lib/use-active-plan";
@@ -176,7 +185,7 @@ export function CourseDetailSheet({
                     <SheetTitle className="text-xl">{course.code}</SheetTitle>
                     <SectionBadge sectionCode={course.sectionCode} />
                     <span className="text-sm text-muted-foreground">
-                      {course.maxCredit.toFixed(1)} credit
+                      {formatCredits(course.maxCredit)} credit
                     </span>
                     {otherOffering && onOpenCourse && (
                       <button
@@ -194,6 +203,7 @@ export function CourseDetailSheet({
                   </SheetDescription>
                   <p className="text-sm text-muted-foreground">
                     {course.department.name}
+                    {course.faculty.name !== course.department.name && ` · ${course.faculty.name}`}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -272,6 +282,8 @@ export function CourseDetailBody({
   );
   const info = course.cmCourseInfo;
   const breadths = getCourseBreadthCodes(course);
+  const electives = getEngineeringElectives(course);
+  const isEngineering = course.faculty.code === "APSC";
   const groupedSections = groupSectionsByTeachMethod(course.sections);
   const courseKeyValue = courseKey(course);
   const visibleNotes = course.notes.filter(
@@ -320,7 +332,9 @@ export function CourseDetailBody({
         />
       </div>
 
-      {!DEMO_MODE && <CourseHistoryPanel key={courseKeyValue} course={course} />}
+      {!DEMO_MODE && course.faculty.code === "ARTSC" && (
+        <CourseHistoryPanel key={courseKeyValue} course={course} />
+      )}
 
       {graph && (
         <MiniPrereqTree
@@ -330,20 +344,35 @@ export function CourseDetailBody({
         />
       )}
 
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Breadth</h3>
-        <div className="flex flex-wrap gap-1.5">
-          {breadths.length > 0 ? (
-            breadths.map((breadth) => (
-              <Badge key={breadth} variant="secondary">
-                {formatBreadth(breadth)}
+      {(!isEngineering || breadths.length > 0) && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Breadth</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {breadths.length > 0 ? (
+              breadths.map((breadth) => (
+                <Badge key={breadth} variant="secondary">
+                  {formatBreadth(breadth)}
+                </Badge>
+              ))
+            ) : (
+              <span className="text-sm text-muted-foreground">No breadth listed</span>
+            )}
+          </div>
+        </section>
+      )}
+
+      {electives.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Engineering electives</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {electives.map((code) => (
+              <Badge key={code} variant="secondary" className="whitespace-normal">
+                {ENGINEERING_ELECTIVES[code]} ({code})
               </Badge>
-            ))
-          ) : (
-            <span className="text-sm text-muted-foreground">No breadth listed</span>
-          )}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       {visibleNotes.length > 0 && (
         <section className="space-y-2">
@@ -367,6 +396,11 @@ export function CourseDetailBody({
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Sections</h3>
+        {isEngineering && (
+          <p className="text-sm text-muted-foreground">
+            If you have assigned sections, pin the ones shown in ACORN.
+          </p>
+        )}
         {groupedSections.map(([teachMethod, sections]) => {
           // Sections chosen for this course's OTHER teach methods gate the
           // availability (linkage) of every row in this group.
@@ -407,6 +441,7 @@ export function CourseDetailBody({
                       <SectionRow
                         key={section.name}
                         section={section}
+                        sectionCode={course.sectionCode}
                         chosen={isChosen}
                         conflict={conflict}
                         availability={availability}
@@ -612,12 +647,14 @@ function EnrolmentControlGroup({
 
 function SectionRow({
   section,
+  sectionCode,
   chosen,
   conflict,
   availability,
   onToggle,
 }: {
   section: Section;
+  sectionCode: SectionCode;
   chosen: boolean;
   conflict: PlanSelectedSection | null;
   availability: SectionAvailability;
@@ -697,19 +734,32 @@ function SectionRow({
         </div>
       </td>
       <td className="max-w-[280px] px-3 py-3 align-top">
-        {section.meetingTimes.length > 0 ? (
-          <div className="space-y-1">
-            {sortedMeetingTimes(section).map((meeting, index) => (
-              <div key={`${section.name}-${index}`}>
-                <span>{formatMeetingTime(meeting)}</span>
+        <div className="space-y-1">
+          {(["fall", "winter"] as const).map((term) => {
+            if (!courseAppliesToTerm(sectionCode, term)) return null;
+            const meetings = activeMeetingsForTerm(section, term).sort(compareMeetingTimes);
+            const label = term === "fall" ? "Fall" : "Winter";
+            if (!meetings.length) {
+              return (
+                <div key={term} className="text-muted-foreground">
+                  {label} · {unscheduledReason(section, term)}
+                </div>
+              );
+            }
+            return meetings.map((meeting, index) => (
+              <div key={`${term}-${index}`}>
+                <span>{formatMeetingTime(meeting, label)}</span>
                 <span className="mx-1 text-muted-foreground">·</span>
                 <BuildingLocation meeting={meeting} section={section} />
+                {isManualMeeting(meeting) && (
+                  <div className="text-xs text-muted-foreground">
+                    Check ACORN for dates. Omitted from calendar export.
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        ) : (
-          <span className="text-muted-foreground">TBA</span>
-        )}
+            ));
+          })}
+        </div>
       </td>
       <td className="px-3 py-3 align-top">
         <SectionInstructors section={section} />
@@ -838,10 +888,17 @@ function teachMethodRank(teachMethod: TeachMethod): number {
   return 3;
 }
 
-export function formatMeetingTime(meeting: MeetingTime): string {
-  return `${formatDay(meeting.start.day)} ${millisofdayToHHMM(
+export function formatMeetingTime(meeting: MeetingTime, term?: string): string {
+  if (!term) {
+    try {
+      term = formatSessionLabel(meeting.sessionCode);
+    } catch {
+      term = meeting.sessionCode;
+    }
+  }
+  return `${term} · ${formatDay(meeting.start.day)} ${millisofdayToHHMM(
     meeting.start.millisofday,
-  )}-${millisofdayToHHMM(meeting.end.millisofday)}`;
+  )}-${millisofdayToHHMM(meeting.end.millisofday)} · ${meetingRecurrenceLabel(meeting)}`;
 }
 
 function SectionInstructors({ section }: { section: Section }) {
@@ -875,10 +932,6 @@ function getSectionDeliveryModes(section: Section): DeliveryMode[] {
   const modes = new Set<DeliveryMode>(
     section.deliveryModes.map((deliveryMode) => deliveryMode.mode),
   );
-
-  if (section.tbaInd === "Y" || section.meetingTimes.length === 0) {
-    modes.add("ASYNC");
-  }
 
   return [...modes].sort();
 }

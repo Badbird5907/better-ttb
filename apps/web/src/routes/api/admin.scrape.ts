@@ -29,7 +29,7 @@ export const Route = createFileRoute("/api/admin/scrape")({
         }
         const [status, manifest, legacyCursor] = await Promise.all([
           getScrapeStatus(createWorkerScraperDeps(bindings).db, sessions),
-          readCatalogManifest(bindings.KV, sessions),
+          readCatalogManifest(bindings.KV, sessions, bindings.DB),
           bindings.KV.get(SCRAPE_CURSOR_KEY),
         ]);
         return Response.json({

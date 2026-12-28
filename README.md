@@ -2,23 +2,46 @@
 
 UofT timetable builder monorepo.
 
-A fast, keyboard-friendly builder for University of Toronto (St. George) Arts &
-Science course timetables, running on Cloudflare Workers.
+A keyboard-friendly timetable builder for Arts & Science and Engineering at
+the University of Toronto (St. George), running on Cloudflare Workers.
 
 ## Features
 
+- On your first visit, choose a faculty, search for a program and decide how
+  to build your timetable. Use **Back** to revise a choice. **Submit**
+  sets your home faculty and adds the program to **Degree**. The **×** skips
+  setup. The wizard stays closed on future visits in this browser. To run it
+  again, choose **More → Reopen setup wizard**.
+- **Import from ACORN** works during setup and from the plan menu for both
+  faculties. Open [Timetable & Exams](https://acorn.utoronto.ca/sws/#/timetable-and-exams)
+  in ACORN and select **Download Calendar Export**. Choose or drop the saved
+  `.ics` file into Better TTB, or paste lines such as `ECE244H1 F LEC0101 PRA0101`. Review the
+  matches and warnings before creating a separate plan. The file stays local.
+  Generate preserves the selected sections and fills in Auto choices.
+- **Start from curriculum** lets Engineering students pick a program and year.
+  Review required courses and choose any substitutes, streams or electives
+  yourself. Both starting options are also available during setup.
 - A fall/winter switch in the header sets the term for every page and is
   remembered between visits.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course
   detail sheet, and per-plan course pinning with section selection and conflict
-  detection.
+  detection. Choose Arts & Science or Engineering under **More → Faculty**.
+  Use the faculty dropdown beside the result count to browse the other
+  faculty, or type to search both.
+  Engineering students can filter electives from either faculty by CS, HSS or NSC.
+- **Schedule → Fits my schedule** checks a complete combination of sections against the
+  sections you've chosen. Select your assigned ACORN sections first. Auto choices
+  remain flexible. Check enrolment restrictions and program eligibility separately.
 - **Timetable** (`/timetable`) — week grid for the chosen term and a schedule generator
-  with a rule editor, candidate gallery, and preview/apply.
+  with a rule editor, candidate gallery, and preview/apply. In Engineering,
+  **Find electives** previews compatible combinations from both faculties.
+  **Add as new variation** keeps the original schedule intact.
 - **Map** (`/map`) — Leaflet campus map with day-by-day walking routes and tight
   transfer warnings.
-- **Degree Planner** (`/degree`) — choose a calendar year for each program when
-  adding it or from its card. Completed courses are shared across years. Manual
-  checks and collapsed requirements are separate for each edition.
+- **Degree Planner** (`/degree`) — switch faculties to see each set of saved programs.
+  The timetable and completed courses are shared. Arts & Science programs support
+  individual calendar years. Engineering uses the current calendar with
+  checklists for degrees, Engineering Science majors, minors and certificates.
 - **Shared plans** (`/p/$id`) — read-only view of a shared plan.
 - Share links, plan files (JSON), and calendar (ICS) export from the header.
 - Optional accounts that sync plans, completed courses and programs between
@@ -85,6 +108,13 @@ deploy command, not this script.)
 Note: deploy must go through the `alchemy` CLI (the pnpm script does), not plain
 `tsx alchemy.run.ts` — the CLI generates `.alchemy/local/wrangler.jsonc`, which
 the Alchemy Vite plugin requires during the build.
+
+Apply migrations through `0008_catalog_manifest.sql` before deploying this
+Worker. An in-progress Arts & Science scrape finishes with its original
+filter. The next fresh run requests both faculties. Older Workers cannot
+resume a combined checkpoint. See [scraper rollout and recovery](docs/scraper-rollout.md)
+for snapshot verification and rollback steps.
+
 After the first deploy the catalog is empty — populate it by calling the admin
 scrape endpoint. The cron resumes a leased D1 scrape every 15 minutes. A new
 pass can start four hours after the previous pass started. To start one manually, run
@@ -169,7 +199,10 @@ describes permissions and troubleshooting.
 Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,
 which deploys a Worker preview with the `cf` CLI and
 `apps/web/cloudflare.config.ts`. Previews use the **live** database and KV
-namespace, and have no accounts. Use Alchemy, not `cf deploy`, for production.
+namespace, and have no accounts. Until the production catalog includes APSC,
+the preview build adds a static Engineering snapshot. Previews can refresh
+those courses through the read-only TTB lookup before their D1 rows exist.
+Use Alchemy, not `cf deploy`, for production.
 
 `apps/web` depends on v2 of `@cloudflare/vite-plugin` for `cf`, while Alchemy
 needs v1. Alchemy is therefore only installed at the workspace root, next to v1.
@@ -202,6 +235,18 @@ The first sign-in in a browser adds what was already there to the account.
 Signing out clears the browser's copy.
 
 ### Degree program calendars
+
+See the [2026–27 catalog audit](docs/catalog-audit.md) for coverage, examples
+of parser corrections and rules that still need a manual check.
+
+Run `pnpm programs:engineering` to rebuild `apps/web/public/programs/engineering.json`
+from the [Engineering Calendar](https://engineering.calendar.utoronto.ca/).
+The importer reads 2026–27 curriculum tables and keeps program-specific rules
+such as approval conditions and elective allocations available for manual review.
+Manual Engineering checks follow unchanged requirements across row reordering.
+Changed requirements and checks saved by row number in earlier previews need
+reconfirmation. Check updated tables and the calendar tests before publishing
+a new edition.
 
 The current 2026–27 Arts & Science calendar uses `apps/web/public/programs.json`
 (`pnpm programs:refresh`). The planner loads earlier editions from individual

@@ -119,7 +119,6 @@ export function RequirementList({
                 <ClauseRow
                   key={key}
                   clause={clause}
-                  clauseKey={key}
                   progress={progress.clauses[key]}
                   collapsed={collapsed.includes(key)}
                   onToggleCollapsed={() =>
@@ -178,14 +177,12 @@ function AdvisoryNoteText({ text }: { text: string }): React.ReactElement {
 
 function ClauseRow({
   clause,
-  clauseKey,
   progress,
   collapsed,
   onToggleCollapsed,
   onToggleOverride,
 }: {
   clause: ProgramClause;
-  clauseKey: string;
   progress: ClauseProgress | undefined;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -320,10 +317,12 @@ function ClauseRow({
         )}
 
         <div className="-ml-1.5 flex flex-wrap items-center gap-3">
-          <OverrideToggle
-            checked={manual}
-            onToggle={() => onToggleOverride(clauseKey)}
-          />
+          {progress && (
+            <OverrideToggle
+              checked={manual}
+              onToggle={() => onToggleOverride(progress.overrideKey)}
+            />
+          )}
           {canShowSteps && (
             <button
               type="button"

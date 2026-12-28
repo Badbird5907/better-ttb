@@ -5,7 +5,7 @@ export const UNKNOWN_LOCATION_LABEL = "TBA";
 
 type MeetingBuildingLocation = Pick<
   MeetingBuilding,
-  "buildingCode" | "buildingRoomNumber" | "buildingRoomSuffix"
+  "buildingCode" | "buildingRoomNumber" | "buildingRoomSuffix" | "roomOptions"
 >;
 
 /**
@@ -56,6 +56,12 @@ export function meetingLocationLabel(
   section: Pick<Section, "deliveryModes">,
   separator = "",
 ): string {
+  if (building.roomOptions?.length) {
+    return building.roomOptions
+      .map((room) => meetingLocationLabel(room, section, separator))
+      .join(" / ");
+  }
+
   if (isNonGeographicMeetingBuilding(building)) {
     return ONLINE_LOCATION_LABEL;
   }

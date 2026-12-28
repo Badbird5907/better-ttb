@@ -43,6 +43,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { formatCredits } from "@/lib/credits";
 import type { EdgeKind, GraphNode, RequisiteGraph } from "@/lib/requisites/graph";
 import { useRequisiteGraph, preferredOffering } from "@/lib/requisites/use-graph";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
@@ -381,7 +382,7 @@ function TreeCanvas({
         <h2 className="text-base font-semibold">Course not found</h2>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
           <span className="font-medium text-foreground">{focusCode}</span> isn&apos;t
-          in the loaded Arts &amp; Science catalog for this plan&apos;s sessions.
+          in the catalog for this plan&apos;s sessions.
         </p>
       </CenteredCard>
     );
@@ -585,7 +586,7 @@ function LegendPopover() {
         <Separator className="my-3" />
         <div className="flex items-center gap-2 text-muted-foreground">
           <span className="inline-block h-4 w-6 rounded border border-dashed opacity-40" />
-          Dimmed = not in Arts &amp; Science catalog
+          Dimmed courses are missing from this plan’s catalog
         </div>
       </PopoverContent>
     </Popover>
@@ -769,7 +770,7 @@ function CreditBadge({ offering }: { offering: Course | null }) {
     return null;
   }
 
-  return <Badge variant="outline">{credit.toFixed(1)} credit</Badge>;
+  return <Badge variant="outline">{formatCredits(credit)} credit</Badge>;
 }
 
 function collectNotes(requisites: GraphNode["requisites"]): string[] {

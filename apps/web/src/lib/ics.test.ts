@@ -19,6 +19,7 @@ describe("ics generation", () => {
     expect(ics).toContain("\r\n");
     expect(ics).toContain("X-WR-CALNAME:Fall\\, Plan\\; One");
     expect(ics).toContain("BEGIN:VTIMEZONE");
+    expect(ics.replaceAll("\r\n ", "")).toContain("Section code: F");
     expect(ics).toContain("DTSTART;TZID=America/Toronto:20260908T090000");
     expect(ics).toContain("DESCRIPTION:A very long course name\\, with commas\\; semicolons\\;");
     expect(ics.split("\r\n").filter(Boolean).every((line) => line.length <= 75)).toBe(true);
@@ -36,6 +37,36 @@ describe("ics generation", () => {
 
     expect(ics).toContain("DTSTART;TZID=America/Toronto:20260915T090000");
     expect(ics).toContain("RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20261208T235959Z");
+  });
+
+  it("omits undated manual slots without losing weekly meetings or fabricating a first date", () => {
+    const selected = selectedSection({ meeting: makeMeeting("MANUAL") });
+    selected.course.code = "CME270H1";
+    selected.section.name = "PRA0101";
+    const exportPlan = () => buildIcsCalendar({ calendarName: "Fall", selectedSections: [selected] });
+    const manual = exportPlan().replaceAll("\r\n ", "");
+    expect(manual).not.toContain("BEGIN:VEVENT");
+    expect(manual).not.toContain("FREQ=WEEKLY");
+    expect(manual).toContain("X-WR-CALDESC:Manual dates unavailable");
+    expect(manual).toContain("CME270H1 PRA0101 (fall)");
+    selected.section.meetingTimes.push(makeMeeting("ONCE_A_WEEK"));
+    expect(exportPlan().match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  });
+
+  it("exports only the confirmed winter time of a TBA full-year section", () => {
+    const selected = selectedSection();
+    selected.course.sectionCode = "Y";
+    selected.section.tbaInd = "Y";
+    selected.section.meetingTimes = [{
+      ...makeMeeting("ONCE_A_WEEK"),
+      sessionCode: "20271",
+      start: { day: 5, millisofday: 15 * 3_600_000 },
+      end: { day: 5, millisofday: 17 * 3_600_000 },
+    }];
+    const ics = buildIcsCalendar({ calendarName: "Year", selectedSections: [selected] });
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+    expect(ics).toContain("DTSTART;TZID=America/Toronto:20270115T150000");
+    expect(ics).toContain("DTEND;TZID=America/Toronto:20270115T170000");
   });
 
   it("exposes compliant line folding and text escaping helpers", () => {

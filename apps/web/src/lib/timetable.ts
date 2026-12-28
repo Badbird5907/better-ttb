@@ -268,12 +268,14 @@ export function buildTermBlocks(
         courseName: selectedSection.course.name,
         teachMethod: selectedSection.teachMethod,
         sectionName: selectedSection.section.name,
-        reason: selectedSection.section.tbaInd === "Y" ? "TBA" : "no meeting times",
+        reason: unscheduledReason(selectedSection.section, term),
       });
       return;
     }
 
     meetings.forEach((meeting, index) => {
+      const location = meetingLocationLabel(meeting.building, selectedSection.section, " ");
+      const recurrence = meetingRecurrenceLabel(meeting, true);
       blocks.push({
         id: `${selectedSection.key}:${index}`,
         sectionKey: selectedSection.key,
@@ -282,11 +284,8 @@ export function buildTermBlocks(
         courseName: selectedSection.course.name,
         teachMethod: selectedSection.teachMethod,
         sectionName: selectedSection.section.name,
-        room: meetingLocationLabel(
-          meeting.building,
-          selectedSection.section,
-          " ",
-        ),
+        // The grid uses this display line for both the block and its tooltip.
+        room: recurrence ? `${recurrence} · ${location}` : location,
         buildingCode: meeting.building.buildingCode.trim(),
         day: meeting.start.day,
         startMillis: meeting.start.millisofday,
@@ -422,15 +421,33 @@ export function courseAppliesToTerm(sectionCode: Course["sectionCode"], term: Te
   );
 }
 
-export function activeMeetingsForTerm(section: Section, term: Term): MeetingTime[] {
-  if (section.tbaInd === "Y") {
-    return [];
-  }
+export function unscheduledReason(section: Section, term: Term): string {
+  const modes = section.deliveryModes.filter(({ session }) => sessionAppliesToTerm(session, term));
+  return modes.length > 0 && modes.every(({ mode }) => mode === "ASYNC")
+    ? "Asynchronous"
+    : "TBA";
+}
 
+export function isManualMeeting(meeting: MeetingTime): boolean {
+  return meeting.repetition === "MANUAL" || meeting.repetitionTime === "MANUAL";
+}
+
+export function meetingRecurrenceLabel(meeting: MeetingTime, compact = false): string {
+  if (isManualMeeting(meeting)) return "Manual dates";
+  if (meeting.repetitionTime === "FIRST_AND_THIRD_WEEK") {
+    return compact ? "Weeks 1 & 3" : "Biweekly (weeks 1 & 3)";
+  }
+  if (meeting.repetitionTime === "SECOND_AND_FOURTH_WEEK") {
+    return compact ? "Weeks 2 & 4" : "Biweekly (weeks 2 & 4)";
+  }
+  return compact ? "" : "Weekly";
+}
+
+export function activeMeetingsForTerm(section: Section, term: Term): MeetingTime[] {
   return section.meetingTimes.filter(
     (meeting) =>
       meeting.end.millisofday > meeting.start.millisofday &&
-      meetingAppliesToTerm(meeting, term),
+      sessionAppliesToTerm(meeting.sessionCode, term),
   );
 }
 
@@ -602,9 +619,9 @@ function detectTermConflictSectionKeys(
   return keys;
 }
 
-function meetingAppliesToTerm(meeting: MeetingTime, term: Term): boolean {
+export function sessionAppliesToTerm(sessionCode: string, term: Term): boolean {
   try {
-    const parsed = parseSessionCode(meeting.sessionCode);
+    const parsed = parseSessionCode(sessionCode);
     return parsed.term === "year" || parsed.term === term;
   } catch {
     return true;

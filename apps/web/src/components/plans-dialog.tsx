@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { describeBlocks, describeCourseCount } from "@/lib/candidate-metrics";
+import { formatCredits } from "@/lib/credits";
 import { downloadText, fileStem } from "@/lib/download";
 import { parsePlanJson } from "@/lib/plan-io";
 import {
@@ -597,7 +598,7 @@ function PlanDetail({
     };
   }, [coursesByKey, other, plan, term]);
   const figuresFor = (entry: Plan, blocks: TimetableBlock[]) => [
-    `${computeCreditTotals(entry, coursesByKey)[term].toFixed(1)} credits`,
+    `${formatCredits(computeCreditTotals(entry, coursesByKey)[term])} credits`,
     ...describeBlocks(blocks),
   ];
   const myFigures = figuresFor(plan, mine);
