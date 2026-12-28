@@ -67,6 +67,9 @@ const {
   RIDGE_SECRET_KEY,
 } = process.env;
 
+// Feedback also works when sign-in is Google-only.
+const feedbackFrom = process.env.FEEDBACK_EMAIL_FROM || "feedback@evanyu.dev";
+
 export const web = await TanStackStart("web", {
   cwd: "apps/web",
   adopt: true,
@@ -90,9 +93,10 @@ export const web = await TanStackStart("web", {
         GOOGLE_CLIENT_ID,
         GOOGLE_CLIENT_SECRET: alchemy.secret(GOOGLE_CLIENT_SECRET),
       }),
-    ...(AUTH_EMAIL_FROM && {
-      AUTH_EMAIL_FROM,
-      EMAIL: EmailSender({ allowedSenderAddresses: [AUTH_EMAIL_FROM] }),
+    ...(AUTH_EMAIL_FROM && { AUTH_EMAIL_FROM }),
+    FEEDBACK_EMAIL_FROM: feedbackFrom,
+    EMAIL: EmailSender({
+      allowedSenderAddresses: [...new Set([feedbackFrom, ...(AUTH_EMAIL_FROM ? [AUTH_EMAIL_FROM] : [])])],
     }),
   },
   crons: ["*/15 * * * *"],

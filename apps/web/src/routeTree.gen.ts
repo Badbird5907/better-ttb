@@ -23,6 +23,7 @@ import { Route as ApiProfRatingRouteImport } from './routes/api/prof-rating'
 import { Route as ApiLinkBrowserRouteImport } from './routes/api/link-browser'
 import { Route as ApiLibraryRouteImport } from './routes/api/library'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiFeedbackRouteImport } from './routes/api/feedback'
 import { Route as ApiCourseHistoryRouteImport } from './routes/api/course-history'
 import { Route as ApiCatalogRouteImport } from './routes/api/catalog'
 import { Route as ApiAccountRouteImport } from './routes/api/account'
@@ -102,6 +103,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFeedbackRoute = ApiFeedbackRouteImport.update({
+  id: '/api/feedback',
+  path: '/api/feedback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCourseHistoryRoute = ApiCourseHistoryRouteImport.update({
   id: '/api/course-history',
   path: '/api/course-history',
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
   '/api/course-history': typeof ApiCourseHistoryRoute
+  '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
   '/api/link-browser': typeof ApiLinkBrowserRoute
@@ -176,6 +183,7 @@ export interface FileRoutesByTo {
   '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
   '/api/course-history': typeof ApiCourseHistoryRoute
+  '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
   '/api/link-browser': typeof ApiLinkBrowserRoute
@@ -201,6 +209,7 @@ export interface FileRoutesById {
   '/api/account': typeof ApiAccountRoute
   '/api/catalog': typeof ApiCatalogRouteWithChildren
   '/api/course-history': typeof ApiCourseHistoryRoute
+  '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/library': typeof ApiLibraryRoute
   '/api/link-browser': typeof ApiLinkBrowserRoute
@@ -227,6 +236,7 @@ export interface FileRouteTypes {
     | '/api/account'
     | '/api/catalog'
     | '/api/course-history'
+    | '/api/feedback'
     | '/api/health'
     | '/api/library'
     | '/api/link-browser'
@@ -251,6 +261,7 @@ export interface FileRouteTypes {
     | '/api/account'
     | '/api/catalog'
     | '/api/course-history'
+    | '/api/feedback'
     | '/api/health'
     | '/api/library'
     | '/api/link-browser'
@@ -275,6 +286,7 @@ export interface FileRouteTypes {
     | '/api/account'
     | '/api/catalog'
     | '/api/course-history'
+    | '/api/feedback'
     | '/api/health'
     | '/api/library'
     | '/api/link-browser'
@@ -300,6 +312,7 @@ export interface RootRouteChildren {
   ApiAccountRoute: typeof ApiAccountRoute
   ApiCatalogRoute: typeof ApiCatalogRouteWithChildren
   ApiCourseHistoryRoute: typeof ApiCourseHistoryRoute
+  ApiFeedbackRoute: typeof ApiFeedbackRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiLibraryRoute: typeof ApiLibraryRoute
   ApiLinkBrowserRoute: typeof ApiLinkBrowserRoute
@@ -414,6 +427,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/feedback': {
+      id: '/api/feedback'
+      path: '/api/feedback'
+      fullPath: '/api/feedback'
+      preLoaderRoute: typeof ApiFeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/course-history': {
       id: '/api/course-history'
       path: '/api/course-history'
@@ -506,6 +526,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAccountRoute: ApiAccountRoute,
   ApiCatalogRoute: ApiCatalogRouteWithChildren,
   ApiCourseHistoryRoute: ApiCourseHistoryRoute,
+  ApiFeedbackRoute: ApiFeedbackRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiLibraryRoute: ApiLibraryRoute,
   ApiLinkBrowserRoute: ApiLinkBrowserRoute,

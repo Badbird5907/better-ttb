@@ -194,6 +194,22 @@ new identification. After signing in, check **Identities → Linked accounts**
 for the account association. The [Ridge quickstart](https://docs.useridge.dev/quickstart.md)
 describes permissions and troubleshooting.
 
+### Feedback and bug reports
+
+**More → Feedback & bug reports** sends through the Cloudflare Email Sending
+binding from `feedback@evanyu.dev` (override with `FEEDBACK_EMAIL_FROM`).
+Onboard the sender domain in Cloudflare Email Sending. Reports go to
+`contact@evanyu.dev` with the submitter in both CC and Reply-To. Email sign-in
+can stay disabled.
+
+The Worker uses a matching verified account address, or emails a guest a
+six-digit code. Apply `0002_feedback_challenges.sql` to the **accounts** D1
+database with the other Alchemy migrations. Codes expire after ten minutes or
+five wrong attempts. Only a digest and challenge metadata go into D1. Local
+development prints verification codes in the terminal and simulates delivery.
+PR previews open a draft in the user's email app because they have no email or
+account bindings.
+
 ### Pull request previews
 
 Workers Builds runs `pnpm deploy:preview` for every branch other than `main`,

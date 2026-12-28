@@ -36,8 +36,9 @@ export const env = {
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
   AUTH_EMAIL_FROM: "login@localhost",
+  FEEDBACK_EMAIL_FROM: "feedback@localhost",
   EMAIL: {
-    /** Prints sign-in codes instead of sending them. */
+    /** Simulate delivery for sign-in and feedback. Never print report text. */
     async send({ to, subject }: EmailMessageBuilder): Promise<EmailSendResult> {
       console.info(`[local email] to ${JSON.stringify(to)}: ${subject}`);
       return { messageId: "local" };

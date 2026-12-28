@@ -1,9 +1,10 @@
-import { CircleUserRound, GraduationCap, ListRestart, MoreHorizontal, Share2 } from "lucide-react";
+import { CircleUserRound, GraduationCap, ListRestart, MessageSquarePlus, MoreHorizontal, Share2 } from "lucide-react";
 import * as React from "react";
 
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { describeSync } from "@/components/account/sync-label";
 import { useReopenSetup } from "@/components/first-visit";
+import { FeedbackDialog } from "@/components/feedback-dialog";
 import { FacultyOptions } from "@/components/faculty-menu";
 import { CompletedCoursesDialog } from "@/components/completed-courses-dialog";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ export function MoreMenu({
   const openDialog = useAccountStore((state) => state.openDialog);
   const canSignIn = useCanSignIn();
   const syncStopped = user !== null && (sync === "offline" || sync === "outdated");
+  const [feedbackOpen, setFeedbackOpen] = React.useState(false);
   const [coursesOpen, setCoursesOpen] = React.useState(false);
   const ownTriggerRef = React.useRef<HTMLButtonElement>(null);
   const buttonRef = triggerRef ?? ownTriggerRef;
@@ -144,12 +146,23 @@ export function MoreMenu({
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setFeedbackOpen(true)}>
+            <MessageSquarePlus />
+            Feedback &amp; bug reports
+          </DropdownMenuItem>
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
             Better TTB by Evan Yu
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {feedbackOpen && (
+        <FeedbackDialog
+          initialEmail={user?.email ?? ""}
+          onClose={() => setFeedbackOpen(false)}
+          returnFocusRef={buttonRef}
+        />
+      )}
       <CompletedCoursesDialog
         open={coursesOpen}
         onOpenChange={setCoursesOpen}
