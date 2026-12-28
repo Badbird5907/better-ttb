@@ -70,9 +70,9 @@ async function expectDismissed() {
 }
 
 it("ignores outside clicks, taps and Escape, then remembers closing without saving", async () => {
-  expect(submit().disabled).toBe(true);
+  expect(submit()).toBeUndefined();
   expect(fetch).not.toHaveBeenCalled();
-  await click('input[value="APSC"]');
+  await click('button[value="APSC"]');
   await click('[role="option"][data-value="AEELEBASC"]');
   expect(submit().disabled).toBe(false);
 
@@ -96,7 +96,7 @@ it("ignores outside clicks, taps and Escape, then remembers closing without savi
 
 it("resets the program on faculty change and adds only the submitted choice", async () => {
   useDegreePlanStore.getState().addProgram("ASMAJ1165@2025-26");
-  await click('input[value="ARTSC"]');
+  await click('button[value="ARTSC"]');
   const search = get('[role="combobox"]');
   await React.act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "cs major");
@@ -104,8 +104,9 @@ it("resets the program on faculty change and adds only the submitted choice", as
   });
   await click('[role="option"][data-value="ASMAJ1689"]');
   expect(submit().disabled).toBe(false);
-  await click('input[value="APSC"]');
-  expect(submit().disabled).toBe(true);
+  await click('button[aria-label="Faculty"]');
+  await click('button[value="APSC"]');
+  expect(submit()).toBeUndefined();
   expect(document.querySelector('[data-value="ASMAJ1689"]')).toBeNull();
   await click('[role="option"][data-value="AEELEBASC"]');
   expect(useTermStore.getState().faculty).toBe("ARTSC");
@@ -117,12 +118,12 @@ it("resets the program on faculty change and adds only the submitted choice", as
 
 it("allows retry and changing the program without committing either selection", async () => {
   vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
-  await click('input[value="APSC"]');
-  expect(submit().disabled).toBe(true);
+  await click('button[value="APSC"]');
+  expect(submit()).toBeUndefined();
   await click('[role="alert"] button');
   await click('[data-value="AEELEBASC"]');
-  await click('button[aria-label^="Change program"]');
-  expect(submit().disabled).toBe(true);
+  await click('button[aria-label="Back"]');
+  expect(submit().closest("[hidden]")).toBeTruthy();
   await click('[data-value="AECIVBASC"]');
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual([]);
   await React.act(() => submit().click());
@@ -139,10 +140,10 @@ async function change(select: string, value: string) {
 
 it("imports a mixed timetable from Arts & Science without changing the previous plan", async () => {
   const before = activePlanFromState(usePlanStore.getState());
-  await click('input[value="ARTSC"]');
+  await click('button[value="ARTSC"]');
   await click('[role="option"]');
-  expect(document.querySelector('option[value="curriculum"]')).toBeNull();
-  await change("select", "acorn");
+  expect(document.querySelector('input[value="curriculum"]')).toBeNull();
+  await click('input[value="acorn"]');
   const area = get("textarea");
   await React.act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
@@ -167,10 +168,10 @@ it("imports a mixed timetable from Arts & Science without changing the previous 
 });
 
 it("previews an Engineering year and creates flexible pins only on submit", async () => {
-  await click('input[value="APSC"]');
+  await click('button[value="APSC"]');
   await click('[data-value="AEELEBASC"]');
   await change("select", "2");
-  await change("label:has(option[value=curriculum]) select", "curriculum");
+  await click('input[value="curriculum"]');
   expect(dialog()?.textContent).toContain("ECE244H1");
   expect(usePlanStore.getState().plans).toHaveLength(1);
   await React.act(() => submit().click());
@@ -182,9 +183,9 @@ it("previews an Engineering year and creates flexible pins only on submit", asyn
 });
 
 it("reviews a local calendar file and allows removing it before submission", async () => {
-  await click('input[value="ARTSC"]');
+  await click('button[value="ARTSC"]');
   await click('[role="option"]');
-  await change("select", "acorn");
+  await click('input[value="acorn"]');
   const file = new File([[
     "BEGIN:VCALENDAR", "BEGIN:VEVENT", "SUMMARY:CSC108H1 LEC0101",
     "DTSTART:20260911T090000", "END:VEVENT", "END:VCALENDAR",
@@ -209,7 +210,7 @@ it("reviews a local calendar file and allows removing it before submission", asy
 it.each(["better-ttb:term:v1", "better-ttb:degree-plan:v1", "better-ttb:faculty-setup:v1"])(
   "finishes setup in memory with a warning when %s cannot be written",
   async (key) => {
-    await click('input[value="APSC"]');
+    await click('button[value="APSC"]');
     await click('[data-value="AEELEBASC"]');
     await change("select", "2");
     failures.add(key);
@@ -224,10 +225,10 @@ it.each(["better-ttb:term:v1", "better-ttb:degree-plan:v1", "better-ttb:faculty-
 it("blocks curriculum matches from a shared plan until the local sessions load", async () => {
   const catalog = useCatalogStore.getState().catalog!;
   useCatalogStore.setState({ catalog: { ...catalog, sessions: ["20259"] } });
-  await click('input[value="APSC"]');
+  await click('button[value="APSC"]');
   await click('[data-value="AEELEBASC"]');
   await change("select", "2");
-  await change("label:has(option[value=curriculum]) select", "curriculum");
+  await click('input[value="curriculum"]');
   expect(submit().disabled).toBe(true);
   expect(dialog()?.textContent).not.toContain("ECE244H1");
   await React.act(() => useCatalogStore.setState({ catalog }));
@@ -260,4 +261,59 @@ it("finishes a plan-menu import once even if every storage write fails", async (
   expect(useTermStore.getState()).toMatchObject({ term: "fall", engineeringYear: 2 });
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["AEELEBASC"]);
   expect(get('[role="alert"]').textContent).toContain("lost on reload");
+});
+
+it("preserves the draft when revisiting the same program and saves only on Submit", async () => {
+  expect(get('[aria-current="step"] button').getAttribute("aria-label")).toBe("Faculty");
+  await click('button[value="APSC"]');
+  expect(get('[aria-current="step"] button').getAttribute("aria-label")).toBe("Program");
+  await click('[data-value="AECIVBASC"]');
+  expect(get('[aria-current="step"] button').getAttribute("aria-label")).toBe("Timetable");
+  await change("select", "2");
+  await click('input[value="acorn"]');
+  const link = get("a");
+  expect(link.getAttribute("href")).toBe("https://acorn.utoronto.ca/sws/#/timetable-and-exams");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.textContent).toContain("Download Calendar Export");
+  const area = get("textarea");
+  await React.act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "CSC108H1 F LEC0101");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click('button[aria-label="Back"]');
+  await click('[data-value="AECIVBASC"]');
+  expect((get("select") as unknown as HTMLSelectElement).value).toBe("2");
+  expect(dialog()?.textContent).toContain("1 of 1 courses selected");
+  expect(usePlanStore.getState().plans).toHaveLength(1);
+  await click('[data-slot="dialog-close"]');
+  expect(usePlanStore.getState().plans).toHaveLength(1);
+  expect(useTermStore.getState().engineeringYear).toBeNull();
+});
+
+it("accepts one dropped .ics file from the standalone ACORN guide", async () => {
+  await click('[data-slot="dialog-close"]');
+  const onClose = vi.fn();
+  await React.act(() => root.render(<StartPlanDialog source="acorn" onClose={onClose} />));
+  expect(get("a").textContent).toContain("Open ACORN");
+  const target = Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.includes("Choose ACORN"))!;
+  const drop = (files: File[]) => React.act(async () => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files } });
+    target.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+  const file = new File([[
+    "BEGIN:VCALENDAR", "BEGIN:VEVENT", "SUMMARY:CSC108H1 LEC0101",
+    "DTSTART:20260911T090000", "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n")], "timetable.ics");
+  await drop([file, file]);
+  expect(get('[role="alert"]').textContent).toContain("one .ics");
+  await drop([new File(["other"], "note.txt")]);
+  expect(get('[role="alert"]').textContent).toContain("5 MB");
+  await drop([file]);
+  expect(dialog()?.textContent).toContain("1 of 1 courses selected");
+  expect(onClose).not.toHaveBeenCalled();
+  const create = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Create plan")!;
+  await React.act(() => create.click());
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
 });

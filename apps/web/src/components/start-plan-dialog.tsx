@@ -20,7 +20,7 @@ export default function StartPlanDialog({ source, onClose }: {
   const importing = source === "acorn";
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(false); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent className={importing ? "max-h-[94dvh] overflow-y-auto sm:max-w-4xl sm:p-8" : "max-h-[90dvh] overflow-y-auto sm:max-w-md"}>
         <DialogHeader className="pr-5 text-left">
           <DialogTitle>{importing ? "Import from ACORN" : "Start from curriculum"}</DialogTitle>
           <DialogDescription>

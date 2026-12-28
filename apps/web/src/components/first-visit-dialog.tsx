@@ -1,8 +1,9 @@
 import type { DegreeProgram } from "@better-ttb/shared";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Layers } from "lucide-react";
 import * as React from "react";
 
 import { PROGRAM_TYPE_LABELS } from "@/components/degree/program-meta";
+import { FacultyArt } from "@/components/faculty-art";
 import { useSetupWrite } from "@/components/first-visit";
 import { PlanStarter } from "@/components/plan-starter";
 import { Button } from "@/components/ui/button";
@@ -16,24 +17,32 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { CURRENT_CALENDAR } from "@/lib/degree/calendar";
 import { buildProgramIndex, filterPrograms } from "@/lib/degree/filter";
 import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
+import { cn } from "@/lib/utils";
 import { useDegreePlanStore } from "@/stores/degree";
 import { FACULTY_LABELS, type Faculty, useTermStore } from "@/stores/term";
 
 const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
+const STEPS = ["Faculty", "Program", "Timetable"];
+
 export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: boolean) => void }) {
   const [faculty, setFaculty] = React.useState<Faculty | null>(null);
   const [program, setProgram] = React.useState<DegreeProgram | null>(null);
-
+  const [step, setStep] = React.useState(0);
+  const title = React.useRef<HTMLHeadingElement>(null);
+  const panel = React.useRef<HTMLDivElement>(null);
   const write = useSetupWrite();
+
+  React.useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+    if (step !== 1) title.current?.focus({ preventScroll: true });
+  }, [step]);
 
   function submit(created: boolean) {
     if (!faculty || !program) return;
@@ -50,70 +59,99 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: 
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] gap-5 overflow-y-auto sm:max-w-md [&_[data-slot=dialog-close]]:-m-2 [&_[data-slot=dialog-close]]:p-2"
+        className="flex h-dvh max-w-full flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[min(92dvh,48rem)] sm:max-w-[min(94vw,66rem)] sm:rounded-2xl sm:border [&_[data-slot=dialog-close]]:-m-2.5 [&_[data-slot=dialog-close]]:rounded-md [&_[data-slot=dialog-close]]:p-3 [&_[data-slot=dialog-close]]:hover:bg-accent"
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          title.current?.focus();
+        }}
       >
-        <DialogHeader className="pr-6 text-left">
-          <DialogTitle className="leading-snug">Welcome to Better TTB</DialogTitle>
-          <DialogDescription>
-            Your faculty sets which courses you see first. We’ll add your
-            program to the degree planner.
-          </DialogDescription>
-        </DialogHeader>
-
-        <fieldset className="grid min-w-0 grid-cols-2 gap-2">
-          <legend className="mb-2 text-sm font-medium">Faculty</legend>
-          {FACULTIES.map((code) => (
-            <label
-              key={code}
-              className="flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-md border border-input px-2 text-center text-sm font-medium hover:bg-accent has-checked:border-foreground has-checked:bg-secondary has-focus-visible:ring-2 has-focus-visible:ring-ring"
-            >
-              <input
-                className="sr-only"
-                type="radio"
-                name="faculty"
-                value={code}
-                checked={faculty === code}
-                onChange={() => {
-                  setFaculty(code);
-                  setProgram(null);
-                }}
-              />
-              {faculty === code && <Check aria-hidden className="size-4 shrink-0" />}
-              {FACULTY_LABELS[code]}
-            </label>
-          ))}
-        </fieldset>
-
-        <div className="grid min-w-0 gap-2">
-          <span className="text-sm font-medium">Program</span>
-          {!faculty ? (
-            <Input disabled aria-label="Program" placeholder="Choose a faculty first" />
-          ) : program ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-auto min-h-10 justify-between whitespace-normal text-left"
-              onClick={() => setProgram(null)}
-              aria-label={`Change program, currently ${program.name}`}
-              autoFocus
-            >
-              {program.name}
-              <ChevronsUpDown className="text-muted-foreground" />
+        <div className="relative flex min-h-14 shrink-0 items-center justify-center border-b px-12">
+          {step > 0 ? (
+            <Button type="button" variant="ghost" className="absolute left-2 size-10 sm:w-auto" aria-label="Back" onClick={() => setStep(step - 1)}>
+              <ArrowLeft /><span className="hidden sm:inline">Back</span>
             </Button>
           ) : (
-            <ProgramSearch key={faculty} faculty={faculty} onSelect={setProgram} />
+            <Layers aria-hidden className="absolute left-5 size-5" />
           )}
+          <ol aria-label="Setup progress" className="flex items-center gap-2 text-sm">
+            {STEPS.map((label, index) => (
+              <li
+                key={label}
+                aria-current={step === index ? "step" : undefined}
+                className="flex items-center gap-2"
+              >
+                {index > 0 && <span className="h-px w-3 bg-border sm:w-8" />}
+                <button
+                  type="button"
+                  disabled={index >= step}
+                  aria-label={label}
+                  onClick={() => setStep(index)}
+                  className="flex min-h-10 items-center gap-2 rounded-md text-muted-foreground enabled:cursor-pointer enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <span className={`grid size-6 place-items-center rounded-full text-xs font-medium ${index === step ? "bg-foreground text-background" : "border"}`}>
+                    {index < step ? <Check aria-hidden className="size-3.5" /> : index + 1}
+                  </span>
+                  <span className={index === step ? "font-medium text-foreground" : "hidden sm:inline"}>{label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
         </div>
 
-        {program ? (
-          <PlanStarter key={program.id} program={program} onFinish={submit} />
-        ) : (
-          <DialogFooter>
-            <Button type="button" disabled>Submit</Button>
-          </DialogFooter>
-        )}
+        <div ref={panel} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 py-6 sm:px-10 sm:py-8">
+          <div className={cn("mx-auto grid w-full max-w-[56rem] shrink-0 gap-5", step !== 2 && "my-auto sm:gap-8")}>
+            <DialogHeader className="items-center text-center sm:text-center">
+              <DialogTitle ref={title} tabIndex={-1} className="text-2xl leading-tight tracking-tight outline-none sm:text-3xl">
+                {step === 0 ? "Welcome to Better TTB" : step === 1 ? "Choose your program" : "How would you like to start?"}
+              </DialogTitle>
+              <DialogDescription className="text-pretty sm:text-base">
+                {step === 0
+                  ? "Choose your home faculty. You can still take courses from both."
+                  : step === 1 && faculty
+                    ? `We’ll add your ${FACULTY_LABELS[faculty]} program to the degree planner.`
+                    : program?.name}
+              </DialogDescription>
+            </DialogHeader>
+
+            {step === 0 && (
+              <div className="mx-auto grid w-full max-w-sm gap-4 sm:max-w-3xl sm:grid-cols-2 sm:gap-6">
+                {FACULTIES.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    value={code}
+                    onClick={() => {
+                      if (faculty !== code) setProgram(null);
+                      setFaculty(code);
+                      setStep(1);
+                    }}
+                    className="group cursor-pointer overflow-hidden rounded-xl border text-left transition-[border-color,scale] hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring motion-safe:active:scale-[.96]"
+                  >
+                    <div className="aspect-[2/1] overflow-hidden"><FacultyArt faculty={code} /></div>
+                    <span className="flex items-center gap-2 p-4 text-lg font-semibold tracking-tight sm:p-5">
+                      {FACULTY_LABELS[code]}
+                      {faculty === code && <Check aria-label="Selected" className="size-4" />}
+                      <ArrowRight aria-hidden className="ml-auto size-5 transition-transform motion-safe:group-hover:translate-x-1" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {faculty && step === 1 && (
+              <ProgramSearch faculty={faculty} selected={program?.id} onSelect={(choice) => {
+                setProgram(choice);
+                setStep(2);
+              }} />
+            )}
+            {program && (
+              <div hidden={step !== 2}>
+                <PlanStarter key={program.id} program={program} onFinish={submit} />
+              </div>
+            )}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -121,9 +159,11 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: 
 
 function ProgramSearch({
   faculty,
+  selected,
   onSelect,
 }: {
   faculty: Faculty;
+  selected: string | undefined;
   onSelect: (program: DegreeProgram) => void;
 }) {
   const edition = faculty === "APSC" ? "engineering" : CURRENT_CALENDAR;
@@ -151,23 +191,24 @@ function ProgramSearch({
     <Command
       label="Program"
       shouldFilter={false}
-      className="h-auto border focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50"
+      className="mx-auto h-auto max-w-xl rounded-xl border [&_[data-slot=command-input-wrapper]]:h-12 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50"
     >
       <CommandInput
+        autoFocus
         value={query}
         onValueChange={setQuery}
-        placeholder="Search by program name or code"
+        placeholder="Search by name or code"
         className="text-base md:text-sm"
       />
-      <CommandList label="Programs" className="max-h-[min(12rem,32dvh)] overscroll-contain p-1">
+      <CommandList label="Programs" className="h-[min(22rem,46dvh)] max-h-none overscroll-contain p-1">
         {matches.map((entry) => (
           <CommandItem
             key={entry.id}
             value={entry.id}
             onSelect={() => onSelect(entry)}
-            className="justify-between py-2"
+            className="min-h-11 cursor-pointer justify-between px-3 py-2"
           >
-            <span>{entry.name}</span>
+            <span>{entry.name} {entry.id === selected && <Check aria-label="Selected" className="inline size-4" />}</span>
             <span className="shrink-0 text-xs text-muted-foreground">
               {faculty === "APSC" ? PROGRAM_TYPE_LABELS[entry.type] : entry.code}
             </span>

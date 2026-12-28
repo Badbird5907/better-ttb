@@ -61,7 +61,7 @@ afterEach(async () => {
 
 it("keeps an Arts & Science link pending until Engineering setup finishes", async () => {
   const navigate = await openLink("ASMAJ1165");
-  await click('input[value="APSC"]');
+  await click('button[value="APSC"]');
   await click('[data-value="AEELEBASC"]');
   expect(navigate).not.toHaveBeenCalled();
   const submit = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Submit")!;

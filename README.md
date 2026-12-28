@@ -7,11 +7,14 @@ the University of Toronto (St. George), running on Cloudflare Workers.
 
 ## Features
 
-- On your first visit, choose a faculty and search for a program. **Submit**
+- On your first visit, choose a faculty, search for a program and decide how
+  to build your timetable. Use **Back** to revise a choice. **Submit**
   sets your home faculty and adds the program to **Degree**. The **×** skips
   setup. Either choice dismisses the prompt for future visits in this browser.
-- **Import from ACORN** in the plan menu works for both faculties. Open an
-  `.ics` file or paste lines such as `ECE244H1 F LEC0101 PRA0101`. Review the
+- **Import from ACORN** works during setup and from the plan menu for both
+  faculties. Open [Timetable & Exams](https://acorn.utoronto.ca/sws/#/timetable-and-exams)
+  in ACORN and select **Download Calendar Export**. Choose or drop the saved
+  `.ics` file into Better TTB, or paste lines such as `ECE244H1 F LEC0101 PRA0101`. Review the
   matches and warnings before creating a separate plan. The file stays local.
   Generate preserves the selected sections and fills in Auto choices.
 - **Start from curriculum** lets Engineering students pick a program and year.
