@@ -7,6 +7,9 @@ the University of Toronto (St. George), running on Cloudflare Workers.
 
 ## Features
 
+- On your first visit, choose a faculty and search for a program. **Submit**
+  sets your home faculty and adds the program to **Degree**. The **×** skips
+  setup. Either choice dismisses the prompt for future visits in this browser.
 - A fall/winter switch in the header sets the term for every page and is
   remembered between visits.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course

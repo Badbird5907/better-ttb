@@ -8,6 +8,7 @@ import {
 import { PostHogProvider, usePostHog } from "@posthog/react";
 
 import { observeAccountAnalytics } from "@/lib/account-analytics";
+import { FirstVisit } from "@/components/first-visit";
 import { DeveloperTools } from "@/components/developer-tools";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import { AccountDialogs } from "@/components/account/account-dialogs";
@@ -74,6 +75,7 @@ function RootComponent() {
       <AccountAnalytics />
       <Outlet />
       <AccountDialogs />
+      <FirstVisit />
       <DeveloperTools />
     </RootDocument>
   );
