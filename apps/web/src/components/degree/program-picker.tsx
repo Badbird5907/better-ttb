@@ -17,7 +17,6 @@ import {
   type CalendarYear,
 } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
-import { useTermStore } from "@/stores/term";
 import { useDegreePlanStore } from "@/stores/degree";
 import { CalendarSelect } from "./calendar-select";
 import { cn } from "@/lib/utils";
@@ -37,12 +36,14 @@ const TYPE_FILTERS: readonly ProgramTypeFilter[] = ["all", ...PROGRAM_TYPES];
  * `@/lib/degree/filter`.
  */
 export function ProgramPicker({
+  engineering,
   selectedIds,
   onAdd,
   autoFocus = false,
   listClassName,
   className,
 }: {
+  engineering: boolean;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
   autoFocus?: boolean | undefined;
@@ -50,7 +51,6 @@ export function ProgramPicker({
   className?: string | undefined;
 }): React.ReactElement {
   const [year, setYear] = React.useState<CalendarYear>(CURRENT_CALENDAR);
-  const engineering = useTermStore((state) => state.faculty === "APSC");
   const edition = engineering ? "engineering" : year;
   const { status, catalog } = useProgramCatalog(edition);
   const index = React.useMemo(

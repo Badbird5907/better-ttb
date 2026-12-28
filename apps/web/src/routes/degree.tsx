@@ -4,6 +4,7 @@ import type { DegreeProgram } from "@better-ttb/shared";
 import { Plus } from "lucide-react";
 import * as React from "react";
 
+import { useSetupPending } from "@/components/first-visit";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import {
@@ -45,7 +46,7 @@ import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
-import { useTermStore } from "@/stores/term";
+import { FACULTY_LABELS, useTermStore, type Faculty } from "@/stores/term";
 import { useDegreePlanStore } from "@/stores/degree";
 
 export interface DegreeSearch {
@@ -66,11 +67,13 @@ export const Route = createFileRoute("/degree")({
 
 function DegreeRoute() {
   const faculty = useTermStore((state) => state.faculty);
-  return <DegreePlanner key={faculty} engineering={faculty === "APSC"} />;
+  return <DegreePlanner key={faculty} home={faculty} />;
 }
 
-function DegreePlanner({ engineering }: { engineering: boolean }) {
-  const setFaculty = useTermStore((state) => state.setFaculty);
+function DegreePlanner({ home }: { home: Faculty }) {
+  const setupPending = useSetupPending();
+  const [faculty, setView] = React.useState(home);
+  const engineering = faculty === "APSC";
   const posthog = usePostHog();
   const search = Route.useSearch();
 
@@ -119,7 +122,7 @@ function DegreePlanner({ engineering }: { engineering: boolean }) {
     [programsById, selectedIds],
   );
 
-  const [focusProgramId, setFocusProgramId] = React.useState<string | null>(deepLinkParam);
+  const [focusProgramId, setFocusProgramId] = React.useState<string | null>(null);
   const showProgram = React.useCallback((id: string) => {
     if (!selectedIds.includes(id)) {
       posthog.capture("degree_program_added", { calendar_year: programYear(id) });
@@ -138,19 +141,27 @@ function DegreePlanner({ engineering }: { engineering: boolean }) {
   // New deep links follow the same calendar selection as the picker. Existing
   // programs keep their saved edition. Consume the link even if cancelled.
   const navigate = Route.useNavigate();
-  const deepLinkHandled = React.useRef(false);
+  const handled = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!deepLinkParam || deepLinkHandled.current || loading) return;
-    deepLinkHandled.current = true;
-    const program = programsById.get(deepLinkParam);
-    // Switch only after resolving a valid link. The new planner consumes it.
-    if (program && isEngineeringProgram(program.id) !== engineering) {
-      setFaculty(engineering ? "ARTSC" : "APSC");
+    if (!deepLinkParam) {
+      handled.current = null;
       return;
     }
-    if (program && !selectedIds.includes(program.id)) requestProgram(program);
+    if (setupPending || loading || handled.current === deepLinkParam) return;
+    const program = programsById.get(deepLinkParam);
+    // A shared program may belong to the other faculty. Browse its planner
+    // locally without changing the home faculty selected during setup.
+    if (program && isEngineeringProgram(program.id) !== engineering) {
+      setView(engineering ? "ARTSC" : "APSC");
+      return;
+    }
+    handled.current = deepLinkParam;
+    if (program) {
+      if (!selectedIds.includes(program.id)) requestProgram(program);
+      else setFocusProgramId(program.id);
+    }
     void navigate({ search: {}, replace: true });
-  }, [deepLinkParam, loading, navigate, programsById, requestProgram, selectedIds, engineering, setFaculty]);
+  }, [deepLinkParam, setupPending, loading, navigate, programsById, requestProgram, selectedIds, engineering]);
 
   React.useEffect(() => {
     if (!focusProgramId || !selectedIds.includes(focusProgramId) || loading) return;
@@ -180,6 +191,14 @@ function DegreePlanner({ engineering }: { engineering: boolean }) {
         <div className="min-h-0 flex-1 overflow-y-auto pb-16 md:pb-0">
           <div className="mx-auto grid w-full max-w-6xl items-start gap-4 p-4 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="min-w-0 space-y-3">
+              {faculty !== home && (
+                <p className="text-sm text-muted-foreground">
+                  Viewing {FACULTY_LABELS[faculty]}.{" "}
+                  <button type="button" className="underline" onClick={() => setView(home)}>
+                    Back to {FACULTY_LABELS[home]}
+                  </button>
+                </p>
+              )}
               {loading && !hasPrograms && <LoadingHero />}
 
               {!loading && !hasPrograms && (
@@ -193,6 +212,7 @@ function DegreePlanner({ engineering }: { engineering: boolean }) {
               {hasPrograms && (
                 <>
                   <SummaryStrip
+                    engineering={engineering}
                     graph={graph}
                     programs={selectedPrograms}
                     selectedIds={selectedIds}
@@ -211,7 +231,7 @@ function DegreePlanner({ engineering }: { engineering: boolean }) {
                     <ProgramCard
                       key={programKey(program.id)}
                       program={program}
-                      defaultExpanded={index === 0 || program.id === focusProgramId}
+                      defaultExpanded={index === 0 || program.id === focusProgramId || program.id === deepLinkParam}
                       graph={graph}
                       onOpenCourse={openCourse}
                     />
@@ -316,6 +336,8 @@ function EmptyHero({
       </p>
 
       <ProgramPicker
+        key={String(engineering)}
+        engineering={engineering}
         selectedIds={selectedIds}
         onAdd={onAdd}
         listClassName="max-h-80"
@@ -335,17 +357,18 @@ function EmptyHero({
 // ---------------------------------------------------------------------------
 
 function SummaryStrip({
+  engineering,
   graph,
   programs,
   selectedIds,
   onAdd,
 }: {
+  engineering: boolean;
   graph: ReturnType<typeof useRequisiteGraph>;
   programs: readonly DegreeProgram[];
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
-  const engineering = useTermStore((state) => state.faculty === "APSC");
   const completed = useCompletedCoursesStore((state) => state.courses);
   const inProgress = useInProgressCourseCodes();
 
@@ -377,6 +400,7 @@ function SummaryStrip({
         </p>
 
         <AddProgramPopover
+          engineering={engineering}
           selectedIds={selectedIds}
           onAdd={onAdd}
         />
@@ -429,9 +453,11 @@ function ProgramJumpChip({
 }
 
 function AddProgramPopover({
+  engineering,
   selectedIds,
   onAdd,
 }: {
+  engineering: boolean;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
@@ -450,6 +476,7 @@ function AddProgramPopover({
         className="w-[min(26rem,calc(100vw-2rem))] p-2"
       >
         <ProgramPicker
+          engineering={engineering}
           selectedIds={selectedIds}
           onAdd={(program) => {
             setOpen(false);

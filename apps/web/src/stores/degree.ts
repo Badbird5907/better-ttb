@@ -1,5 +1,10 @@
 import { workspaceStorage } from "@/lib/demo/mode";
-import { programInYear, programKey, type CalendarYear } from "@/lib/degree/calendar";
+import {
+  isEngineeringProgram,
+  programInYear,
+  programKey,
+  type CalendarYear,
+} from "@/lib/degree/calendar";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -10,7 +15,7 @@ interface PersistedDegreePlanState {
   /** Program ids, in the order they were added. */
   selectedPrograms: string[];
   /**
-   * Program id -> clause keys (`programClauseKey(section, clause)`) the student
+   * Program id -> `ClauseProgress.overrideKey` values the student
    * has ticked off by hand. Arrays rather than Sets so the state serialises;
    * call sites convert to a `Set` for `evaluateProgram`.
    */
@@ -153,15 +158,18 @@ export function migrateDegreePlanState(
 
   return {
     selectedPrograms,
-    manualOverrides: clauseKeysByProgram(persisted.manualOverrides),
-    collapsedClauses: clauseKeysByProgram(persisted.collapsedClauses),
+    manualOverrides: clauseKeysByProgram(persisted.manualOverrides, "manual"),
+    collapsedClauses: clauseKeysByProgram(persisted.collapsedClauses, "collapsed"),
     collapsedPanels: Array.isArray(persisted.collapsedPanels)
       ? dedupeStrings(persisted.collapsedPanels)
       : [],
   };
 }
 
-function clauseKeysByProgram(value: unknown): Record<string, string[]> {
+function clauseKeysByProgram(
+  value: unknown,
+  kind: "manual" | "collapsed",
+): Record<string, string[]> {
   const result: Record<string, string[]> = {};
 
   if (isRecord(value)) {
@@ -170,7 +178,12 @@ function clauseKeysByProgram(value: unknown): Record<string, string[]> {
         return;
       }
 
-      const clauseKeys = dedupeStrings(keys);
+      // Both account sync and local rehydration pass through here. Old
+      // Engineering row numbers cannot be mapped to a requirement safely.
+      let clauseKeys = dedupeStrings(keys);
+      if (kind === "manual" && isEngineeringProgram(programId)) {
+        clauseKeys = clauseKeys.filter((key) => !/^\d+\.\d+$/.test(key));
+      }
 
       if (clauseKeys.length > 0) {
         result[programId] = clauseKeys;

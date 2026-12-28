@@ -214,9 +214,8 @@ export function ProgramCard({
     [program.id, toggleOverride],
   );
 
-  const overrideCount = useDegreePlanStore(
-    (state) => (state.manualOverrides[program.id] ?? NO_OVERRIDES).length,
-  );
+  // A saved check may belong to a previous version of the curriculum.
+  const overrideCount = Object.values(progress.clauses).filter((row) => row.manual).length;
 
   return (
     <article

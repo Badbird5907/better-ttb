@@ -109,6 +109,11 @@ export interface ProgramCatalog {
 // Course + program code helpers
 // ---------------------------------------------------------------------------
 
+/** Engineering degrees, majors, minors and certificates share the AE prefix. */
+export function isEngineeringProgram(id: string): boolean {
+  return /^AE[A-Z0-9]+(?:@\d{4}-\d{2})?$/.test(id);
+}
+
 /**
  * U of T course codes: 3-4 letters, 2-3 digits (UTSC/UTM four-letter codes use
  * two), a session-length letter (H/Y) and a campus digit. Matches the regex
@@ -2026,6 +2031,8 @@ export interface ClauseProgress {
   earnedCredits: number;
   requiredCredits: number | null;
   matchedCourses: string[];
+  /** Persist this key for manual checks. The progress lookup key is positional. */
+  overrideKey: string;
   /** True when the user manually marked this clause satisfied. */
   manual: boolean;
 }
@@ -2043,7 +2050,7 @@ export interface ProgramProgress {
   totalClauses: number;
 }
 
-/** Stable key for a clause within a program's parsed sections. */
+/** Row position within the current rendering of a program. */
 export function programClauseKey(
   sectionIndex: number,
   clauseIndex: number,
@@ -2513,11 +2520,16 @@ export function evaluateProgram(
 
   interface Entry {
     key: string;
+    overrideKey: string;
     req: ProgramReq;
     cap: number | null;
     explicit: boolean;
   }
 
+  // Engineering refreshes in place. Bind checks to the exact requirement and
+  // term, with separate slots for repeated rows such as two free electives.
+  // A changed clause or a legacy positional check requires reconfirmation.
+  const slots = isEngineeringProgram(program.id) ? new Map<string, number>() : null;
   const entries: Entry[] = [];
   let totalClauses = 0;
   /** Credits contributed by overridden clauses that claim nothing at all. */
@@ -2527,14 +2539,22 @@ export function evaluateProgram(
     section.clauses.forEach((clause, clauseIndex) => {
       if (clause.advisory) return;
       const key = programClauseKey(sectionIndex, clauseIndex);
+      let overrideKey = key;
+      if (slots) {
+        const identity = JSON.stringify([section.label, clause]);
+        const slot = slots.get(identity) ?? 0;
+        slots.set(identity, slot + 1);
+        overrideKey = `ae:${slot}:${identity}`;
+      }
       totalClauses += 1;
 
       if (clause.req === null) {
         // Nothing to match against, so an override is all this clause can be.
-        const manual = manualOverrides.has(key);
+        const manual = manualOverrides.has(overrideKey);
         const earned = manual ? (clause.credits ?? 0) : 0;
         overrideCredits = round2(overrideCredits + earned);
         clauses[key] = {
+          overrideKey,
           status: manual ? "met" : "unknown",
           earnedCredits: earned,
           requiredCredits: clause.credits,
@@ -2546,6 +2566,7 @@ export function evaluateProgram(
 
       entries.push({
         key,
+        overrideKey,
         req: clause.req,
         cap: clause.credits,
         explicit: !reqHasPool(clause.req),
@@ -2570,7 +2591,7 @@ export function evaluateProgram(
       let clauseEarned =
         entry.cap === null ? claimedCredits : Math.min(claimedCredits, entry.cap);
 
-      const manual = manualOverrides.has(entry.key);
+      const manual = manualOverrides.has(entry.overrideKey);
       // A hand-ticked clause counts for its full worth. Taking the max (rather
       // than adding) keeps the courses it already claimed from counting twice.
       if (manual && entry.cap !== null) {
@@ -2580,6 +2601,7 @@ export function evaluateProgram(
       earnedCredits = round2(earnedCredits + clauseEarned);
 
       clauses[entry.key] = {
+        overrideKey: entry.overrideKey,
         status: manual ? "met" : status,
         earnedCredits: clauseEarned,
         requiredCredits: entry.cap,

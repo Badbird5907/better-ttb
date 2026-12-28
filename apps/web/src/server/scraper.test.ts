@@ -455,6 +455,49 @@ describe("D1-backed catalog scraper", () => {
     );
   });
 
+  it("denies the legacy lease query on released and expired combined checkpoints", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const sessions = ["20269"];
+    const kv = new MemoryKv();
+    const courses = [
+      ...makeCourses(1, 20),
+      { ...makeCourse(21), faculty: { code: "APSC", name: "Engineering" } },
+    ];
+    const deps = {
+      db, kv,
+      fetchImpl: createPageFetch([
+        makePage(courses.slice(0, 20), 21, 1),
+        makePage(courses.slice(20), 21, 2),
+      ]),
+      now: () => new Date("2026-07-10T12:00:00Z"),
+    };
+    const first = await runScrapeChunk({ sessions, maxPages: 1 }, deps);
+    const runId = first.cursor!.runId;
+
+    // The deployed ARTSC-only Worker attempts this exact UPDATE after reading
+    // the active row. No RETURNING row means it exits busy before fetching.
+    const attemptedAt = "2026-07-10T12:03:00.000Z";
+    const legacyClaim = db.prepare(`UPDATE scrape_runs
+      SET lease_expires_at = ?, last_attempt_at = ?
+      WHERE id = ? AND status = 'running'
+        AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+      RETURNING *`).bind("2026-07-10T12:05:00.000Z", attemptedAt, runId, attemptedAt);
+    expect(await legacyClaim.first()).toBeNull();
+
+    await db.prepare(`UPDATE scrape_runs SET lease_expires_at = ?,
+      lease_generation = lease_generation + 1 WHERE id = ?`)
+      .bind("2026-07-10T12:02:00Z", runId).run();
+    expect(await legacyClaim.first()).toBeNull();
+    expect(await db.prepare("SELECT pages_done, lease_expires_at FROM scrape_runs WHERE id = ?")
+      .bind(runId).first()).toEqual({ pages_done: 1, lease_expires_at: "2026-07-10T12:02:00Z" });
+
+    deps.now = () => new Date(attemptedAt);
+    expect((await runScrapeChunk({ sessions }, deps)).status).toBe("complete");
+    const manifest = await readCatalogManifest(kv, sessions);
+    const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));
+    expect(catalog.courses).toEqual(courses);
+  });
+
   it("finishes an old ARTSC pass before requesting the combined catalog from page one", async () => {
     const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
     await db.prepare(`INSERT INTO scrape_runs (started_at, pages_done, status, sessions)

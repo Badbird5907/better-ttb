@@ -104,9 +104,12 @@ deploy command, not this script.)
 Note: deploy must go through the `alchemy` CLI (the pnpm script does), not plain
 `tsx alchemy.run.ts` — the CLI generates `.alchemy/local/wrangler.jsonc`, which
 the Alchemy Vite plugin requires during the build.
-Migration `0006_scrape_divisions.sql` preserves the original division filter on
-in-progress scrapes. The next fresh run requests both ARTSC and APSC. Let any
-existing run finish before checking the combined catalog.
+
+Apply migrations through `0007_scrape_lease_guard.sql` before deploying this
+Worker. An in-progress Arts & Science scrape finishes with its original
+filter. The next fresh run requests both faculties. Older Workers cannot
+resume a combined checkpoint. See [scraper rollout and recovery](docs/scraper-rollout.md)
+for snapshot verification and rollback steps.
 
 After the first deploy the catalog is empty — populate it by calling the admin
 scrape endpoint. The cron resumes a leased D1 scrape every 15 minutes. A new
@@ -236,7 +239,10 @@ Run `pnpm programs:engineering` to rebuild `apps/web/public/programs/engineering
 from the [Engineering Calendar](https://engineering.calendar.utoronto.ca/).
 The importer reads 2026–27 curriculum tables and keeps program-specific rules
 such as approval conditions and elective allocations available for manual review.
-Check updated tables and the calendar tests before publishing a new edition.
+Manual Engineering checks follow unchanged requirements across row reordering.
+Changed requirements and checks saved by row number in earlier previews need
+reconfirmation. Check updated tables and the calendar tests before publishing
+a new edition.
 
 The current 2026–27 Arts & Science calendar uses `apps/web/public/programs.json`
 (`pnpm programs:refresh`). The planner loads earlier editions from individual

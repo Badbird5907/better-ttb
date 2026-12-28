@@ -35,6 +35,29 @@ function progress(id: string, ...courses: string[]) {
   );
 }
 
+describe("Engineering manual checks", () => {
+  it("rejects positional checks and requires confirmation after changing a clause", () => {
+    const entry = structuredClone(program("AEMINBME"));
+    const row = entry.completion!.sections[0]!.clauses[4]!;
+    const before = evaluateProgram(entry, {}, new Set(["0.4"]));
+    expect(before.metClauses).toBe(0);
+    const checks = new Set([before.clauses["0.4"]!.overrideKey]);
+    expect(evaluateProgram(entry, {}, checks).earnedCredits).toBe(1);
+    row.credits = 0.5;
+    expect(evaluateProgram(entry, {}, checks).earnedCredits).toBe(0);
+    row.credits = 1;
+    row.req = { kind: "course", code: "BME499Y1" };
+    expect(evaluateProgram(entry, {}, checks).metClauses).toBe(0);
+  });
+
+  it("keeps repeated free elective slots independent", () => {
+    const entry = program("AECIVBASC");
+    const before = evaluateProgram(entry, {}, new Set());
+    const keys = Object.values(before.clauses).map((clause) => clause.overrideKey);
+    expect(new Set(keys).size).toBe(before.totalClauses);
+  });
+});
+
 describe("2026–27 Engineering calendar", () => {
   it("uses all 47 official program codes, titles, aliases and completion fields", () => {
     expect(catalog.version).toBe(1);
@@ -154,6 +177,13 @@ describe("2026–27 Engineering calendar", () => {
     });
     expect(progress(id, "MIE439H1", "BME530H1").earnedCredits).toBe(0.5);
     expect(progress(id, "BME530H1", "BME498Y1").earnedCredits).toBe(1.5);
+    const transferCheck = progress(id).clauses["0.0"]!.overrideKey;
+    const courses = { CHE353H1: null, BME331H1: null, BME440H1: null, MIE439H1: null };
+    expect(evaluateProgram(program(id), courses, new Set([transferCheck]))).toMatchObject({
+      metClauses: 4,
+      totalClauses: 5,
+      earnedCredits: 2,
+    });
     expect(manual(id)).toContain("BME205H1 can replace CHE353H1");
     expect(clauses(id).some((c) => c.text.includes("exception of students"))).toBe(true);
   });
@@ -190,6 +220,8 @@ describe("2026–27 Engineering calendar", () => {
     expect(old?.advisory).toBe(true);
     expect(manual("AEESCBASEJ")).toMatch(/CIV401H1: .*CIV301H1.*in place of CIV401H1/);
     expect(manual("AEESCBASER")).toMatch(/CHE374H1: .*prior to Fall 2025/);
+    expect(progress("AEESCBASEJ", "CIV401H1").metClauses).toBe(0);
+    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(0);
     expect(manual("AEESCBASER")).toMatch(/Two \(2\) ECE Electives.*BME498Y1.*only one/);
     expect(manual("AEESCBASEP")).toMatch(/Group A Electives.*Winter Session.*Fall Session.*5\.75/);
   });

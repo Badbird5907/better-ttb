@@ -22,6 +22,8 @@ export interface CatalogArtifact {
   total: number;
   courses: Course[];
   divisionalEnrolmentIndicators?: DivisionalEnrolmentIndicators;
+  // Client-only metadata travels with the cached body across 304s and refreshes.
+  engineeringSource?: "live" | "preview";
 }
 
 export interface CatalogDepartment {
@@ -255,20 +257,26 @@ async function loadCatalog(
       };
     } else {
       body = parseCatalogArtifact(await response.json());
+      // Only the complete server snapshot can establish live coverage.
+      // Cached bodies may already include an individual APSC delta.
+      if (import.meta.env.VITE_PREVIEW_CATALOG && body.courses.some((c) => c.faculty.code === "APSC")) {
+        body.engineeringSource = "live";
+      }
       etag = response.headers.get("ETag");
       deltaCursor = { updatedAt: body.scrapedAt, id: "" };
     }
 
     let deltaError: string | null = null;
-    if (import.meta.env.VITE_PREVIEW_CATALOG && !body.courses.some((c) => c.faculty.code === "APSC")) {
+    if (import.meta.env.VITE_PREVIEW_CATALOG && !body.engineeringSource) {
       try {
         const response = await fetch(import.meta.env.VITE_PREVIEW_CATALOG);
+        if (!response.ok) throw new Error(`Preview request failed with HTTP ${response.status}`);
         const extra = parseCatalogArtifact(await response.json());
-        if (extra.sessions.join(",") === body.sessions.join(",")) {
-          body = {
-            ...body,
-            courses: [...body.courses, ...extra.courses].sort((a, b) => a.code.localeCompare(b.code)),
-          };
+        if (extra.sessions.join(",") === body.sessions.join(",") && extra.courses.length > 0) {
+          // A previous delta or refresh may already have newer data for an offering.
+          const courses = mergeCourses(body.courses, extra.courses, "keep");
+          courses.sort((a, b) => a.code.localeCompare(b.code));
+          body = { ...body, courses, engineeringSource: "preview" };
         }
       } catch {
         deltaError = "Couldn’t load the Engineering preview. Showing the live catalog.";
@@ -520,7 +528,11 @@ function parseCatalogUpdatesResponse(value: unknown): CatalogUpdatesResponse {
   return value as unknown as CatalogUpdatesResponse;
 }
 
-function mergeCourses(base: readonly Course[], updates: readonly Course[]): Course[] {
+function mergeCourses(
+  base: readonly Course[],
+  updates: readonly Course[],
+  onConflict: "replace" | "keep" = "replace",
+): Course[] {
   if (updates.length === 0) {
     return [...base];
   }
@@ -533,6 +545,7 @@ function mergeCourses(base: readonly Course[], updates: readonly Course[]): Cour
       index = merged.findIndex((candidate) => sameOffering(candidate, update));
     }
     if (index >= 0) {
+      if (onConflict === "keep") continue;
       const previous = merged[index];
       // A refresh can return just one session for a merged PEY placement.
       merged[index] = previous && isPlacement(previous) && isPlacement(update)

@@ -1,0 +1,29 @@
+# Scraper rollout and recovery
+
+Apply catalog migrations through `0007_scrape_lease_guard.sql` before deploying
+the new Worker. An ARTSC run keeps its original filter through completion.
+Migration 0007 abandons any in-progress combined run because earlier pages may
+already be mixed. The next fresh run starts at page 1 with ARTSC and APSC.
+
+Keep the migration on rollback. Older Workers return `busy` on combined runs
+even after lease expiry. Restore the guarded Worker to resume. If an ARTSC-only
+rollback must continue scraping, drain the newer Worker first and use the reset
+below once on the ARTSC Worker. This will replace the catalog with ARTSC only.
+
+## Verify or rebuild a snapshot
+
+1. With the same sessions throughout, use authenticated `GET /api/admin/scrape`
+   (bearer `ADMIN_TOKEN`). Match `manifest.active.etag` (`catalog-<id>`) to a
+   completed run in `recent`. For a guarded combined pass, expect
+   `divisions = ARTSC,APSC` and `lease_generation > 0`.
+2. Fetch `GET /api/catalog` with decompression. Check that the ETag matches
+   the active version, both faculty codes occur in `courses[].faculty.code`,
+   and the distinct course ID count, array length, `total` and manifest total
+   agree. Counts alone cannot prove coverage. If a pre-guard combined run
+   overlapped a rollback, compare its IDs with the same sessions from both
+   timetable feeds or rebuild it even if the counts match.
+3. To rebuild, restore the guarded Worker and send authenticated
+   `POST /api/admin/scrape` with `{"reset":true}` once. On HTTP 409 wait for the
+   lease to clear and retry the reset. After acceptance, POST `{}` until
+   `complete`. Verify the new run ID and catalog as above. A second clean
+   pass rotates a suspect version out of `manifest.previous`, the KV fallback.

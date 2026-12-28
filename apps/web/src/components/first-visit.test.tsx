@@ -12,11 +12,15 @@ import { useDegreePlanStore } from "@/stores/degree";
 import { useTermStore } from "@/stores/term";
 import { FirstVisit } from "./first-visit";
 
+const failures = vi.hoisted(() => new Set<string>());
 const saved = vi.hoisted(() => new Map<string, string>());
 vi.mock("@/lib/demo/mode", () => ({
   workspaceStorage: () => ({
     getItem: (key: string) => saved.get(key) ?? null,
-    setItem: (key: string, value: string) => saved.set(key, value),
+    setItem: (key: string, value: string) => {
+      if (failures.has(key)) throw new DOMException("Storage full", "QuotaExceededError");
+      saved.set(key, value);
+    },
   }),
 }));
 
@@ -27,6 +31,7 @@ const submit = () =>
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 
 beforeEach(async () => {
+  failures.clear();
   saved.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", vi.fn(async (path: string) =>
@@ -199,3 +204,18 @@ it("reviews a local calendar file and allows removing it before submission", asy
   await React.act(() => submit().click());
   expect(activePlanFromState(usePlanStore.getState()).pinned[0]?.chosen).toEqual({ LEC: "LEC0101" });
 });
+
+it.each(["better-ttb:term:v1", "better-ttb:degree-plan:v1", "better-ttb:faculty-setup:v1"])(
+  "finishes setup in memory with a warning when %s cannot be written",
+  async (key) => {
+    await click('input[value="APSC"]');
+    await click('[data-value="AEELEBASC"]');
+    await change("select", "2");
+    failures.add(key);
+    await React.act(() => submit().click());
+    expect(dialog()).toBeNull();
+    expect(useTermStore.getState()).toMatchObject({ faculty: "APSC", engineeringYear: 2 });
+    expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["AEELEBASC"]);
+    expect(get('[role="alert"]').textContent).toContain("lost on reload");
+  },
+);

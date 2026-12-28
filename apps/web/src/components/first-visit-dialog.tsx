@@ -3,6 +3,7 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import * as React from "react";
 
 import { PROGRAM_TYPE_LABELS } from "@/components/degree/program-meta";
+import { useSetupWrite } from "@/components/first-visit";
 import { PlanStarter } from "@/components/plan-starter";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,10 +33,12 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: 
   const [faculty, setFaculty] = React.useState<Faculty | null>(null);
   const [program, setProgram] = React.useState<DegreeProgram | null>(null);
 
+  const write = useSetupWrite();
+
   function submit(created: boolean) {
     if (!faculty || !program) return;
-    useTermStore.getState().setFaculty(faculty);
-    useDegreePlanStore.getState().addProgram(program.id);
+    write(() => useTermStore.getState().setFaculty(faculty));
+    write(() => useDegreePlanStore.getState().addProgram(program.id));
     onDismiss(created);
   }
 

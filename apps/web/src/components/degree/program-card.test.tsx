@@ -312,7 +312,8 @@ describe("Engineering program card", () => {
 
   it("keeps approval rules hand-checkable on Engineering certificates", () => {
     const initial = degreeStore.useDegreePlanStore.getInitialState();
-    const manualOverrides = { [certificate.id]: ["0.1"] };
+    const { overrideKey } = evaluateProgram(certificate, {}, new Set()).clauses["0.1"]!;
+    const manualOverrides = { [certificate.id]: [overrideKey, "0.0"] };
     const plan = vi.spyOn(degreeStore, "useDegreePlanStore")
       .mockImplementation((select) => select({ ...initial, manualOverrides }));
     try {

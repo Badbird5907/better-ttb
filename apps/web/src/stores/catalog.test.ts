@@ -155,6 +155,102 @@ describe("catalog store", () => {
     expect(catalog().courses[0]!.sections[0]!.meetingTimes).toHaveLength(1);
   });
 
+  it("skips the supplement when the published snapshot already covers Engineering", async () => {
+    vi.stubEnv("VITE_PREVIEW_CATALOG", "/extra.json");
+    const artifact = makeArtifact();
+    const engineering = {
+      ...csc108Course, id: "live", code: "AER210H1",
+      faculty: { code: "APSC", name: "Engineering" },
+    };
+    const preview = vi.fn();
+    let first = true;
+    stubFetch(async (input) => {
+      if (String(input) === "/extra.json") return preview();
+      if (String(input).includes("/api/catalog/updates")) return Response.json({
+        sessions: artifact.sessions, courses: [], hasMore: false,
+        nextCursor: { updatedAt: artifact.scrapedAt, id: "" },
+      });
+      if (!first) return new Response(null, { status: 304 });
+      first = false;
+      return Response.json({ ...artifact, total: 2, courses: [csc108Course, engineering] },
+        { headers: { ETag: '"combined"' } });
+    });
+    await useCatalogStore.getState().loadCatalog(["20269"]);
+    resetStore();
+    await useCatalogStore.getState().loadCatalog(["20269"]);
+    expect(preview).not.toHaveBeenCalled();
+    expect(useCatalogStore.getState().catalog?.courses).toContainEqual(engineering);
+  });
+
+  it.each(["memory", "IndexedDB"])(
+    "retries a failed preview on a 304 from %s without losing live Engineering updates",
+    async (source) => {
+      vi.stubEnv("VITE_PREVIEW_CATALOG", "/extra.json");
+      const live = {
+        ...csc108Course,
+        id: "live",
+        code: "AER210H1",
+        faculty: { code: "APSC", name: "Engineering" },
+        name: "Live title",
+      };
+      const missing = { ...live, id: "missing", code: "ECE244H1" };
+      const preview = vi
+        .fn<() => Promise<Response>>()
+        .mockRejectedValueOnce(new Error("Preview unavailable"))
+        .mockResolvedValueOnce(
+          Response.json({
+            ...makeArtifact(),
+            total: 2,
+            courses: [{ ...live, id: "snapshot", name: "Old title" }, missing],
+          }),
+        );
+      const cursor = { updatedAt: "2026-07-10T13:00:00.000Z", id: live.id };
+      let firstLoad = true;
+      stubFetch(async (input) => {
+        const path = String(input);
+        if (path === "/extra.json") return preview();
+        if (path.startsWith("/api/catalog/updates")) {
+          const afterId = new URL(path, "https://example.com").searchParams.get("afterId");
+          return Response.json({
+            sessions: ["20269"],
+            courses: afterId === live.id ? [] : [live],
+            nextCursor: cursor,
+            hasMore: false,
+          });
+        }
+        if (path.startsWith("/api/course/")) {
+          return Response.json({
+            course: { ...missing, name: "Refreshed title" },
+            updatedAt: "2026-07-10T14:00:00.000Z",
+            cached: false,
+          });
+        }
+        if (!firstLoad) return new Response(null, { status: 304 });
+        firstLoad = false;
+        return Response.json(makeArtifact(), { headers: { ETag: '"run-1"' } });
+      });
+
+      const reload = () => {
+        if (source === "IndexedDB") resetStore();
+        else catalogCache.clear();
+        return useCatalogStore.getState().loadCatalog(["20269"]);
+      };
+      await useCatalogStore.getState().loadCatalog(["20269"]);
+      expect(useCatalogStore.getState().error).toContain("Engineering preview");
+      expect(useCatalogStore.getState().catalog?.courses).toContainEqual(live);
+
+      await reload();
+      expect(preview).toHaveBeenCalledTimes(2);
+      expect(useCatalogStore.getState().error).toBeNull();
+      expect(useCatalogStore.getState().catalog?.courses).toEqual([live, csc108Course, missing]);
+
+      await useCatalogStore.getState().refreshCourse(missing);
+      await reload();
+      expect(preview).toHaveBeenCalledTimes(2);
+      expect(useCatalogStore.getState().catalog?.courses[2]?.name).toBe("Refreshed title");
+    },
+  );
+
   it("exposes divisionalEnrolmentIndicators from a valid artifact", async () => {
     const indicators: DivisionalEnrolmentIndicators = {
       ARTSC: [{ code: "P", name: "Priority enrolment." }],

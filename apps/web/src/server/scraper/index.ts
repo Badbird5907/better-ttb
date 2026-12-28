@@ -409,6 +409,8 @@ async function startRun(
   return row;
 }
 
+// Migration 0007 requires division-aware Workers to advance lease_generation
+// on both acquisition and renewal, including when the timestamp is unchanged.
 async function acquireLease(
   db: ScraperDatabase,
   runId: number,
@@ -419,7 +421,7 @@ async function acquireLease(
   return await db
     .prepare(
       `UPDATE scrape_runs
-       SET lease_expires_at = ?, last_attempt_at = ?
+       SET lease_expires_at = ?, last_attempt_at = ?, lease_generation = lease_generation + 1
        WHERE id = ? AND status = 'running'
          AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
        RETURNING *`,
@@ -439,7 +441,7 @@ async function renewLease(
   return await db
     .prepare(
       `UPDATE scrape_runs
-       SET lease_expires_at = ?, last_attempt_at = ?
+       SET lease_expires_at = ?, last_attempt_at = ?, lease_generation = lease_generation + 1
        WHERE id = ? AND status = 'running' AND lease_expires_at = ?
        RETURNING *`,
     )

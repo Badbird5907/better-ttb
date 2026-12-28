@@ -2,6 +2,7 @@ import type { DegreeProgram } from "@better-ttb/shared";
 import { Upload } from "lucide-react";
 import * as React from "react";
 
+import { useSetupWrite } from "@/components/first-visit";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { matchAcornTimetable } from "@/lib/acorn-import";
@@ -35,6 +36,7 @@ export function PlanStarter({
   onFinish: (created: boolean) => void;
 }) {
   const [mode, setMode] = React.useState<PlanSource | "blank">(source ?? "blank");
+  const write = useSetupWrite();
   const savedYear = useTermStore((state) => state.engineeringYear);
   const years = program && isEngineeringProgram(program.id) ? curriculumYears(program) : [];
   const [year, setYear] = React.useState(
@@ -42,7 +44,7 @@ export function PlanStarter({
   );
 
   function finish(created: boolean) {
-    if (year) useTermStore.getState().setEngineeringYear(year);
+    if (year) write(() => useTermStore.getState().setEngineeringYear(year));
     onFinish(created);
   }
 
@@ -174,6 +176,7 @@ function ReviewPlan({ curriculum, welcome, onFinish }: {
   welcome: boolean;
   onFinish: () => void;
 }) {
+  const write = useSetupWrite();
   const [text, setText] = React.useState("");
   const { sessions } = useActivePlan();
   useCatalogForSessions(sessions);
@@ -209,13 +212,13 @@ function ReviewPlan({ curriculum, welcome, onFinish }: {
           curriculum={!!curriculum}
           welcome={welcome}
           onSave={(pins) => {
-            usePlanStore.getState().importPlan({
+            write(() => usePlanStore.getState().importPlan({
               ...createPlan(program ? `${program.name} · Year ${year}` : "ACORN timetable", sessions),
               pinned: pins,
-            });
+            }));
             const { term, setTerm } = useTermStore.getState();
             if (pins.length && !pins.some((pin) => courseAppliesToTerm(pin.sectionCode, term))) {
-              setTerm(term === "fall" ? "winter" : "fall");
+              write(() => setTerm(term === "fall" ? "winter" : "fall"));
             }
             onFinish();
           }}
