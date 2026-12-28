@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { describeSync } from "@/components/account/sync-label";
+import { FacultyOptions } from "@/components/faculty-menu";
 import { CompletedCoursesDialog } from "@/components/completed-courses-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -115,16 +116,7 @@ export function MoreMenu({
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Faculty
           </DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            aria-label="Faculty"
-            value={faculty}
-            onValueChange={(value) => {
-              if (value === "ARTSC" || value === "APSC") setFaculty(value);
-            }}
-          >
-            <DropdownMenuRadioItem value="ARTSC">Arts &amp; Science</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="APSC">Engineering</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
+          <FacultyOptions value={faculty} onChange={setFaculty} />
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Theme

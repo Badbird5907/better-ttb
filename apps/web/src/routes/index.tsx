@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { BrowseFacultyMenu, FacultyLabel } from "@/components/faculty-menu";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { formatCredits } from "@/lib/credits";
@@ -128,11 +129,6 @@ export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: "Search · better-ttb" }] }),
   component: Home,
 });
-
-const FACULTY_LABELS: Record<Faculty, string> = {
-  ARTSC: "Arts & Science",
-  APSC: "Engineering",
-};
 
 const RESULT_ROW_HEIGHT = 64;
 const RESULT_OVERSCAN = 5;
@@ -978,17 +974,6 @@ function SwitchRow({
   );
 }
 
-function FacultyLabel({ faculty }: { faculty: Faculty }) {
-  return (
-    <>
-      <span className="sr-only sm:not-sr-only">{FACULTY_LABELS[faculty]}</span>
-      <span className="sm:hidden" aria-hidden="true">
-        {faculty === "ARTSC" ? "A&S" : "Eng"}
-      </span>
-    </>
-  );
-}
-
 function CourseResults({
   status,
   error,
@@ -1062,7 +1047,6 @@ function CourseResults({
 
   const termName = TERM_LABELS[term].toLowerCase();
   const otherTermName = TERM_LABELS[otherTerm(term)].toLowerCase();
-  const otherFaculty = scope === "ARTSC" ? "APSC" : "ARTSC";
   const otherTermLink = (
     <button
       type="button"
@@ -1105,18 +1089,12 @@ function CourseResults({
               </>
             )}
             {" · "}
-            {scope === "all" ? "Both faculties" : <FacultyLabel faculty={scope} />}
+            {scope === "all" ? (
+              "Both faculties"
+            ) : (
+              <BrowseFacultyMenu value={scope} onChange={onBrowseFaculty} />
+            )}
           </span>
-          {scope !== "all" && (
-            <button
-              type="button"
-              className="font-medium text-foreground underline underline-offset-4"
-              onClick={() => onBrowseFaculty(otherFaculty)}
-            >
-              {scope === faculty ? "Browse" : "Back to"}{" "}
-              <FacultyLabel faculty={otherFaculty} />
-            </button>
-          )}
           {results.length > 0 && otherTermOnly > 0 && otherTermLink}
         </div>
         <label className="flex shrink-0 cursor-pointer items-center gap-2">

@@ -15,7 +15,8 @@ the University of Toronto (St. George), running on Cloudflare Workers.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course
   detail sheet, and per-plan course pinning with section selection and conflict
   detection. Choose Arts & Science or Engineering under **More → Faculty**.
-  Browse the other faculty from the results header or type to search both.
+  Use the faculty dropdown beside the result count to browse the other
+  faculty, or type to search both.
   Engineering students can filter electives from either faculty by CS, HSS or NSC.
 - **Schedule → Fits my schedule** checks a complete combination of sections against the
   sections you've chosen. Select your assigned ACORN sections first. Auto choices

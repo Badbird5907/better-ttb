@@ -7,7 +7,12 @@ import type { Term } from "@/lib/timetable";
 
 export const TERM_STORAGE_KEY = "better-ttb:term:v1";
 
-export type Faculty = "ARTSC" | "APSC";
+export const FACULTY_LABELS = {
+  ARTSC: "Arts & Science",
+  APSC: "Engineering",
+} as const;
+
+export type Faculty = keyof typeof FACULTY_LABELS;
 
 interface TermStore {
   faculty: Faculty;

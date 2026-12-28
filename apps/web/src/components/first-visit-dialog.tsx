@@ -23,12 +23,9 @@ import { CURRENT_CALENDAR } from "@/lib/degree/calendar";
 import { buildProgramIndex, filterPrograms } from "@/lib/degree/filter";
 import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
 import { useDegreePlanStore } from "@/stores/degree";
-import { type Faculty, useTermStore } from "@/stores/term";
+import { FACULTY_LABELS, type Faculty, useTermStore } from "@/stores/term";
 
-const FACULTIES = [
-  ["ARTSC", "Arts & Science"],
-  ["APSC", "Engineering"],
-] as const;
+const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
 export default function FirstVisitDialog({ onDismiss }: { onDismiss: () => void }) {
   const [faculty, setFaculty] = React.useState<Faculty | null>(null);
@@ -63,7 +60,7 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: () => void 
 
         <fieldset className="grid min-w-0 grid-cols-2 gap-2">
           <legend className="mb-2 text-sm font-medium">Faculty</legend>
-          {FACULTIES.map(([code, label]) => (
+          {FACULTIES.map((code) => (
             <label
               key={code}
               className="flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-md border border-input px-2 text-center text-sm font-medium hover:bg-accent has-checked:border-foreground has-checked:bg-secondary has-focus-visible:ring-2 has-focus-visible:ring-ring"
@@ -80,7 +77,7 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: () => void 
                 }}
               />
               {faculty === code && <Check aria-hidden className="size-4 shrink-0" />}
-              {label}
+              {FACULTY_LABELS[code]}
             </label>
           ))}
         </fieldset>
