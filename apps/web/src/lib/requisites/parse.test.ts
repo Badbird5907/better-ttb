@@ -137,6 +137,17 @@ describe("parseRequisite", () => {
     );
   });
 
+  it.each([
+    "(1.0 credit from LIN228H1, LIN229H1, COG250Y1)/CSC148H1",
+    "[1.0 credit from LIN228H1, LIN229H1, COG250Y1 (with permission)] or CSC148H1",
+  ])("keeps alternatives outside an ambiguous credit list in %s", (raw) => {
+    const { root, confidence } = parseRequisite(raw);
+    expect(confidence).toBe("partial");
+    expect(evaluateReq(root, { CSC148H1: null })).toBe("met");
+    expect(evaluateReq(root, { COG250Y1: null })).toBe("unknown");
+    expect(evaluateReq(root, {})).toBe("unknown");
+  });
+
   it("does not allow one slash option to bypass a credit minimum", () => {
     const { root } = parseRequisite("HIS208Y1 or 1.0 credit from HIS241H1/ HIS242H1/ HIS244H1");
     expect(evaluateReq(root, { HIS208Y1: null })).toBe("met");
@@ -462,6 +473,24 @@ describe("parseRequisite", () => {
 
       expect(outline(result.root)).toBe(expected);
       expect(result.confidence).toBe("full");
+    });
+
+    it("shares a minimum across written alternatives", () => {
+      const { root } = parseRequisite("70% in CSC148H1 or CSC240H1");
+      expect(evaluateReq(root, { CSC240H1: 69 })).toBe("unmet");
+      expect(evaluateReq(root, { CSC240H1: 70 })).toBe("met");
+      expect(evaluateReq(root, { CSC240H1: null })).toBe("unknown");
+    });
+
+    it("starts a new grade scope at the next explicit minimum", () => {
+      const { root } = parseRequisite(
+        "70% in CSC148H1 or CSC240H1 or 80% in CSC165H1 or CSC236H1",
+      );
+      expect(evaluateReq(root, { CSC240H1: 69 })).toBe("unmet");
+      expect(evaluateReq(root, { CSC240H1: 70 })).toBe("met");
+      expect(evaluateReq(root, { CSC165H1: 79 })).toBe("unmet");
+      expect(evaluateReq(root, { CSC236H1: 79 })).toBe("unmet");
+      expect(evaluateReq(root, { CSC236H1: 80 })).toBe("met");
     });
 
     it("leaves a grade that isn't about a course as text", () => {

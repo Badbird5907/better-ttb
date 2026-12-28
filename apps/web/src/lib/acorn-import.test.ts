@@ -283,3 +283,9 @@ it("keeps section codes separate from historical codes and season words in cours
   const { entries } = matchAcornTimetable(text, [winterSection, bothTerms]);
   expect(entries[0]?.pin).toEqual({ courseCode: "MUN324H1", sectionCode: "S", chosen: { LEC: "LEC0101" } });
 });
+
+it.each(["(F, S)", "F or S", "S/Y", "F, Y"])("rejects explicit term alternatives %s", (terms) => {
+  const { entries, warnings } = matchAcornTimetable(`CSC108H1 ${terms} LEC0101`, catalog);
+  expect(entries).toEqual([]);
+  expect(warnings.join(" ")).toContain("ambiguous");
+});

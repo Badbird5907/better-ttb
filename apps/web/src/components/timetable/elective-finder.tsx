@@ -330,7 +330,7 @@ function SectionPreview({ course, lists, find, term, onAdded }: {
             <span className="mr-2 font-medium">{section.name}</span>
             <span className="text-muted-foreground">
               {activeMeetingsForTerm(section, previewTerm).map(meetingLabel).join(" · ") ||
-                (section.meetingTimes.length ? "No meetings this term" : "Asynchronous")}
+                unscheduledReason(section, previewTerm)}
             </span>
             {isSectionFull(section) && <span className="ml-2">Full</span>}
           </p>

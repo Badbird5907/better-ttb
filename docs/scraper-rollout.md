@@ -5,10 +5,14 @@ the new Worker. An ARTSC run keeps its original filter through completion.
 Migration 0007 abandons any in-progress combined run because earlier pages may
 already be mixed. The next fresh run starts at page 1 with ARTSC and APSC.
 
+Combined runs publish to a separate KV manifest. The new Worker prefers it
+as soon as it exists. Late writes from an Arts & Science run and old Workers
+only affect the legacy manifest. Each scope keeps its own fallback version.
+
 Keep the migration on rollback. Older Workers return `busy` on combined runs
 even after lease expiry. Restore the guarded Worker to resume. If an ARTSC-only
 rollback must continue scraping, drain the newer Worker first and use the reset
-below once on the ARTSC Worker. This will replace the catalog with ARTSC only.
+below once on the ARTSC Worker. The old Worker will serve the ARTSC snapshot until the guarded Worker returns.
 
 ## Verify or rebuild a snapshot
 

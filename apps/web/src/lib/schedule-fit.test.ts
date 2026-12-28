@@ -169,6 +169,35 @@ describe("createScheduleFitFilter", () => {
     expect(fits(course({ ...lecture, currentEnrolment: lecture.maxEnrolment }))).toBe(true);
   });
 
+  it("keeps only matching closed locks and never keeps cancellations", () => {
+    const closed = { ...lecture, openLimitInd: "C" };
+    const locked = createScheduleFitFilter([selected(lecture, "F", csc108Course.code)]);
+    expect(fits(course(closed, tutorial))).toBe(false);
+    expect(locked(course(closed, tutorial))).toBe(true);
+    expect(locked(course(closed, { ...tutorial, openLimitInd: "C" }))).toBe(false);
+    expect(locked(course({ ...closed, cancelInd: "Y" }, tutorial))).toBe(false);
+    expect(locked({ ...course(closed, tutorial), cancelInd: "Y" })).toBe(false);
+  });
+
+  it("checks each declared term of a full-year activity independently", () => {
+    const winter = section("LEC0101", meeting(10, WINTER_2027));
+    winter.deliveryModes = [{ session: WINTER_2027, mode: "INPER" }];
+    const offering: Course = { ...course(winter, tutorial), sectionCode: "Y" };
+    // A winter-only lecture and a fall-only tutorial are both fully timed.
+    expect(fits(offering)).toBe(true);
+    for (const mode of ["SYNC", "INPER", "HYBR"] as const) {
+      winter.deliveryModes = [{ session: FALL_2026, mode }, { session: WINTER_2027, mode: "INPER" }];
+      expect(fits(offering)).toBe(false);
+    }
+    winter.deliveryModes = [{ session: YEAR, mode: "INPER" }];
+    expect(fits(offering)).toBe(false);
+    winter.deliveryModes = [
+      { session: FALL_2026, mode: "ASYNC" },
+      { session: WINTER_2027, mode: "INPER" },
+    ];
+    expect(fits(offering)).toBe(true);
+  });
+
   it("requires known times or explicitly asynchronous delivery", () => {
     const unknown = section("TUT0201");
     expect(fits(course(lecture, unknown))).toBe(false);
@@ -183,6 +212,10 @@ describe("createScheduleFitFilter", () => {
       deliveryModes: [{ session: FALL_2026, mode: "ASYNC" }],
     };
     expect(fits(course(lecture, asyncSection))).toBe(true);
+    expect(fits(course(lecture, {
+      ...unknown,
+      deliveryModes: [{ session: WINTER_2027, mode: "ASYNC" }],
+    }))).toBe(false);
     expect(fits(course(lecture, { ...asyncSection, tbaInd: "Y" }))).toBe(true);
     expect(fits(course(lecture, {
       ...asyncSection,

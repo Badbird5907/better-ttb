@@ -1189,6 +1189,56 @@ describe("current calendar requirements and reference lists", () => {
     expect(clausesOf(geography)[0]?.credits).toBe(1);
   });
 
+  it("keeps the Creative Writing minor's level minimum checkable within its four credits", () => {
+    const program = programFrom(
+      "<p>4.0 ENG credits as follows, including at least 1.5 credits at the 300 level or above</p>" +
+      "<ol><li>1.5 credits from the following: ENG110Y1; ENG210H1</li>" +
+      "<li>0.5 credit from ENG289H1</li>" +
+      "<li>2.0 credits from the following: CRE275H1; CRE276H1; CRE279H1; CRE280H1; ENG386H1</li></ol>",
+    );
+    const lower = completedSet(
+      "ENG110Y1", "ENG210H1", "ENG289H1", "CRE275H1", "CRE276H1", "CRE279H1", "CRE280H1",
+    );
+    expect(evaluateProgram(program, lower, new Set())).toMatchObject({
+      totalCredits: 4, earnedCredits: 4, totalClauses: 4, metClauses: 3,
+      clauses: { "0.0": { status: "unknown", matchedCourses: [] }, "0.3": { status: "met" } },
+    });
+    expect(evaluateProgram(program, completedSet("ENG386H1"), new Set(["0.0"]))).toMatchObject({
+      earnedCredits: 0.5,
+      clauses: {
+        "0.0": { status: "met", manual: true, earnedCredits: 0 },
+        "0.3": { matchedCourses: ["ENG386H1"] },
+      },
+    });
+    const plain = parseCompletionRequirements("<p>(4.0 GER credits)</p><p>GER370H1</p>");
+    expect(clausesOf(plain)[0]).toMatchObject({ advisory: true, req: null });
+  });
+
+  it("keeps mandatory Notes checkable without charging the Geology level minimum twice", () => {
+    const program = programFrom(
+      "<p>ESS331H1</p><p>Notes:</p><ol>" +
+      "<li>You may choose more than 2.5 credits from the list.</li>" +
+      "<li>Students taking only PCL367H1 must take 1.5 credits from the electives list.</li>" +
+      "<li>You need a minimum of 4.0 credits of 300/400-level courses.</li>" +
+      "<li>Students must take 1.0 credit at the 400 level if pursuing this option.</li>" +
+      "<li>At least 0.5 credit from PCL367H1 or PCL368H1 is required for the program, " +
+      "however if desired the alternative course can be taken as a program elective.</li>" +
+      "<li>At least 1.0 credit in mathematics is recommended.</li></ol>",
+    );
+    const courses = completedSet("ESS331H1", "PCL368H1", "BIO401Y1");
+    expect(evaluateProgram(program, courses, new Set())).toMatchObject({
+      totalClauses: 3, metClauses: 2, earnedCredits: 1,
+      clauses: {
+        "0.4": { status: "unknown", matchedCourses: [] },
+        "0.6": { status: "met", matchedCourses: ["PCL368H1"] },
+      },
+    });
+    expect(evaluateProgram(program, courses, new Set(["0.4"]))).toMatchObject({
+      metClauses: 3, earnedCredits: 1,
+      clauses: { "0.4": { status: "met", manual: true, earnedCredits: 0 } },
+    });
+  });
+
   it("keeps subject-qualified targets and resolves named lists without counting them twice", () => {
     const program = programFrom(
       "<p>7.0 ENG credits including 2.0 credits from 300+ level courses.</p>" +
@@ -1198,7 +1248,7 @@ describe("current calendar requirements and reference lists", () => {
       "<p>Theory, Language : ENG201H1 ; JWE206H1 ; ENG280H1</p>",
     );
     expect(evaluateProgram(program, completedSet("JWE206H1", "ENG410H1"), new Set()))
-      .toMatchObject({ totalCredits: 7, totalClauses: 2, metClauses: 2, earnedCredits: 1 });
+      .toMatchObject({ totalCredits: 7, totalClauses: 3, metClauses: 2, earnedCredits: 1 });
     expect(clausesOf(program.completion!)[4]).toMatchObject({ advisory: true, req: null });
   });
 

@@ -619,7 +619,7 @@ function detectTermConflictSectionKeys(
   return keys;
 }
 
-function sessionAppliesToTerm(sessionCode: string, term: Term): boolean {
+export function sessionAppliesToTerm(sessionCode: string, term: Term): boolean {
   try {
     const parsed = parseSessionCode(sessionCode);
     return parsed.term === "year" || parsed.term === term;

@@ -13,6 +13,7 @@ import {
   activeMeetingsForTerm,
   courseAppliesToTerm,
   courseKey,
+  sessionAppliesToTerm,
   type PlanSelectedSection,
   type Term,
 } from "./timetable";
@@ -34,12 +35,24 @@ function choiceFor(section: Section, code: SectionCode): Choice {
   };
 }
 
-function hasKnownSchedule({ section, fall, winter }: Choice): boolean {
+function hasKnownSchedule(choice: Choice, code: SectionCode): boolean {
+  const { section, fall, winter } = choice;
   if (section.meetingTimes.length === 0) {
     return (
-      section.deliveryModes.length > 0 &&
-      section.deliveryModes.every(({ mode }) => mode === "ASYNC")
+      section.deliveryModes.every(({ mode }) => mode === "ASYNC") &&
+      section.deliveryModes.some(({ session }) =>
+        TERMS.some((term) => courseAppliesToTerm(code, term) && sessionAppliesToTerm(session, term)),
+      )
     );
+  }
+
+  // A full-year course can have single-term activities. Only require a time
+  // in the other term if the section declares non-asynchronous delivery there.
+  for (const term of TERMS) {
+    if (!courseAppliesToTerm(code, term) || choice[term].length) continue;
+    if (section.deliveryModes.some(({ session, mode }) =>
+      mode !== "ASYNC" && sessionAppliesToTerm(session, term),
+    )) return false;
   }
 
   return (
@@ -165,10 +178,11 @@ export function createScheduleFitFinder(
       }
       const required = locked?.get(method);
       if (required && required !== section.name) continue;
-      if (section.cancelInd === "Y" || section.openLimitInd === "C") continue;
+      if (section.cancelInd === "Y") continue;
+      if (section.openLimitInd === "C" && required !== section.name) continue;
 
       const choice = choiceFor(section, course.sectionCode);
-      if (!hasKnownSchedule(choice) || clashesWithPlan(choice, key)) continue;
+      if (!hasKnownSchedule(choice, course.sectionCode) || clashesWithPlan(choice, key)) continue;
       group.push(choice);
     }
 

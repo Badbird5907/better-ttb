@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { useSetupWrite } from "@/components/first-visit";
 import { PlanStarter, selectClass, type PlanSource } from "@/components/plan-starter";
 import {
   Dialog,
@@ -38,6 +39,7 @@ export default function StartPlanDialog({ source, onClose }: {
 
 function CurriculumPicker({ onClose }: { onClose: (created: boolean) => void }) {
   const { catalog, status } = useProgramCatalog("engineering");
+  const write = useSetupWrite();
   const saved = useDegreePlanStore((state) => state.selectedPrograms);
   const [choice, setChoice] = React.useState("");
   const options = catalog?.programs.filter((program) => curriculumYears(program).length);
@@ -79,7 +81,7 @@ function CurriculumPicker({ onClose }: { onClose: (created: boolean) => void }) 
           source="curriculum"
           program={selected}
           onFinish={() => {
-            useDegreePlanStore.getState().addProgram(selected.id);
+            write(() => useDegreePlanStore.getState().addProgram(selected.id));
             onClose(true);
           }}
         />

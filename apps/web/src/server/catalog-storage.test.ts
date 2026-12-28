@@ -10,6 +10,8 @@ import {
   getCatalogResponse,
   matchesIfNoneMatch,
   publishCatalog,
+  readCatalogManifest,
+  readCatalogSummary,
 } from "./catalog-storage";
 
 describe("catalog storage", () => {
@@ -112,6 +114,27 @@ describe("catalog storage", () => {
     );
     const body = (await response?.json()) as { scrapedAt: string };
     expect(body.scrapedAt).toBe(first.scrapedAt);
+  });
+
+  it("keeps a delayed Arts & Science write from replacing the combined catalog", async () => {
+    const kv = new MemoryKv();
+    const arts = makeCatalog("2026-07-10T12:00:00.000Z");
+    const combined = makeCatalog("2026-07-11T12:00:00.000Z");
+    combined.courses.push({
+      ...csc108Course, id: "engineering", code: "AER210H1",
+      faculty: { code: "APSC", name: "Engineering" },
+    });
+    combined.total = 2;
+    await publishCatalog(kv, arts, 1, arts.scrapedAt, "artsci");
+    expect((await readCatalogSummary(kv, arts.sessions))?.total).toBe(1);
+    const current = await publishCatalog(kv, combined, 3, combined.scrapedAt, "combined");
+    // Simulate an older Worker finally writing its pointer after the new one.
+    await publishCatalog(kv, arts, 2, arts.scrapedAt, "artsci");
+    expect(await readCatalogManifest(kv, arts.sessions)).toEqual(current);
+    expect((await readCatalogSummary(kv, arts.sessions))?.total).toBe(2);
+    const response = await getCatalogResponse(kv, arts.sessions, new Request("https://example.test/api/catalog"));
+    expect(await response?.json()).toEqual(combined);
+    expect(JSON.parse(kv.text.get("catalog:manifest:20269")!).active.etag).toBe("catalog-2");
   });
 
   it("serves the legacy artifact during rollout", async () => {

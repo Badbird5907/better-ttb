@@ -16,7 +16,7 @@ import {
   selectedSectionsFromPlan,
 } from "@/lib/timetable";
 import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
-import { useCatalogForSessions } from "@/lib/use-catalog";
+import { catalogSessionsMatchPlan, useCatalogForSessions } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
 import { createPlan, usePlanStore, type PinnedCourse } from "@/stores/plan";
 import { useTermStore } from "@/stores/term";
@@ -182,23 +182,24 @@ function ReviewPlan({ curriculum, welcome, onFinish }: {
   useCatalogForSessions(sessions);
   const catalog = useCatalogStore((s) => s.catalog);
   const status = useCatalogStore((s) => s.status);
+  const matches = catalog && catalogSessionsMatchPlan(catalog.sessions.join(","), sessions);
   const program = curriculum?.program;
   const year = curriculum?.year;
   const result = React.useMemo(() => {
-    if (!catalog || status !== "ready") return null;
+    if (!matches || status !== "ready") return null;
     if (program && year) {
       const { pins, warnings } = buildCurriculumPlan(program, year, catalog.courses);
       return { entries: pins.map((pin) => ({ pin, missing: [] })), warnings };
     }
     return text.trim() ? matchAcornTimetable(text, catalog.courses) : null;
-  }, [catalog, program, status, text, year]);
+  }, [catalog, matches, program, status, text, year]);
 
   return (
     <>
       {!curriculum && <AcornInput onChange={setText} />}
-      {status === "error" || status === "empty" ? (
+      {status === "error" || status === "empty" || (status === "ready" && !matches) ? (
         <p role="alert" className="text-sm">
-          Couldn’t load the course catalog.{" "}
+          Couldn’t load the course catalog for this plan.{" "}
           <button type="button" className="underline" onClick={() => void useCatalogStore.getState().loadCatalog(sessions)}>
             Retry
           </button>
@@ -212,6 +213,7 @@ function ReviewPlan({ curriculum, welcome, onFinish }: {
           curriculum={!!curriculum}
           welcome={welcome}
           onSave={(pins) => {
+            if (useCatalogStore.getState().catalog !== catalog) return;
             write(() => usePlanStore.getState().importPlan({
               ...createPlan(program ? `${program.name} · Year ${year}` : "ACORN timetable", sessions),
               pinned: pins,

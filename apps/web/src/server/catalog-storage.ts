@@ -50,8 +50,14 @@ export function catalogMetaKey(sessions: readonly string[]): string {
   return `catalog:meta:${sessionKey(sessions)}`;
 }
 
-export function catalogManifestKey(sessions: readonly string[]): string {
-  return `catalog:manifest:${sessionKey(sessions)}`;
+type CatalogScope = "artsci" | "combined";
+
+export function catalogManifestKey(
+  sessions: readonly string[],
+  scope: CatalogScope = "artsci",
+): string {
+  const prefix = scope === "combined" ? "catalog:manifest:combined" : "catalog:manifest";
+  return `${prefix}:${sessionKey(sessions)}`;
 }
 
 export function catalogBlobKey(
@@ -69,7 +75,10 @@ export async function readCatalogManifest(
   kv: CatalogKeyValue,
   sessions: readonly string[],
 ): Promise<CatalogManifest | null> {
-  return parseCatalogManifest(await kv.get(catalogManifestKey(sessions)));
+  // An old Worker may still finish a pending KV write after a D1 reset.
+  // It can only update the legacy pointer, never replace a combined catalog.
+  return parseCatalogManifest(await kv.get(catalogManifestKey(sessions, "combined"))) ??
+    parseCatalogManifest(await kv.get(catalogManifestKey(sessions, "artsci")));
 }
 
 export async function readCatalogSummary(
@@ -99,9 +108,12 @@ export async function publishCatalog(
   catalog: PublishableCatalog,
   runId: number,
   publishedAt: string,
+  scope: CatalogScope = "artsci",
 ): Promise<CatalogManifest> {
   const { compressed, uncompressedBytes } = await gzipCatalog(catalog);
-  const previousManifest = await readCatalogManifest(kv, catalog.sessions);
+  // Rotate and collect blobs within one scope, including on rollback.
+  const pointer = catalogManifestKey(catalog.sessions, scope);
+  const previousManifest = parseCatalogManifest(await kv.get(pointer));
   const active: CatalogVersion = {
     key: catalogBlobKey(catalog.sessions, runId),
     etag: `catalog-${runId}`,
@@ -119,7 +131,7 @@ export async function publishCatalog(
   };
 
   await kv.put(active.key, compressed);
-  await kv.put(catalogManifestKey(catalog.sessions), JSON.stringify(manifest));
+  await kv.put(pointer, JSON.stringify(manifest));
 
   const obsolete = previousManifest?.previous;
   if (obsolete && obsolete.key !== active.key && obsolete.key !== manifest.previous?.key) {

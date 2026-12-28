@@ -538,6 +538,27 @@ function normalizeCreditUnits(text: string): string {
   );
 }
 
+/** A Notes list can mix program requirements with advice and exceptions. */
+function classifyNote(text: string, hasCourses: boolean): "advisory" | "manual" | "required" {
+  // A qualification on a later, optional alternative does not make the
+  // preceding requirement conditional ("..., however if desired ...").
+  const rule = normalizeCreditUnits(text).split(/,\s*however\b/i, 1)[0]!;
+  if (/\b(?:if|unless|for students who|recommended|encouraged)\b/i.test(rule)) return "advisory";
+  if (hasCourses && /\b(?:is|are) required for the program\b/i.test(rule)) return "required";
+
+  // Keep unconditional minimums for review. An unrestricted pool here
+  // would take courses away from the requirements the minimum qualifies.
+  if (!hasCourses && !ANY_CREDITS_RE.test(rule)) return "advisory";
+  if (
+    /^(?:you|(?:all )?students) (?:need|must|are required) (?:to )?(?:complete|take|earn|obtain|have|a minimum of|at least|\d)/i.test(rule) ||
+    /^(?:a minimum of|at least) \d+(?:\.\d+)? credits?\b/i.test(rule) ||
+    /^\d+(?:\.\d+)? credits? (?:must be|are required|is required)\b/i.test(rule)
+  ) {
+    return "manual";
+  }
+  return "advisory";
+}
+
 function isAdvisoryText(text: string, hasCourses: boolean): boolean {
   if (ADVISORY_RE.test(text)) return true;
   if (/^(?:suggested related courses|first year \(recommended\)|we suggest that students|there are no specific requirements for first year\b)/i.test(text)) return true;
@@ -1480,11 +1501,15 @@ export function parseCompletionRequirements(
       }
       // A subject can intervene between the quantity and "credits". A
       // following level minimum is not the program total.
+      let levelMinimum = false;
       const subjectTotal = blockIndex === 1 && text.match(SUBJECT_CREDITS_RE);
       if (subjectTotal && /^(?:\(|.*\bincluding\b)/i.test(text)) {
         totalCredits = Number(subjectTotal[1]);
         summary = !courses.length && (text.startsWith("(") || /\bas follows\b/i.test(text) ||
           /\bcourses must fulfill? the following requirements/i.test(rawHtml));
+        // Keep a minimum across the courses listed below in its original
+        // slot for manual review, without awarding the subject total again.
+        levelMinimum = summary && /\b[1-9]00(?:\+|[- ]*levels?\b)/i.test(text);
       }
       if (
         block.list === null &&
@@ -1581,19 +1606,22 @@ export function parseCompletionRequirements(
         index = String(block.ordinal);
       }
 
+      const note = noteList ? classifyNote(text, courses.length > 0) : null;
+      const manual = levelMinimum || note === "manual";
       const advisory =
-        summary || (noteList && !/\bis required for the program\b/i.test(text)) ||
         referenceSection || block.list === "alpha" ||
-        isAdvisoryText(text, courses.length > 0);
+        (!manual && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
 
-      const req = advisory ? null : reparseClause(text);
+      const req: ProgramReq | null = advisory
+        ? null
+        : manual ? { kind: "text", text } : reparseClause(text);
 
       bulletCount = 0;
       ensureSection().clauses.push({
         index,
         text,
         req,
-        credits: req ? creditsForClause(req, text) : null,
+        credits: req && !manual ? creditsForClause(req, text) : null,
         courses,
         advisory,
       });

@@ -52,14 +52,14 @@ export function FirstVisit({ children, onPlanCreated }: {
 
   return (
     <SetupPending.Provider value={open !== false}>
-      {children}
-      {open && (
-        <SetupWrite.Provider value={write}>
+      <SetupWrite.Provider value={write}>
+        {children}
+        {open && (
           <React.Suspense fallback={null}>
             <FirstVisitDialog onDismiss={dismiss} />
           </React.Suspense>
-        </SetupWrite.Provider>
-      )}
+        )}
+      </SetupWrite.Provider>
       {warning && (
         <div role="alert" className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md items-center gap-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md">
           <span>Browser storage is full or blocked. Some changes may be lost on reload. Free up space or enable storage, then check your settings.</span>

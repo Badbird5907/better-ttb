@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { WINTER_2027, type Course, type Section } from "@better-ttb/shared";
+import { FALL_2026, WINTER_2027, type Course, type Section } from "@better-ttb/shared";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -141,4 +141,19 @@ it("previews the same full-year section in both terms without switching the time
   await React.act(() => winter!.click());
   expect(dialog.textContent).toContain("Mon 15:00–16:00");
   expect(useTermStore.getState().term).toBe("fall");
+});
+
+it("labels an asynchronous fall separately from a timed winter in the preview", async () => {
+  const lecture = section("LEC0101", 15);
+  lecture.meetingTimes[0]!.sessionCode = WINTER_2027;
+  lecture.deliveryModes = [
+    { session: FALL_2026, mode: "ASYNC" },
+    { session: WINTER_2027, mode: "INPER" },
+  ];
+  const dialog = await openFinder([{ ...elective("HIS200Y1", lecture), sectionCode: "Y" }]);
+  expect(dialog.textContent).toContain("Asynchronous");
+  const winter = Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent === "Winter");
+  await React.act(() => winter!.click());
+  expect(dialog.textContent).toContain("Mon 15:00–16:00");
+  expect(dialog.textContent).not.toContain("Asynchronous");
 });

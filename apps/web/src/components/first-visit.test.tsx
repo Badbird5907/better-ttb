@@ -7,9 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetProgramCatalogCache } from "@/lib/degree/use-programs";
 import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
 import { useCatalogStore } from "@/stores/catalog";
-import { activePlanFromState, createInitialPlanState, usePlanStore } from "@/stores/plan";
+import { activePlanFromState, createInitialPlanState, DEFAULT_PLAN_SESSIONS, usePlanStore } from "@/stores/plan";
 import { useDegreePlanStore } from "@/stores/degree";
 import { useTermStore } from "@/stores/term";
+import StartPlanDialog from "./start-plan-dialog";
 import { FirstVisit } from "./first-visit";
 
 const failures = vi.hoisted(() => new Set<string>());
@@ -42,7 +43,7 @@ beforeEach(async () => {
   const courses = [csc108Course, { ...csc108Course, code: "ECE244H1", name: "Programming Fundamentals" }];
   useCatalogStore.setState({
     status: "ready",
-    catalog: { courses, total: courses.length, sessions: ["20269", "20271"], scrapedAt: "" },
+    catalog: { courses, total: courses.length, sessions: DEFAULT_PLAN_SESSIONS, scrapedAt: "" },
     loadCatalog: vi.fn(async () => {}),
   });
   useDegreePlanStore.setState({ selectedPrograms: [] });
@@ -219,3 +220,44 @@ it.each(["better-ttb:term:v1", "better-ttb:degree-plan:v1", "better-ttb:faculty-
     expect(get('[role="alert"]').textContent).toContain("lost on reload");
   },
 );
+
+it("blocks curriculum matches from a shared plan until the local sessions load", async () => {
+  const catalog = useCatalogStore.getState().catalog!;
+  useCatalogStore.setState({ catalog: { ...catalog, sessions: ["20259"] } });
+  await click('input[value="APSC"]');
+  await click('[data-value="AEELEBASC"]');
+  await change("select", "2");
+  await change("label:has(option[value=curriculum]) select", "curriculum");
+  expect(submit().disabled).toBe(true);
+  expect(dialog()?.textContent).not.toContain("ECE244H1");
+  await React.act(() => useCatalogStore.setState({ catalog }));
+  expect(submit().disabled).toBe(false);
+  expect(dialog()?.textContent).toContain("ECE244H1");
+});
+
+it("finishes a plan-menu import once even if every storage write fails", async () => {
+  await click('[data-slot="dialog-close"]');
+  const onClose = vi.fn();
+  function Menu() {
+    const [open, setOpen] = React.useState(true);
+    return open ? <StartPlanDialog source="curriculum" onClose={(created) => {
+      onClose(created);
+      setOpen(false);
+    }} /> : null;
+  }
+  await React.act(() => root.render(<FirstVisit><Menu /></FirstVisit>));
+  await change("select", "AEELEBASC");
+  await change("label:has(option[value='2']) select", "2");
+  failures.add("better-ttb:plans:v1");
+  failures.add("better-ttb:degree-plan:v1");
+  failures.add("better-ttb:term:v1");
+  const create = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Create plan")!;
+  await React.act(() => create.click());
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
+  expect(dialog()).toBeNull();
+  expect(usePlanStore.getState().plans).toHaveLength(2);
+  expect(activePlanFromState(usePlanStore.getState()).pinned[0]?.courseCode).toBe("ECE244H1");
+  expect(useTermStore.getState()).toMatchObject({ term: "fall", engineeringYear: 2 });
+  expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["AEELEBASC"]);
+  expect(get('[role="alert"]').textContent).toContain("lost on reload");
+});

@@ -171,7 +171,11 @@ export async function runScrapeChunk(
   const requestBudget = { used: 0 };
 
   try {
-    while (pagesDoneThisInvocation < maxPages) {
+    // Publication can fail after the final page has already committed to D1.
+    while (pagesDoneThisInvocation < maxPages && !hasAllPages(run)) {
+      if (pagesDoneThisInvocation > 0) {
+        await sleep(REQUEST_DELAY_MS);
+      }
       const page: number = run.pages_done + 1;
       const { pageableCourse, divisionalEnrolmentIndicators } =
         await fetchPageWithRetry(
@@ -233,38 +237,34 @@ export async function runScrapeChunk(
         indicators_json: indicators ? JSON.stringify(indicators) : null,
       };
       pagesDoneThisInvocation += 1;
+    }
 
-      if (page >= totalPages) {
-        const completionLease = await renewLease(
-          deps.db,
-          run.id,
-          requireLease(run),
-          now(),
-        );
-        if (!completionLease) {
-          return resultForRun("busy", run, sessions);
-        }
-        run = completionLease;
-        const snapshotCutoff = now().toISOString();
-        await completeRun(
-          deps,
-          run,
-          sessions,
-          snapshotCutoff,
-          now().toISOString(),
-          requireLease(run),
-        );
-        return {
-          status: "complete",
-          pagesDone: pagesDoneThisInvocation,
-          total,
-          cursor: null,
-        };
+    if (hasAllPages(run)) {
+      const completionLease = await renewLease(
+        deps.db,
+        run.id,
+        requireLease(run),
+        now(),
+      );
+      if (!completionLease) {
+        return resultForRun("busy", run, sessions);
       }
-
-      if (pagesDoneThisInvocation < maxPages) {
-        await sleep(REQUEST_DELAY_MS);
-      }
+      run = completionLease;
+      const snapshotCutoff = now().toISOString();
+      await completeRun(
+        deps,
+        run,
+        sessions,
+        snapshotCutoff,
+        now().toISOString(),
+        requireLease(run),
+      );
+      return {
+        status: "complete",
+        pagesDone: pagesDoneThisInvocation,
+        total: run.total_courses,
+        cursor: null,
+      };
     }
 
     await releaseLease(deps.db, run.id, requireLease(run));
@@ -299,6 +299,10 @@ export async function runScrapeChunk(
     );
     throw error;
   }
+}
+
+function hasAllPages(run: ScrapeRunRecord): boolean {
+  return run.total_pages !== null && run.pages_done >= run.total_pages;
 }
 
 export async function runScheduledScrape(
@@ -574,7 +578,8 @@ async function completeRun(
     courses: readCoursesForRun(deps.db, sessions, run.id, leaseExpiresAt),
     ...(indicators ? { divisionalEnrolmentIndicators: indicators } : {}),
   };
-  const manifest = await publishCatalog(deps.kv, catalog, run.id, publishedAt);
+  const scope = run.divisions.split(",").includes("APSC") ? "combined" : "artsci";
+  const manifest = await publishCatalog(deps.kv, catalog, run.id, publishedAt, scope);
   const completed = await deps.db
     .prepare(
       `UPDATE scrape_runs

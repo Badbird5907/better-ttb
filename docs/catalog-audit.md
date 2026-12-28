@@ -26,8 +26,8 @@ the same time slot are retained together.
 
 ## Prerequisites and exclusions
 
-Of 2,873 nonempty prerequisite and corequisite fields, 1,731 could be evaluated
-automatically after the changes, up from 1,360. This measures whether the parser
+Across 3,727 distinct course codes, the planner found 2,873 nonempty prerequisite
+and corequisite fields. It could evaluate 1,731 automatically, up from 1,360. This measures whether the parser
 could represent the rule. It does not establish eligibility.
 
 ECE334H1 accepts either required pair. DTS402H1 retains its 14-credit minimum
@@ -47,9 +47,9 @@ matched all 458 program identities and official aliases.
   Psychology clusters, English elective lists, credit ranges and Biological
   Physics stream totals. A year or elective subtotal no longer supplies a guessed
   program total. The five shared focuses can be found by 25 parent-specific codes.
-- Of 410 entries with completion text, 298 have structure in every required
-  clause, 110 have partial structure and two History programs require manual
-  checks. Only 53 have no residual prose. The Biological Physics umbrella has
+- Of 410 entries with completion text, 293 have structure in every required
+  clause, 115 have partial structure and two History programs require manual
+  checks. Only 52 have no residual prose. The Biological Physics umbrella has
   no completion text. Select the named stream for its requirements.
 - **Engineering** has 47 entries and 187 source tables. Changes to 12 programs
   include the Biomedical Engineering minor capstone, Mineral Resources theme
@@ -68,8 +68,8 @@ Across 53 Engineering program and year combinations, 47 produced at least one
 unambiguous course and six required manual choices throughout. The curriculum
 starter leaves sections on Auto. It does not infer an assigned timetable.
 
-The import check selected one compatible combination for each of 3,607
-offerings. All 4,841 pasted section selections matched. All 4,811 selections
+The import check selected one compatible combination for each of 3,606
+offerings. All 4,840 pasted section selections matched. All 4,810 selections
 with exported events matched after calendar re-import. The other 30 had no
 exported event. These checks used generated schedules and example calendar
 formats. A private ACORN export was unavailable. Review the proposed matches

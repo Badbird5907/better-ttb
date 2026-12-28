@@ -5,7 +5,7 @@ import type {
   TtbPageableCoursesResponse,
 } from "@better-ttb/shared";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createLocalD1 } from "./local-d1";
 import { readCatalogManifest } from "./catalog-storage";
@@ -79,6 +79,39 @@ describe("D1-backed catalog scraper", () => {
     expect(retry.status).toBe("complete");
     expect(db.courses.size).toBe(25);
   });
+
+  it.each([5, 20, 0])(
+    "retries publication without fetching another page for a total of %i courses",
+    async (total) => {
+      const sessions = ["20269"];
+      const db = new MemoryD1();
+      const kv = new MemoryKv();
+      const courses = makeCourses(1, total);
+      const fetchImpl = vi.fn(createPageFetch([makePage(courses, total, 1)]));
+      const deps = makeDeps(db, kv, fetchImpl);
+      vi.spyOn(kv, "put").mockRejectedValueOnce(new Error("KV unavailable"));
+
+      await expect(runScrapeChunk({ sessions }, deps)).rejects.toThrow("KV unavailable");
+      expect(db.runs.get(1)).toMatchObject({
+        status: "running",
+        pages_done: 1,
+        total_courses: total,
+        lease_expires_at: null,
+      });
+
+      expect(await runScrapeChunk({ sessions }, deps)).toEqual({
+        status: "complete",
+        pagesDone: 0,
+        total,
+        cursor: null,
+      });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(db.runs.get(1)?.status).toBe("complete");
+      const manifest = await readCatalogManifest(kv, sessions);
+      const json = await gunzip(kv.binaryStore.get(manifest!.active.key)!);
+      expect(JSON.parse(json).courses).toEqual(courses);
+    },
+  );
 
   it("resumes a leased run and publishes a compressed catalog", async () => {
     const sessions = ["20269"];

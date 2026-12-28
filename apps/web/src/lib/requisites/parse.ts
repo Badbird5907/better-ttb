@@ -532,14 +532,13 @@ function tokenize(input: string): Token[] {
       }
       // A numeric target over an ambiguous list cannot be reduced to
       // independent slash alternatives (which could bypass the minimum).
-      if (NAMED_LIST.test(tail)) {
-        const raw = rest.split(";", 1)[0]!;
-        tokens.push({ kind: "text", text: raw });
-        i += raw.length;
-        continue;
-      }
-      const raw = consumeCreditLeaf(rest);
-      tokens.push({ kind: "credits", raw: raw.trim() });
+      const ambiguousList = NAMED_LIST.test(tail);
+      const raw = consumeCreditLeaf(rest, ambiguousList);
+      tokens.push(
+        ambiguousList
+          ? { kind: "text", text: raw.trim() }
+          : { kind: "credits", raw: raw.trim() },
+      );
       i += raw.length;
       continue;
     }
@@ -585,9 +584,8 @@ function tokenize(input: string): Token[] {
 /**
  * Move each grade prefix onto the courses it covers, and drop the prefix.
  *
- * "minimum of 73% in A/ B/ C" covers the whole list up to the next comma or
- * semicolon. When another option in that list states its own grade ("73% in A/
- * 67% in B"), each prefix covers only the course or group right after it.
+ * "73% in A or B or 67% in C" covers A and B at 73%, then C at 67%.
+ * A comma or semicolon at the same level also ends the list.
  */
 function applyGradePrefixes(tokens: Token[]): Token[] {
   const result = tokens.map((token) => ({ ...token }));
@@ -597,11 +595,7 @@ function applyGradePrefixes(tokens: Token[]): Token[] {
       return;
     }
 
-    const list = gradeListEnd(result, start + 1);
-    const shared = !result
-      .slice(start + 1, list)
-      .some((other) => other.kind === "minGrade");
-    const end = shared ? list : firstItemEnd(result, start + 1);
+    const end = gradeListEnd(result, start + 1);
 
     for (const covered of result.slice(start + 1, end)) {
       if (covered.kind === "course") {
@@ -613,14 +607,20 @@ function applyGradePrefixes(tokens: Token[]): Token[] {
   return result.filter((token) => token.kind !== "minGrade");
 }
 
-/** Index just past the `/` and "and" list that starts at `start`. */
+/** Index just past the courses sharing a grade across "/", "and" or "or". */
 function gradeListEnd(tokens: Token[], start: number): number {
   let depth = 0;
+  let groupStart = start;
 
   for (let i = start; i < tokens.length; i += 1) {
     const token = tokens[i]!;
 
+    if (token.kind === "minGrade") {
+      // A later group with its own minimum is a separate option (CSC265H1).
+      return depth > 0 && groupStart > start ? groupStart : i;
+    }
     if (token.kind === "lparen") {
+      if (depth === 0) groupStart = i;
       depth += 1;
     } else if (token.kind === "rparen") {
       depth -= 1;
@@ -630,33 +630,12 @@ function gradeListEnd(tokens: Token[], start: number): number {
     } else if (depth === 0) {
       const continues =
         token.kind === "course" ||
-        token.kind === "minGrade" ||
+        token.kind === "or" ||
         token.kind === "and" ||
         (token.kind === "op" && token.value === "/");
       if (!continues) {
         return i;
       }
-    }
-  }
-
-  return tokens.length;
-}
-
-/** Index just past the single course or bracketed group at `start`. */
-function firstItemEnd(tokens: Token[], start: number): number {
-  let depth = 0;
-
-  for (let i = start; i < tokens.length; i += 1) {
-    const kind = tokens[i]!.kind;
-
-    if (kind === "lparen") {
-      depth += 1;
-    } else if (kind === "rparen") {
-      depth -= 1;
-    }
-
-    if (depth === 0) {
-      return i + 1;
     }
   }
 
@@ -673,7 +652,7 @@ const ANY_OF_MARKER = /^\s*(?:from\s+)?any(?:\s+one)?\s+of(?:\s+the\s+following)
  * comma that does NOT introduce a nested "including ..." clause, or an "any of
  * the following" marker that hands the remaining list to the parser).
  */
-function consumeCreditLeaf(rest: string): string {
+function consumeCreditLeaf(rest: string, ambiguousList: boolean): string {
   let depth = 0;
   const head = rest.match(CREDIT_HEAD);
   let i = head ? head[0].length : 0;
@@ -688,6 +667,12 @@ function consumeCreditLeaf(rest: string): string {
         break;
       }
       depth -= 1;
+    } else if (depth === 0 && ch === ";") {
+      break;
+    } else if (ambiguousList) {
+      // Keep all list separators until the enclosing group or segment ends.
+      i += 1;
+      continue;
     } else if (
       depth === 0 && ch === "/" &&
       /\b[A-Z]{3,4}\s*$/.test(rest.slice(0, i)) &&
@@ -696,7 +681,7 @@ function consumeCreditLeaf(rest: string): string {
       // A slash between subject prefixes belongs to the same credit pool.
       i += 1;
       continue;
-    } else if (depth === 0 && (ch === ";" || ch === "/")) {
+    } else if (depth === 0 && ch === "/") {
       break;
     } else if (depth === 0 && ANY_OF_MARKER.test(rest.slice(i))) {
       break;

@@ -137,7 +137,7 @@ function resolveCourse(
     warnings.add("Skipped calendar events without a recognizable course.");
     return;
   }
-  if (codes.size > 1 || terms.size > 1 || /\b[FSY]\s*\/\s*[FSY]\b/.test(record.text)) {
+  if (codes.size > 1 || terms.size > 1 || /\b[FSY](?:\s*[,/]\s*|\s+OR\s+)[FSY]\b/.test(record.text)) {
     warnings.add("Skipped ambiguous entries with multiple course codes or terms.");
     return;
   }
