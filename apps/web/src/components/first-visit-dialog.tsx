@@ -108,7 +108,7 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: 
               </DialogTitle>
               <DialogDescription className="text-pretty sm:text-base">
                 {step === 0
-                  ? "Choose your home faculty. You can still take courses from both."
+                  ? "Choose your home faculty."
                   : step === 1 && faculty
                     ? `We’ll add your ${FACULTY_LABELS[faculty]} program to the degree planner.`
                     : program?.name}
