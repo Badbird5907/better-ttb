@@ -12,10 +12,12 @@ import { useDegreePlanStore } from "@/stores/degree";
 import { useTermStore } from "@/stores/term";
 import StartPlanDialog from "./start-plan-dialog";
 import { FirstVisit } from "./first-visit";
+import { MoreMenu } from "./more-menu";
 
 const failures = vi.hoisted(() => new Set<string>());
 const saved = vi.hoisted(() => new Map<string, string>());
-vi.mock("@/lib/demo/mode", () => ({
+vi.mock("@/lib/demo/mode", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/demo/mode")>(),
   workspaceStorage: () => ({
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, value: string) => {
@@ -316,4 +318,41 @@ it("accepts one dropped .ics file from the standalone ACORN guide", async () => 
   const create = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Create plan")!;
   await React.act(() => create.click());
   expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+it("reopens setup from More without resetting the current plan or first-visit preference", async () => {
+  await click('[data-slot="dialog-close"]');
+  const original = activePlanFromState(usePlanStore.getState());
+  useDegreePlanStore.getState().addProgram("ASMAJ1165@2025-26");
+  await React.act(() => root.render(<FirstVisit key="later"><MoreMenu /></FirstVisit>));
+  expect(dialog()).toBeNull();
+
+  async function reopen() {
+    const trigger = get('[data-slot="dropdown-menu-trigger"]');
+    await React.act(() => {
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    });
+    const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((el) => el.textContent === "Reopen setup wizard");
+    await React.act(() => item!.click());
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(dialog()?.textContent).toContain("Welcome to Better TTB");
+    expect(saved.get("better-ttb:faculty-setup:v1")).toBe("1");
+  }
+
+  await reopen();
+  await click('button[value="APSC"]');
+  await click('[data-value="AECIVBASC"]');
+  await click('[data-slot="dialog-close"]');
+  expect(useTermStore.getState().faculty).toBe("ARTSC");
+  expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["ASMAJ1165@2025-26"]);
+
+  await reopen();
+  await click('button[value="APSC"]');
+  await click('[data-value="AECIVBASC"]');
+  await React.act(() => submit().click());
+  await expectDismissed();
+  expect(useTermStore.getState().faculty).toBe("APSC");
+  expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["ASMAJ1165@2025-26", "AECIVBASC"]);
+  expect(activePlanFromState(usePlanStore.getState())).toEqual(original);
 });

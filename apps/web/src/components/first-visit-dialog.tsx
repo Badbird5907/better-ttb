@@ -31,7 +31,10 @@ const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
 const STEPS = ["Faculty", "Program", "Timetable"];
 
-export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: boolean) => void }) {
+export default function FirstVisitDialog({ onDismiss, returnFocusRef }: {
+  onDismiss: (created?: boolean) => void;
+  returnFocusRef: React.RefObject<HTMLElement | null>;
+}) {
   const [faculty, setFaculty] = React.useState<Faculty | null>(null);
   const [program, setProgram] = React.useState<DegreeProgram | null>(null);
   const [step, setStep] = React.useState(0);
@@ -62,6 +65,11 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: 
         className="flex h-dvh max-w-full flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[min(92dvh,48rem)] sm:max-w-[min(94vw,66rem)] sm:rounded-2xl sm:border [&_[data-slot=dialog-close]]:-m-2.5 [&_[data-slot=dialog-close]]:rounded-md [&_[data-slot=dialog-close]]:p-3 [&_[data-slot=dialog-close]]:hover:bg-accent"
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          if (!returnFocusRef.current) return;
+          event.preventDefault();
+          returnFocusRef.current.focus();
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           title.current?.focus();

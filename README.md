@@ -10,7 +10,8 @@ the University of Toronto (St. George), running on Cloudflare Workers.
 - On your first visit, choose a faculty, search for a program and decide how
   to build your timetable. Use **Back** to revise a choice. **Submit**
   sets your home faculty and adds the program to **Degree**. The **×** skips
-  setup. Either choice dismisses the prompt for future visits in this browser.
+  setup. The wizard stays closed on future visits in this browser. To run it
+  again, choose **More → Reopen setup wizard**.
 - **Import from ACORN** works during setup and from the plan menu for both
   faculties. Open [Timetable & Exams](https://acorn.utoronto.ca/sws/#/timetable-and-exams)
   in ACORN and select **Download Calendar Export**. Choose or drop the saved

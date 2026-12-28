@@ -7,8 +7,12 @@ const FirstVisitDialog = React.lazy(() => import("./first-visit-dialog"));
 
 // Wait for the initial storage check as well as the dialog itself. Routes can
 // still render and load data while deferring actions that open another dialog.
-const SetupPending = React.createContext(false);
-export const useSetupPending = () => React.useContext(SetupPending);
+const Setup = React.createContext<{
+  pending: boolean;
+  reopen: (trigger: HTMLElement | null) => void;
+} | null>(null);
+export const useSetupPending = () => React.useContext(Setup)?.pending ?? false;
+export const useReopenSetup = () => React.useContext(Setup)?.reopen;
 
 type Write = (action: () => void) => void;
 const SetupWrite = React.createContext<Write>((action) => action());
@@ -20,6 +24,12 @@ export function FirstVisit({ children, onPlanCreated }: {
 }) {
   const [open, setOpen] = React.useState<boolean | null>(null);
   const [warning, setWarning] = React.useState(false);
+  const returnFocusRef = React.useRef<HTMLElement | null>(null);
+
+  function reopen(trigger: HTMLElement | null) {
+    returnFocusRef.current = trigger;
+    setOpen(true);
+  }
 
   React.useEffect(() => {
     try {
@@ -51,12 +61,12 @@ export function FirstVisit({ children, onPlanCreated }: {
   }
 
   return (
-    <SetupPending.Provider value={open !== false}>
+    <Setup.Provider value={{ pending: open !== false, reopen }}>
       <SetupWrite.Provider value={write}>
         {children}
         {open && (
           <React.Suspense fallback={null}>
-            <FirstVisitDialog onDismiss={dismiss} />
+            <FirstVisitDialog onDismiss={dismiss} returnFocusRef={returnFocusRef} />
           </React.Suspense>
         )}
       </SetupWrite.Provider>
@@ -66,6 +76,6 @@ export function FirstVisit({ children, onPlanCreated }: {
           <button type="button" className="underline" onClick={() => setWarning(false)}>Dismiss</button>
         </div>
       )}
-    </SetupPending.Provider>
+    </Setup.Provider>
   );
 }

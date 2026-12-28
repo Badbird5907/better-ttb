@@ -1,8 +1,9 @@
-import { CircleUserRound, GraduationCap, MoreHorizontal, Share2 } from "lucide-react";
+import { CircleUserRound, GraduationCap, ListRestart, MoreHorizontal, Share2 } from "lucide-react";
 import * as React from "react";
 
 import { AccountAvatar } from "@/components/account/account-avatar";
 import { describeSync } from "@/components/account/sync-label";
+import { useReopenSetup } from "@/components/first-visit";
 import { FacultyOptions } from "@/components/faculty-menu";
 import { CompletedCoursesDialog } from "@/components/completed-courses-dialog";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ export function MoreMenu({
   sharing?: boolean;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const reopenSetup = useReopenSetup();
   const faculty = useTermStore((state) => state.faculty);
   const setFaculty = useTermStore((state) => state.setFaculty);
   const { theme, setTheme } = useTheme();
@@ -112,6 +114,12 @@ export function MoreMenu({
             <GraduationCap />
             Completed courses
           </DropdownMenuItem>
+          {reopenSetup && (
+            <DropdownMenuItem onSelect={() => reopenSetup(buttonRef.current)}>
+              <ListRestart />
+              Reopen setup wizard
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Faculty
