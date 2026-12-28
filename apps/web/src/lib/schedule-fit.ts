@@ -81,31 +81,42 @@ function compatible(a: Choice, b: Choice): boolean {
   return true;
 }
 
-function canComplete(groups: Choice[][], chosen: Section[]): boolean {
-  // Try the most constrained method first. Stop as soon as any remaining
-  // method loses its last option, or we find one complete schedule.
+function* combinations(groups: Choice[][], chosen: Section[]): Generator<Section[]> {
+  // Try the most constrained method first. Only explore as far as the
+  // caller needs (one match for course search, more for section previews).
   groups.sort((a, b) => a.length - b.length);
   const [first, ...rest] = groups;
-  if (!first?.length) return false;
-  if (!rest.length && !chosen.length) return true;
+  if (!first?.length) return;
 
-  return first.some((choice) => {
-    if (!rest.length) return selectionSatisfiesLinkage([...chosen, choice.section]);
+  nextChoice: for (const choice of first) {
+    const sections = [...chosen, choice.section];
+    if (!rest.length) {
+      if (selectionSatisfiesLinkage(sections)) yield sections;
+      continue;
+    }
 
     const remaining: Choice[][] = [];
     for (const group of rest) {
       const options = group.filter((other) => compatible(choice, other));
-      if (!options.length) return false;
+      if (!options.length) continue nextChoice;
       remaining.push(options);
     }
-    return canComplete(remaining, [...chosen, choice.section]);
-  });
+    yield* combinations(remaining, sections);
+  }
 }
 
 /** Test for a complete course schedule without moving any existing choices. */
 export function createScheduleFitFilter(
   selected: readonly PlanSelectedSection[],
 ): (course: Course) => boolean {
+  const find = createScheduleFitFinder(selected);
+  return (course) => !find(course).next().done;
+}
+
+/** Each result contains exactly one compatible section for every method. */
+export function createScheduleFitFinder(
+  selected: readonly PlanSelectedSection[],
+): (course: Course) => Generator<Section[]> {
   const locks = new Map<string, Map<string, string>>();
   const busy: Record<Term, MeetingsByDay> = { fall: new Map(), winter: new Map() };
   for (const entry of selected) {
@@ -137,8 +148,8 @@ export function createScheduleFitFilter(
     return false;
   }
 
-  return (course) => {
-    if (course.cancelInd === "Y" || course.sections.length === 0) return false;
+  return function* (course) {
+    if (course.cancelInd === "Y" || course.sections.length === 0) return;
 
     const key = courseKey(course);
     const locked = locks.get(key);
@@ -161,12 +172,12 @@ export function createScheduleFitFilter(
       group.push(choice);
     }
 
-    if (course.primaryTeachMethod && !groups.has(course.primaryTeachMethod)) return false;
+    if (course.primaryTeachMethod && !groups.has(course.primaryTeachMethod)) return;
     if (locked) {
       for (const method of locked.keys()) {
-        if (!groups.has(method)) return false;
+        if (!groups.has(method)) return;
       }
     }
-    return canComplete([...groups.values()], []);
+    yield* combinations([...groups.values()], []);
   };
 }

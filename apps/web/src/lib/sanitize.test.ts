@@ -28,3 +28,14 @@ describe("stripHtml", () => {
     );
   });
 });
+
+it("resolves only local course paths on the selected calendar", () => {
+  const html = '<a href="/course/ece244h1">ECE244</a>';
+  expect(sanitizeHtml(html)).toBe("<a>ECE244</a>");
+  for (const calendar of ["artsci", "engineering"] as const) {
+    expect(sanitizeHtml(html, calendar)).toContain(`https://${calendar}.calendar.utoronto.ca/course/ece244h1`);
+    for (const path of ["//example.com", "/course/../admin", "/course/%2F", "/other"]) {
+      expect(sanitizeHtml(`<a href="${path}">x</a>`, calendar)).toBe("<a>x</a>");
+    }
+  }
+});

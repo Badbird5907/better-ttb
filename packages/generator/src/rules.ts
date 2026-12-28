@@ -577,7 +577,7 @@ function evaluatePreferDelivery(
   const preferred = new Set(rule.modes);
   const mismatches = context.selectedSections.filter((selectedSection) => {
     const modes = sectionDeliveryModes(selectedSection.section);
-    return modes.length > 0 && !modes.some((mode) => preferred.has(mode));
+    return !modes.some((mode) => preferred.has(mode));
   });
   const penalty =
     context.selectedSections.length === 0 ? 0 : mismatches.length / context.selectedSections.length;

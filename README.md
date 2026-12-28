@@ -10,6 +10,13 @@ the University of Toronto (St. George), running on Cloudflare Workers.
 - On your first visit, choose a faculty and search for a program. **Submit**
   sets your home faculty and adds the program to **Degree**. The **×** skips
   setup. Either choice dismisses the prompt for future visits in this browser.
+- **Import from ACORN** in the plan menu works for both faculties. Open an
+  `.ics` file or paste lines such as `ECE244H1 F LEC0101 PRA0101`. Review the
+  matches and warnings before creating a separate plan. The file stays local.
+  Generate preserves the selected sections and fills in Auto choices.
+- **Start from curriculum** lets Engineering students pick a program and year.
+  Review required courses and choose any substitutes, streams or electives
+  yourself. Both starting options are also available during setup.
 - A fall/winter switch in the header sets the term for every page and is
   remembered between visits.
 - **Builder** (`/`) — searchable course catalog with rich filters, a course
@@ -22,7 +29,9 @@ the University of Toronto (St. George), running on Cloudflare Workers.
   sections you've chosen. Select your assigned ACORN sections first. Auto choices
   remain flexible. Check enrolment restrictions and program eligibility separately.
 - **Timetable** (`/timetable`) — week grid for the chosen term and a schedule generator
-  with a rule editor, candidate gallery, and preview/apply.
+  with a rule editor, candidate gallery, and preview/apply. In Engineering,
+  **Find electives** previews compatible combinations from both faculties.
+  **Add as new variation** keeps the original schedule intact.
 - **Map** (`/map`) — Leaflet campus map with day-by-day walking routes and tight
   transfer warnings.
 - **Degree Planner** (`/degree`) — switch faculties to see each set of saved programs.
@@ -219,6 +228,9 @@ The first sign-in in a browser adds what was already there to the account.
 Signing out clears the browser's copy.
 
 ### Degree program calendars
+
+See the [2026–27 catalog audit](docs/catalog-audit.md) for coverage, examples
+of parser corrections and rules that still need a manual check.
 
 Run `pnpm programs:engineering` to rebuild `apps/web/public/programs/engineering.json`
 from the [Engineering Calendar](https://engineering.calendar.utoronto.ca/).

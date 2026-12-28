@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
-import { createScheduleFitFilter } from "./schedule-fit";
+import { createScheduleFitFilter, createScheduleFitFinder } from "./schedule-fit";
 import { courseKey, type PlanSelectedSection } from "./timetable";
 
 function meeting(
@@ -61,6 +61,25 @@ describe("createScheduleFitFilter", () => {
   const tutorial = section("TUT0101", meeting(11));
   const practical = section("PRA0101", meeting(12));
   const fits = createScheduleFitFilter([]);
+
+  it("lists only complete, mutually linked options around locked sections", () => {
+    const other = section("LEC0201", meeting(9));
+    const linked = {
+      ...tutorial,
+      linkedMeetingSections: [{ teachMethod: "LEC", sectionNumber: "0201", type: null }],
+    };
+    const blocked = section("PRA0201", meeting(14));
+    const clash = section("PRA0301", meeting(9));
+    const later = section("PRA0401", meeting(15));
+    const offering = course(lecture, other, linked, practical, blocked, clash, later);
+    const find = createScheduleFitFinder([selected(section("LEC0101", meeting(14)))]);
+    expect([...find(offering)].map((option) => option.map((s) => s.name).sort())).toEqual([
+      ["LEC0201", "PRA0101", "TUT0101"],
+      ["LEC0201", "PRA0401", "TUT0101"],
+    ]);
+    const locked = createScheduleFitFinder([selected(lecture, "F", offering.code)]);
+    expect([...locked(offering)]).toEqual([]);
+  });
 
   it("requires every method and considers all meetings against the fixed plan", () => {
     const filter = createScheduleFitFilter([selected(section("LEC0101", meeting(14)))]);
@@ -153,7 +172,9 @@ describe("createScheduleFitFilter", () => {
   it("requires known times or explicitly asynchronous delivery", () => {
     const unknown = section("TUT0201");
     expect(fits(course(lecture, unknown))).toBe(false);
-    expect(fits(course(lecture, { ...tutorial, tbaInd: "Y" }))).toBe(false);
+    // The feed sometimes flags TBA despite supplying valid meeting times.
+    expect(fits(course(lecture, { ...tutorial, tbaInd: "Y" }))).toBe(true);
+    expect(fits(course(lecture, { ...unknown, tbaInd: "Y" }))).toBe(false);
     expect(fits(course(lecture, { ...unknown, deliveryModes: [] }))).toBe(false);
     const invalid = { ...meeting(11), end: meeting(11).start };
     expect(fits(course(lecture, section("TUT0201", invalid)))).toBe(false);

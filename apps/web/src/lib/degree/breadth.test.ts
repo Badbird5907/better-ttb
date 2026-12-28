@@ -1,6 +1,8 @@
 import type { Course } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
+import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
+
 import {
   buildBreadthIndex,
   courseBreadth,
@@ -50,6 +52,39 @@ describe("breadth requirement", () => {
 
     expect(result.credits).toEqual(credits(0.5, 0, 0.5, 0.5, 1));
     expect(result.unplaced).toEqual(["CSC108H5"]);
+  });
+
+  it("counts catalog credit weights even when the course suffix suggests more", () => {
+    const index = buildBreadthIndex([
+      { ...csc108Course, code: "MSE191H1", maxCredit: 0.15 },
+      { ...csc108Course, code: "MSE294H1", maxCredit: 0.25 },
+      { ...csc108Course, code: "ABP101Y1", maxCredit: 0 },
+    ]);
+
+    const result = evaluateBreadth(["MSE191H1", "MSE294H1", "ABP101Y1"], index);
+    expect(result.credits).toEqual(credits(0, 0, 0, 0, 0.4));
+    expect(result.unplaced).toEqual([]);
+    expect(index.listed.get("ABP101Y1")).toEqual([]);
+  });
+
+  it("asks about conflicting special topics tags regardless of offering order", () => {
+    const topic = (sectionCode: "F" | "S", category: number): Course => ({
+      ...csc108Course,
+      code: "VIC159H1",
+      sectionCode,
+      cmCourseInfo: null,
+      breadths: [{ breadthTypes: [{ kind: "BREADTH", code: `BR=${category}` }] }],
+    });
+    const fall = topic("F", 1);
+    const winter = topic("S", 3);
+    for (const offerings of [[fall, winter], [winter, fall]]) {
+      const index = buildBreadthIndex([
+        ...offerings,
+        ...[1, 2, 3, 4, 5].map((n) => ({ ...fall, code: `VIC10${n}H1` })),
+      ]);
+      expect(evaluateBreadth(["VIC159H1"], index).unplaced).toEqual(["VIC159H1"]);
+      expect(evaluateBreadth(["VIC159H1"], index, { VIC159H1: 3 }).credits[3]).toBe(0.5);
+    }
   });
 
   it("uses the student's answer for a course it can't look up", () => {

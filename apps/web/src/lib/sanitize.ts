@@ -23,7 +23,8 @@ const BLOCKED_CONTENT_TAGS = [
   "math",
 ];
 
-export function sanitizeHtml(html: string | null | undefined): string {
+type Calendar = "artsci" | "engineering";
+export function sanitizeHtml(html: string | null | undefined, calendar?: Calendar): string {
   if (!html) {
     return "";
   }
@@ -43,7 +44,7 @@ export function sanitizeHtml(html: string | null | undefined): string {
 
   while ((match = tagPattern.exec(withoutBlockedContent)) !== null) {
     output += escapeText(withoutBlockedContent.slice(lastIndex, match.index));
-    output += sanitizeTag(match[0], match[1] ?? "", match[2] ?? "");
+    output += sanitizeTag(match[0], match[1] ?? "", match[2] ?? "", calendar);
     lastIndex = tagPattern.lastIndex;
   }
 
@@ -68,7 +69,7 @@ export function stripHtml(html: string | null | undefined): string {
     .trim();
 }
 
-function sanitizeTag(rawTag: string, rawName: string, rawAttributes: string): string {
+function sanitizeTag(rawTag: string, rawName: string, rawAttributes: string, calendar?: Calendar): string {
   const name = rawName.toLowerCase();
 
   if (!ALLOWED_TAGS.has(name)) {
@@ -87,7 +88,7 @@ function sanitizeTag(rawTag: string, rawName: string, rawAttributes: string): st
     return `<${name}>`;
   }
 
-  const href = extractHref(rawAttributes);
+  const href = extractHref(rawAttributes, calendar);
 
   if (!href) {
     return "<a>";
@@ -96,7 +97,7 @@ function sanitizeTag(rawTag: string, rawName: string, rawAttributes: string): st
   return `<a href="${escapeAttribute(href)}" target="_blank" rel="noreferrer">`;
 }
 
-function extractHref(attributes: string): string | null {
+function extractHref(attributes: string, calendar?: Calendar): string | null {
   const hrefMatch = attributes.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i);
   const href = hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3];
 
@@ -105,6 +106,10 @@ function extractHref(attributes: string): string | null {
   }
 
   const decoded = decodeEntities(href.trim());
+
+  if (calendar && /^\/course\/[a-z0-9-]+$/i.test(decoded)) {
+    return `https://${calendar}.calendar.utoronto.ca${decoded}`;
+  }
 
   if (/^(https?:|mailto:)/i.test(decoded)) {
     return decoded;

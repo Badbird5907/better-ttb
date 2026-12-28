@@ -3,6 +3,7 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import * as React from "react";
 
 import { PROGRAM_TYPE_LABELS } from "@/components/degree/program-meta";
+import { PlanStarter } from "@/components/plan-starter";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -27,15 +28,15 @@ import { FACULTY_LABELS, type Faculty, useTermStore } from "@/stores/term";
 
 const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
-export default function FirstVisitDialog({ onDismiss }: { onDismiss: () => void }) {
+export default function FirstVisitDialog({ onDismiss }: { onDismiss: (created?: boolean) => void }) {
   const [faculty, setFaculty] = React.useState<Faculty | null>(null);
   const [program, setProgram] = React.useState<DegreeProgram | null>(null);
 
-  function submit() {
+  function submit(created: boolean) {
     if (!faculty || !program) return;
     useTermStore.getState().setFaculty(faculty);
     useDegreePlanStore.getState().addProgram(program.id);
-    onDismiss();
+    onDismiss(created);
   }
 
   return (
@@ -103,11 +104,13 @@ export default function FirstVisitDialog({ onDismiss }: { onDismiss: () => void 
           )}
         </div>
 
-        <DialogFooter>
-          <Button type="button" disabled={!faculty || !program} onClick={submit}>
-            Submit
-          </Button>
-        </DialogFooter>
+        {program ? (
+          <PlanStarter key={program.id} program={program} onFinish={submit} />
+        ) : (
+          <DialogFooter>
+            <Button type="button" disabled>Submit</Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

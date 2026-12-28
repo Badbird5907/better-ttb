@@ -190,8 +190,7 @@ export function ProgramCard({
 
   const [expanded, setExpanded] = React.useState(defaultExpanded);
   const [showEnrolment, setShowEnrolment] = React.useState(false);
-  // A "none" parse recovered no structure at all, so the original text is the
-  // only useful thing we can show — open it by default in that case.
+  // Open the source alongside the manual checklist if no rule was evaluable.
   const [showRaw, setShowRaw] = React.useState(
     completion?.confidence === "none",
   );
@@ -367,7 +366,7 @@ export function ProgramCard({
               <div
                 className={RAW_HTML_CLASSES}
                 dangerouslySetInnerHTML={{
-                  __html: sanitizeHtml(program.enrolmentRawHtml),
+                  __html: sanitizeHtml(program.enrolmentRawHtml, engineering ? "engineering" : "artsci"),
                 }}
               />
             </Disclosure>
@@ -377,7 +376,9 @@ export function ProgramCard({
             <p className="text-sm text-muted-foreground">
               {engineering
                 ? "The checklist is unavailable for this program."
-                : "The calendar lists no completion requirements for this program."}
+                : program.id === "biological-physics-specialist"
+                  ? "Add your Biological Physics stream to see its requirements. Choose Biochemistry, Physiology, Advanced Physics or Immunology."
+                  : "The calendar lists no completion requirements for this program."}
             </p>
           ) : (
             <>
@@ -391,13 +392,13 @@ export function ProgramCard({
                   <Info className="mt-px size-3.5 shrink-0" />
                   <span>
                     {completion.confidence === "none"
-                      ? "We couldn't parse these requirements — the calendar text below is the source of truth."
+                      ? "Check these requirements manually against the original calendar text below."
                       : "Some of these requirements couldn't be parsed. Check them against the original text and tick anything off by hand."}
                   </span>
                 </p>
               )}
 
-              {(engineering || completion.confidence !== "none") && (
+              {(engineering || progress.totalClauses > 0) && (
                 <ReqProvider
                   graph={graph}
                   onOpenCourse={onOpenCourse}
@@ -457,7 +458,7 @@ export function ProgramCard({
                     "rounded-md border bg-muted/30 p-3",
                   )}
                   dangerouslySetInnerHTML={{
-                    __html: sanitizeHtml(completion.rawHtml),
+                    __html: sanitizeHtml(completion.rawHtml, "artsci"),
                   }}
                 />
               )}

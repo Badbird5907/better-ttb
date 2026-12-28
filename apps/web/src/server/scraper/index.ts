@@ -200,6 +200,11 @@ export async function runScrapeChunk(
       const pagesDone: number = page;
       const total = pageableCourse.total;
       const totalPages = Math.ceil(total / TTB_PAGE_SIZE);
+      // A truncated response must leave the cursor on this page for retry.
+      const expected = Math.min(TTB_PAGE_SIZE, total - (page - 1) * TTB_PAGE_SIZE);
+      if (pageableCourse.courses.length !== expected) {
+        throw new Error(`Incomplete timetable page ${page}. Expected ${expected} courses, got ${pageableCourse.courses.length}.`);
+      }
 
       const committed = await commitPage(
         deps.db,
@@ -229,7 +234,7 @@ export async function runScrapeChunk(
       };
       pagesDoneThisInvocation += 1;
 
-      if (isLastPage(page, total, pageableCourse.courses.length)) {
+      if (page >= totalPages) {
         const completionLease = await renewLease(
           deps.db,
           run.id,
@@ -822,10 +827,6 @@ function mergeIndicators(
 ): DivisionalEnrolmentIndicators | undefined {
   const merged = { ...(existing ?? {}), ...incoming };
   return Object.keys(merged).length > 0 ? merged : undefined;
-}
-
-function isLastPage(page: number, total: number, courseCount: number): boolean {
-  return courseCount < TTB_PAGE_SIZE || page * TTB_PAGE_SIZE >= total;
 }
 
 function normalizeSessions(sessions: string[]): string[] {

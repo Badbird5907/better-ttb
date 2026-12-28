@@ -4,6 +4,7 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
+  useNavigate,
 } from "@tanstack/react-router";
 import { PostHogProvider, usePostHog } from "@posthog/react";
 
@@ -50,6 +51,7 @@ function AccountAnalytics() {
 }
 
 function RootComponent() {
+  const navigate = useNavigate();
   // Client-only: keep plans in sync with other tabs, and with the account.
   useEffect(() => {
     if (DEMO_MODE) return;
@@ -75,7 +77,7 @@ function RootComponent() {
       <AccountAnalytics />
       <Outlet />
       <AccountDialogs />
-      <FirstVisit />
+      <FirstVisit onPlanCreated={() => void navigate({ to: "/timetable" })} />
       <DeveloperTools />
     </RootDocument>
   );

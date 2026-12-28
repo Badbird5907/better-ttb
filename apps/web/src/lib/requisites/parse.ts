@@ -1,3 +1,5 @@
+import { courseCreditWeight } from "@better-ttb/shared";
+
 import {
   collectCourseCodes,
   containsStructuralLeaf,
@@ -8,11 +10,15 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "./ast";
-import { CREDIT_HEAD } from "./credits";
+import { canEvaluateCredits, CREDIT_HEAD } from "./credits";
 
 // UofT course codes: 3 or 4 letters, then 2-3 digits (UTSC/UTM 4-letter codes
 // use 2 digits, e.g. CSCC69H3), a session length H/Y, and a campus digit.
 const COURSE_CODE = /[A-Z]{3,4}\d{2,3}[HY]\d/g;
+
+// Only unqualified alternatives can stand alone as a single unknown branch.
+const WAIVER =
+  /^(?:equivalents?|instructor permission|permission of (?:the )?(?:instructor|department|centre|(?:DH )?program coordinator|undergraduate associate director))\.?$/i;
 
 const cache = new Map<string, ParsedRequisite>();
 
@@ -82,7 +88,11 @@ function computeParsedRequisite(
       };
     }
 
-    const tokens = tokenize(cleaned);
+    // A final ", or permission ..." can waive the entire preceding list.
+    // Keep this distinct from a local alternative inside a group.
+    const suffix = cleaned.match(/[,;]\s+or\s+([^,;()[\]]+)$/i);
+    const waiver = suffix && WAIVER.test(suffix[1]!) ? suffix : null;
+    const tokens = tokenize(waiver ? cleaned.slice(0, waiver.index).trim() : cleaned);
 
     if (!bracketsBalanced(tokens)) {
       return {
@@ -95,7 +105,11 @@ function computeParsedRequisite(
 
     const parser = new Parser(tokens);
     const parsedRoot = parser.parseSequence(false);
-    const root = normalize(parsedRoot);
+    const root = normalize(
+      waiver
+        ? { type: "or", children: [parsedRoot, { type: "text", text: waiver[1]! }] }
+        : parsedRoot,
+    );
     const confidence = scoreConfidence(root);
 
     return { root, confidence, notes, courseCodes };
@@ -185,7 +199,10 @@ function stripTags(chunk: string): string {
       .replace(/\s+/g, " ")
       .trim(),
   )
-    .replace(/\s+/g, " ")
+    .replace(/[\s\u200b]+/g, " ")
+    // Handle POL 478H1 and Aps106H1 without inferring missing suffixes.
+    .replace(/\b([A-Z]{3,4}) (\d{2,3}[HY]\d)\b/g, "$1$2")
+    .replace(/\b[A-Z][a-z]{2,3}\d{2,3}[HY]\d\b/g, (code) => code.toUpperCase())
     .trim();
 }
 
@@ -291,9 +308,11 @@ function extractInlineNotes(paragraph: string): {
 type Token =
   | { kind: "course"; code: string; minGrade?: number }
   | { kind: "credits"; raw: string }
+  | { kind: "creditList"; n: number; codes: string[] }
   | { kind: "text"; text: string }
   | { kind: "minGrade"; minGrade: number }
   | { kind: "op"; value: ";" | "," | "/" }
+  | { kind: "and" | "or" }
   | { kind: "lparen" }
   | { kind: "rparen" }
   | { kind: "nOf"; n: number }
@@ -327,7 +346,78 @@ function matchGradePrefix(rest: string): { minGrade: number; length: number } | 
   return { minGrade: Number.parseInt(match[1]!, 10), length: match[0].length };
 }
 
+const QUANTIFIER = /^(?:at least )?(one|two|three|four|1|2|3|4)\s+of\b/i;
+
+function startsRequirement(text: string): boolean {
+  return (
+    COURSE_OR_GROUP.test(text) ||
+    CREDIT_HEAD.test(text) ||
+    QUANTIFIER.test(text) ||
+    matchGradePrefix(text) !== null
+  );
+}
+
+// Written "and" binds more tightly than "or" in Engineering pairs, while
+// slash lists bind more tightly than either (A/B and C).
+function consumeJoin(rest: string, tokens: Token[]): number {
+  const join = rest.match(/^(and|or|plus)\s+/i);
+  if (!join) return 0;
+
+  const previous = tokens.at(-1);
+  const comma = previous?.kind === "op" && previous.value === ",";
+  const left = comma ? tokens.at(-2) : previous;
+  if (left?.kind !== "course" && left?.kind !== "rparen" && left?.kind !== "creditList") {
+    return 0;
+  }
+
+  const following = rest.slice(join[0].length);
+  const op = join[1]!.toLowerCase() === "or" ? "or" : "and";
+  const fallback = op === "or" && WAIVER.test(following.split(/[;)\]]/, 1)[0]!);
+  if (!startsRequirement(following) && !fallback) return 0;
+
+  if (comma) tokens.pop();
+  // End a preceding "one of A/B, and C" before C. A separate credit
+  // minimum also applies to the entire choice of courses.
+  if (op === "and" && (comma || CREDIT_HEAD.test(following))) {
+    tokens.push({ kind: "op", value: ";" });
+  } else {
+    tokens.push({ kind: op });
+  }
+  return join[0].length;
+}
+
+const NAMED_LIST = /^\s+from:?\s+(?:the following:?\s+)?[A-Z]{3,4}\d{2,3}[HY]\d/;
+
+// Convert only flat lists with a single separator and a known course count.
+// One credit from three half courses requires two choices.
+function creditList(tail: string, credits: number): { token: Token; length: number } | null {
+  const match = tail.match(
+    /^\s+from:?\s+(?:the following:?\s+)?([A-Z]{3,4}\d{2,3}[HY]\d(?:\s*[,/]\s*[A-Z]{3,4}\d{2,3}[HY]\d)+)\.?(?=$|[;)\]]| and \d+(?:\.\d+)? credits?\b)/,
+  );
+  if (!match) return null;
+
+  const list = match[1]!;
+  const codes = scanCourseCodes(list);
+  const weights = codes.map(courseCreditWeight);
+  const weight = weights[0];
+  if (!weight || weights.includes(null) || (list.includes("/") && list.includes(","))) {
+    return null;
+  }
+
+  // A half-credit minimum is satisfied by either a half or a full course.
+  const n = Math.ceil(credits / weight);
+  if (n < 1 || n > codes.length || (credits > 0.5 && weights.some((w) => w !== weight))) {
+    return null;
+  }
+  return { token: { kind: "creditList", n, codes }, length: match[0].length };
+}
+
 function tokenize(input: string): Token[] {
+  const completion = input.match(/^(?:successful )?(?:completion of|completed)\s+/i);
+  if (completion && startsRequirement(input.slice(completion[0].length))) {
+    input = input.slice(completion[0].length);
+  }
+
   const tokens: Token[] = [];
   let textBuffer: string[] = [];
 
@@ -384,21 +474,10 @@ function tokenize(input: string): Token[] {
       continue;
     }
 
-    // "and" directly joining two requirements. Adjacent items are already ANDed,
-    // so the word itself carries nothing. After a comma it stays as text: in
-    // "one of A/ B, and C" it is what keeps C out of the "one of" list.
-    const and = rest.match(/^and\s+/);
-    if (and && !textBuffer.some((word) => /[a-z0-9]/i.test(word))) {
-      const previous = tokens.at(-1)?.kind;
-      const following = rest.slice(and[0].length);
-
-      if (
-        (previous === "course" || previous === "rparen") &&
-        (COURSE_OR_GROUP.test(following) || matchGradePrefix(following))
-      ) {
-        i += and[0].length;
-        continue;
-      }
+    const joined = textBuffer.length === 0 ? consumeJoin(rest, tokens) : 0;
+    if (joined) {
+      i += joined;
+      continue;
     }
 
     // Course code (optionally followed by grade suffix)
@@ -425,8 +504,40 @@ function tokenize(input: string): Token[] {
     }
 
     // Credit leaf: number + credit(s) + qualifier up to next top-level operator.
-    if (CREDIT_HEAD.test(rest)) {
+    const head = rest.match(CREDIT_HEAD);
+    if (head) {
       flushText();
+      // A total followed by named requirements is independent of the course
+      // choices. Keep nested credit thresholds together for creditProgress.
+      const tail = rest.slice(head[0].length);
+      const list = creditList(tail, Number(head[1]));
+      if (list) {
+        tokens.push(list.token);
+        i += head[0].length + list.length;
+        continue;
+      }
+      const including = tail.match(/^(?: of courses)?,?\s+(?:including|and)\s+/i);
+      if (including) {
+        const next = tail.slice(including[0].length);
+        const nested = next.match(CREDIT_HEAD);
+        if (
+          COURSE_OR_GROUP.test(next) ||
+          QUANTIFIER.test(next) ||
+          (nested && NAMED_LIST.test(next.slice(nested[0].length)))
+        ) {
+          tokens.push({ kind: "credits", raw: head[0] }, { kind: "op", value: "," });
+          i += head[0].length + including[0].length;
+          continue;
+        }
+      }
+      // A numeric target over an ambiguous list cannot be reduced to
+      // independent slash alternatives (which could bypass the minimum).
+      if (NAMED_LIST.test(tail)) {
+        const raw = rest.split(";", 1)[0]!;
+        tokens.push({ kind: "text", text: raw });
+        i += raw.length;
+        continue;
+      }
       const raw = consumeCreditLeaf(rest);
       tokens.push({ kind: "credits", raw: raw.trim() });
       i += raw.length;
@@ -445,7 +556,7 @@ function tokenize(input: string): Token[] {
     }
 
     // Quantifier: "two of", "one of", "2 of"
-    const quantifier = rest.match(/^(one|two|three|four|1|2|3|4)\s+of\b/i);
+    const quantifier = rest.match(QUANTIFIER);
     if (quantifier) {
       const n = QUANTIFIER_WORDS[quantifier[1]!.toLowerCase()];
 
@@ -520,6 +631,7 @@ function gradeListEnd(tokens: Token[], start: number): number {
       const continues =
         token.kind === "course" ||
         token.kind === "minGrade" ||
+        token.kind === "and" ||
         (token.kind === "op" && token.value === "/");
       if (!continues) {
         return i;
@@ -696,7 +808,7 @@ class Parser {
         continue;
       }
 
-      parts.push(this.parseOr());
+      parts.push(this.parseWordOr());
 
       const sep = this.peek();
       if (sep?.kind === "op" && sep.value === ",") {
@@ -723,7 +835,7 @@ class Parser {
     const options: ReqNode[] = [];
 
     while (!this.atSegmentEnd()) {
-      options.push(this.parseOr());
+      options.push(this.parseWordOr());
 
       const sep = this.peek();
       if (sep?.kind === "op" && sep.value === ",") {
@@ -746,7 +858,9 @@ class Parser {
     const children: ReqNode[] = [];
 
     while (!this.atSegmentEnd()) {
-      children.push(this.parseOr());
+      // Repeated quantifiers introduce separate requirements (HMB310H1).
+      if (children.length && this.peek()?.kind === "nOf") break;
+      children.push(this.parseWordOr());
 
       const sep = this.peek();
       if (sep?.kind === "op" && sep.value === ",") {
@@ -759,8 +873,26 @@ class Parser {
     return { type: "nOf", n, children };
   }
 
+  private parseWordOr(): ReqNode {
+    const options = [this.parseWordAnd()];
+    while (this.peek()?.kind === "or") {
+      this.next();
+      options.push(this.parseWordAnd());
+    }
+    return options.length === 1 ? options[0]! : { type: "or", children: options };
+  }
+
+  private parseWordAnd(): ReqNode {
+    const parts = [this.parseSlashList()];
+    while (this.peek()?.kind === "and") {
+      this.next();
+      parts.push(this.parseSlashList());
+    }
+    return parts.length === 1 ? parts[0]! : { type: "and", children: parts };
+  }
+
   /** An OR chain joined by `/`. */
-  private parseOr(): ReqNode {
+  private parseSlashList(): ReqNode {
     const parts: ReqNode[] = [this.parsePrimary()];
 
     while (this.peek()?.kind === "op" && (this.peek() as { value: string }).value === "/") {
@@ -790,6 +922,14 @@ class Parser {
       return token.minGrade === undefined
         ? { type: "course", code: token.code }
         : { type: "course", code: token.code, minGrade: token.minGrade };
+    }
+
+    if (token.kind === "creditList") {
+      return {
+        type: "nOf",
+        n: token.n,
+        children: token.codes.map((code) => ({ type: "course", code })),
+      };
     }
 
     if (token.kind === "credits") {
@@ -884,6 +1024,11 @@ function leafKey(node: ReqNode): string | null {
   return null;
 }
 
+function containsUnknownCredits(node: ReqNode): boolean {
+  if (node.type === "credits") return !canEvaluateCredits(node.raw);
+  return isGroupNode(node) && node.children.some(containsUnknownCredits);
+}
+
 function scoreConfidence(root: ReqNode): ParseConfidence {
   if (isTextNode(root)) {
     return "none";
@@ -896,7 +1041,7 @@ function scoreConfidence(root: ReqNode): ParseConfidence {
     return "none";
   }
 
-  return hasText ? "partial" : "full";
+  return hasText || containsUnknownCredits(root) ? "partial" : "full";
 }
 
 export { collectCourseCodes };

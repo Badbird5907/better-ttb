@@ -115,3 +115,29 @@ describe("calendar catalogues", () => {
     expect(run(...base, "STA247H1", "MAT335H1", "MAT363H1").earnedCredits).toBe(7);
   });
 });
+
+it("finds shared focuses by each parent code in current and archived calendars", async () => {
+  vi.stubGlobal("fetch", async (path: string) => new Response(publicFile(path)));
+  for (const year of [CURRENT_CALENDAR, "2025-26"] as const) {
+    const { programs } = await loadProgramCatalog(year);
+    const index = buildProgramIndex(programs);
+    const shared = programs.filter((p) => !p.code && p.type === "focus");
+    expect(shared).toHaveLength(5);
+    const codes = new Set<string>();
+    for (const program of shared) {
+      for (const code of program.enrolmentRawHtml?.match(/\bASFOC\d{4}[A-Z0-9]*\b/g) ?? []) {
+        codes.add(code);
+        expect(filterPrograms(index, code, "focus", 1).matches[0]?.id).toBe(program.id);
+      }
+    }
+    expect(codes.size).toBe(25);
+    expect(filterPrograms(index, "ASFOC2431G", "all", 1).matches[0]?.id)
+      .toBe(programInYear("focus-data-science-business", year));
+    if (year === CURRENT_CALENDAR) {
+      const chrm = filterPrograms(index, "AS CHRM", "all", 1).matches[0];
+      expect(chrm?.id).toBe("chrm");
+      expect(chrm?.enrolmentRawHtml).toContain("Admissions");
+      expect(programs.find((p) => p.id === "ASMIN1244")?.courseCodes).toContain("ITA250Y1");
+    }
+  }
+});

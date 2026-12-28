@@ -206,6 +206,7 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
   const terms = new Set<string>();
   const counted = new Set<string>();
   const conditions = new Set<string>();
+  const oldCurriculum: string[] = [];
   const substitutes = new Map<string, string>();
   for (const line of prose) {
     const [a, b] = codes(line);
@@ -263,7 +264,12 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
               ? choice(options, /Choose One/i.test(heading) ? 1 : /Choose two/i.test(heading) ? 2 : 3)
               : manual(options),
           );
-        } else if (!/^(?:stream courses|technical electives|choose from|and one of)/i.test(heading)) {
+        } else if (id === "AEMECBASC" && /^Stream Courses/i.test(heading)) {
+          const streams = groups(block, (r) => !r.code)
+            .map((g) => g.heading + " — " + list(g.rows))
+            .join(". ");
+          oldCurriculum.push(heading + " " + streams);
+        } else if (!/^(?:technical electives|choose from|and one of)/i.test(heading)) {
           throw new Error(`Review ${id} choice group: ${heading}`);
         }
         continue;
@@ -276,16 +282,28 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
           if (id === "AELMEBASC" && label.startsWith("Year 4")) continue;
           if (id === "AECHEBASC") continue; // joint thesis/elective requirements below
           if (id === "AEMECBASC" && label.startsWith("Year 4")) continue; // old curriculum
-          const variable = /ECE Electives and|Group A Electives/i.test(name);
-          clauses.push(manual(name, variable ? null : credits));
+          // These notes change the number of courses in the row or the
+          // sessions they may be taken in. Keep them with the actual target.
+          const adjustment = /ECE Electives and/i.test(name)
+            ? prose.find((p) => /^Students who choose to take BME498Y1/i.test(p))
+            : /Group A Electives/i.test(name)
+              ? prose.find((p) => /^Students who take 2 Group A electives/i.test(p))
+              : undefined;
+          if (adjustment) conditions.add(adjustment);
+          clauses.push(adjustment ? manual(name + ". " + adjustment) : manual(name, credits));
           continue;
         }
         if (counted.has(code)) continue; // annual courses also appear in Winter
         counted.add(code);
         const rule = conditionalRule(code, prose);
-        if (rule) {
+        if (id === "AEMECBASC" && label.startsWith("Year 4")) {
+          // The published fourth-year table applies only to the old cohort.
+          oldCurriculum.push(name);
+          clauses.push(note("Old curriculum only: " + name));
+        } else if (rule) {
           conditions.add(rule);
-          clauses.push(manual(rule.includes(code) ? rule : name + ". " + rule, credits));
+          const exception = /in place of/i.test(rule);
+          clauses.push(manual(exception || !rule.includes(code) ? name + ". " + rule : rule, credits));
         } else if (substitutes.has(code)) {
           clauses.push(choice(alternatives(code)));
         } else {
@@ -303,7 +321,9 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
   for (const line of prose) {
     if (id === "AEMECBASC" && /^For students who entered Year 3/.test(line)) {
       // Keep the two cohorts together. Only one set of rules applies.
-      rules.push(manual(prose.slice(prose.indexOf(line)).join(" ")));
+      const requirements = prose.slice(prose.indexOf(line));
+      requirements.splice(1, 0, oldCurriculum.join(". ") + ".");
+      rules.push(manual(requirements.join(" ")));
       break;
     }
     if (
@@ -312,6 +332,15 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
       /^Students are able to substitute|^ENGINEERING ECONOMICS REQUIREMENT/i.test(line)
     )
       continue;
+    if (id === "AEINDBASC" && /^For students following the .* curriculum:/i.test(line)) {
+      // Industrial repeats both cohorts after each year. Ask for a single
+      // check of the applicable HSS minimum, without counting credits twice.
+      if (!rules.some((r) => r.text.startsWith("For students following the "))) {
+        const cohorts = prose.filter((p) => /^For students following the .* curriculum:/i.test(p));
+        rules.push(manual([...new Set(cohorts)].join(" ")));
+      }
+      continue;
+    }
     if (id === "AEMMSBASC" && /^The MSE Department Technical Electives/i.test(line)) {
       const target = line.match(/A total of 5 Technical Electives[^.]+\./i)?.[0];
       if (target && !rules.some((r) => r.text === target)) rules.push(manual(target));
@@ -319,6 +348,9 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
     }
     if (
       /^(?:BREADTH|DEPTH|MATH\/SCIENCE|TECHNICAL ELECTIVE|FREE ELECTIVE|COMPLEMENTARY STUDIES) REQUIREMENT/i.test(
+        line,
+      ) ||
+      /^(?:Students are required to complete 4 half-courses|\*In order to graduate|CS\/HSS Requirement -|At least two of the four half credit Complementary Studies)/i.test(
         line,
       ) ||
       /600 hours|all CEAB requirements|^To satisfy the CEAB|^All students must graduate/i.test(line) ||
@@ -388,7 +420,16 @@ function tableRequirements(id: string, tables: Table[], prose: string[]) {
       const themes = groups(rows, (r) => !r.code);
       clauses.push(required(themes.shift()!.rows[0]!));
       const text = themes.map((g) => g.heading + " — " + list(g.rows)).join(". ");
-      clauses.push(manual("Two courses from one of the following themes. " + text, 1));
+      // Each theme is a complete pair. A course occurs in several
+      // themes, so a flat two-course choice would permit invalid mixes.
+      const items = themes.map((theme): ProgramReq => {
+        if (theme.rows.length !== 2 || theme.rows.some((r) => !r.code || r.credits !== 0.5))
+          throw new Error(`Review ${id} theme: ${theme.heading}`);
+        return { kind: "allOf", items: theme.rows.map((r) => course(r.code!)) };
+      });
+      clauses.push(
+        clause("Two courses from one of the following themes. " + text, 1, { kind: "oneOf", items }),
+      );
       continue;
     }
     for (const group of groups(rows, (r) => !r.code && r.name.endsWith(":"))) {
@@ -402,10 +443,14 @@ function tableRequirements(id: string, tables: Table[], prose: string[]) {
       const text = title + " " + list(rows);
       const count = /(?:three|3)\b/i.test(title) ? 3 : /two/i.test(title) ? 2 : 1;
       if (/^as needed|^one or two/i.test(title) || rows.some((r) => !r.code || r.credits !== 0.5)) {
-        // In Bioengineering the prose specifies 0.5 FCE for this group,
-        // but one row carries an inconsistent weight. Keep it manual.
-        const half = id === "AEMINBIO" && /^At least one/i.test(title) && rows.every((r) => r.code);
-        clauses.push(manual(text, half ? 0.5 : null));
+        // The Bioengineering prose explicitly requires one 0.5 FCE course
+        // here, despite a 0.54 table cell. The later project group varies.
+        const half =
+          id === "AEMINBIO" &&
+          /^At least one/i.test(title) &&
+          rows.every((r) => r.code) &&
+          prose.some((p) => /^Choose at least 1 course \(0\.5 FCE\)/i.test(p));
+        clauses.push(half ? choice(text) : manual(text));
       } else {
         clauses.push(choice(text, count));
       }
@@ -418,7 +463,11 @@ function tableRequirements(id: string, tables: Table[], prose: string[]) {
 // sorted by term. Those tables indicate availability only. Parse the prose
 // before the first table, preserving repeated "One of" headings in order.
 function proseRequirements(id: string, html: string, tables: Table[]) {
-  const lines = paragraphs(html.split(/<table\b/i)[0]!);
+  // A nested list can be followed by a required course in the parent
+  // list (e.g. BME498Y1). End a run of options at the closing list tag.
+  const lines = html.split(/<table\b/i)[0]!
+    .split(/<\/(?:ol|ul)>/i)
+    .flatMap((part) => [...paragraphs(part), ""]);
   const start = lines.findIndex((line) => /^The requirements for/i.test(line));
   if (start < 0) throw new Error(`Missing requirements for ${id}`);
   const clauses: ProgramClause[] = [];
@@ -486,7 +535,10 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
   for (const line of prose) {
     if (/^Of the |^At least 2 electives/i.test(line)) notes.push(manual(line));
     else if (
-      /not eligible|except (?:those|students|the Lassonde)|not allowed|only open to|may be only used|^Robotics Major students/i.test(
+      /not eligible|with the exception of students|except (?:those|students|the Lassonde)|not allowed|only open to|may be only used|^Robotics Major students/i.test(
+        line,
+      ) ||
+      /not offered in|^Students pursuing .*minimum of 3 courses \(1\.5 FCE\)|^Departmental Thesis \(requires approval/i.test(
         line,
       ) ||
       /^Note: (?:Only|Enrollment)|^Students may only receive|^If a student|^A (?:thesis|Biomedical Engineering Minor student)|^Either a /i.test(
@@ -499,7 +551,7 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
       // Some introductory paragraphs include the eligibility exception at the very end.
       const condition = line
         .split(/(?<=\.) (?=[A-Z])/)
-        .find((sentence) => /except (?:students|those)/i.test(sentence));
+        .find((sentence) => /except (?:students|those)|with the exception of students/i.test(sentence));
       notes.push(note((condition ?? line).replace(/ Courses in italics are restricted.*$/i, "")));
     }
   }

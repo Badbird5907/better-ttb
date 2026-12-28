@@ -67,6 +67,101 @@ function outline(node: ReqNode | null): string {
 }
 
 describe("parseRequisite", () => {
+  it.each([
+    ["AER210H1 or MIE312H1", "any(AER210H1, MIE312H1)"],
+    ["ANT204H1 or ANT205H1 or ANT207H1", "any(ANT204H1, ANT205H1, ANT207H1)"],
+    [
+      "ECE241H1 and ECE231H1 or ECE253H1 and ECE360H1",
+      "any(all(ECE241H1, ECE231H1), all(ECE253H1, ECE360H1))",
+    ],
+    [
+      "(ECE331H1 or ECE334H1 or ECE354H1) and (ECE335H1 or ECE350H1)",
+      "all(any(ECE331H1, ECE334H1, ECE354H1), any(ECE335H1, ECE350H1))",
+    ],
+    [
+      "MIE286H1, or (MIE236H1/ECE302H1 and MIE237H1)",
+      "any(MIE286H1, all(any(MIE236H1, ECE302H1), MIE237H1))",
+    ],
+  ])("respects written alternatives in %s", (raw, expected) => {
+    const result = parseRequisite(raw);
+    expect(result.confidence).toBe("full");
+    expect(outline(result.root)).toBe(expected);
+  });
+
+  it.each([
+    "MAT294H1 or equivalent",
+    "MAT294H1 or permission of the instructor",
+  ])("leaves the non-course alternative uncertain in %s", (raw) => {
+    const result = parseRequisite(raw);
+    expect(result.confidence).toBe("partial");
+    expect(evaluateReq(result.root, {})).toBe("unknown");
+    expect(evaluateReq(result.root, { MAT294H1: null })).toBe("met");
+  });
+
+  it("keeps a final waiver outside all the course groups in MIE368H1", () => {
+    const { root } = parseRequisite(
+      "MIE237H1/MIE286H1, MIE262H1/MIE376H1, MIE263H1/STA347H1, or permission of the instructor",
+    );
+    expect(evaluateReq(root, {})).toBe("unknown");
+    expect(evaluateReq(root, { MIE237H1: null, MIE376H1: null, STA347H1: null })).toBe("met");
+  });
+
+  it("keeps a total mandatory across slash alternatives, even with zero-width spaces", () => {
+    const result = parseRequisite("Completion of 14.0 credits including ENV221H1/\u200bENV222H1");
+    expect(outline(result.root)).toBe("all(credits[14.0 credits], any(ENV221H1, ENV222H1))");
+    expect(evaluateReq(result.root, { ENV222H1: null })).toBe("unmet");
+  });
+
+  it("requires each HMB310H1 choice independently", () => {
+    const result = parseRequisite(
+      "Completion of 9.0 credits including one of HMB200H1/ PSY290H1, one of HMB265H1/ BIO260H1, and one of BIO230H1/ BIO255H1",
+    );
+    expect(outline(result.root)).toBe(
+      "all(credits[9.0 credits], 1of(any(HMB200H1, PSY290H1)), 1of(any(HMB265H1, BIO260H1)), 1of(any(BIO230H1, BIO255H1)))",
+    );
+  });
+
+  it("counts half courses in an explicit credit list", () => {
+    const { root } = parseRequisite("1.0 credit from: CRI205H1, CRI210H1, CRI225H1");
+    expect(outline(root)).toBe("2of(CRI205H1, CRI210H1, CRI225H1)");
+    expect(evaluateReq(root, { CRI210H1: null })).toBe("unmet");
+    expect(evaluateReq(root, { CRI210H1: null, CRI205H1: null })).toBe("met");
+  });
+
+  it("counts both named pools and the overall total independently in IRW432Y1", () => {
+    const { root } = parseRequisite(
+      "14.0 credits including 1.0 credit from IRE260H1, IRE244H1, IRW220H1, IRW240H1, PHL295H1 and 1.0 credit from IRE342H1, IRE379H1, IRW300H1, IRW410H1, IRW420H1",
+    );
+    expect(outline(root)).toBe(
+      "all(credits[14.0 credits], 2of(IRE260H1, IRE244H1, IRW220H1, IRW240H1, PHL295H1), 2of(IRE342H1, IRE379H1, IRW300H1, IRW410H1, IRW420H1))",
+    );
+  });
+
+  it("does not allow one slash option to bypass a credit minimum", () => {
+    const { root } = parseRequisite("HIS208Y1 or 1.0 credit from HIS241H1/ HIS242H1/ HIS244H1");
+    expect(evaluateReq(root, { HIS208Y1: null })).toBe("met");
+    expect(evaluateReq(root, { HIS242H1: null })).toBe("unmet");
+    expect(evaluateReq(root, { HIS241H1: null, HIS244H1: null })).toBe("met");
+  });
+
+  it.each([
+    "Completion of 14.0 credits and permission of Program Coordinator.",
+    "1.0 credit from LIN228H1, LIN229H1, COG250Y1",
+    "1.0 credit from WRR103H1/WRR104H1, WRR201H1, WRR203H1",
+  ])("does not claim full coverage for %s", (raw) => {
+    const result = parseRequisite(raw);
+    expect(result.confidence).not.toBe("full");
+    expect(evaluateReq(result.root, {})).toBe("unknown");
+  });
+
+  it("normalizes irregular course typography without guessing missing suffixes", () => {
+    expect(extractCourseCodes(
+      "<p>POL 478H1 (<em>Data Management and Visualization for Political Scientists</em>), offered in Fall 2022 and 2023, and Winter 2025</p>",
+    )).toEqual(["POL478H1"]);
+    expect(outline(parseRequisite("APS105H1/Aps106H1").root)).toBe("any(APS105H1, APS106H1)");
+    expect(extractCourseCodes("CIV312 or equivalent")).toEqual([]);
+  });
+
   it("parses a course OR free-text fallback as partial", () => {
     const result = parseRequisite("<p>CSC108H1/ (equivalent programming experience)</p>");
 

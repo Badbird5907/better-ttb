@@ -22,6 +22,23 @@ import { fileURLToPath } from "node:url";
 const output = fileURLToPath(new URL("../apps/web/public/programs/", import.meta.url));
 const programCode = /\bAS(?:SPE|MAJ|MIN|CER|FOC)\d{4}[A-Z]?\b/;
 
+// Shared focuses list a different ASFOC code for each eligible program in
+// the enrolment text. Use the live calendar's slug for their uncoded heading.
+// Older editions with a code in the heading retain that code as their ID.
+const sharedFocusSlugs = new Map([
+  ["Focus in Green Chemistry", "focus-green-chemistry"],
+  ["Focus in Practical Chemical Analysis", "focus-practical-chemical-analysis"],
+  ["Focus in Data Science in Business", "focus-data-science-business"],
+  [
+    "Focus in Managing in Diverse Economies (UofT Global Scholar)",
+    "focus-managing-diverse-economies-uoft-global-scholar",
+  ],
+  [
+    "Focus in International Business (UofT Global Scholar)",
+    "focus-international-business-uoft-global-scholar",
+  ],
+]);
+
 function plainText(xml) {
   return xml
     .replace(/<[^>]*>/g, "")
@@ -159,8 +176,9 @@ export function extractPrograms(xml) {
   function flush() {
     // Some joint programs are printed in multiple departments. Use the
     // first complete copy so the record and its page link stay together.
-    const code = title.match(programCode)?.[0];
-    if (!code || programs.has(code)) return;
+    const code = title.match(programCode)?.[0] ?? null;
+    const id = code ?? sharedFocusSlugs.get(title);
+    if (!id || programs.has(id)) return;
     const start = body.findIndex((line) => completion.test(line.text));
     if (start < 0 || start === body.length - 1) return;
     const enrol = body.findIndex((line) => enrolment.test(line.text));
@@ -172,7 +190,8 @@ export function extractPrograms(xml) {
     if (!completionHtml) return;
     const enrolmentHtml =
       enrol >= 0 && enrol < start ? paragraphs(body.slice(enrol + 1, start)) : null;
-    programs.set(code, { code, title, page, completionHtml, enrolmentHtml });
+    const identity = code ? { code } : { code, slug: id };
+    programs.set(id, { ...identity, title, page, completionHtml, enrolmentHtml });
   }
 
   for (const line of lines(xml)) {
@@ -194,7 +213,9 @@ export function extractPrograms(xml) {
     }
   }
   flush();
-  return [...programs.values()].sort((a, b) => a.code.localeCompare(b.code));
+  return [...programs.values()].sort((a, b) =>
+    (a.code ?? a.slug).localeCompare(b.code ?? b.slug),
+  );
 }
 
 function generate(file) {

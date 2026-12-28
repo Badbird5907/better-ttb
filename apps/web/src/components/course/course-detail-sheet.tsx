@@ -10,12 +10,13 @@ import type {
   TeachMethod,
 } from "@better-ttb/shared";
 import {
+  compareMeetingTimes,
   compareSectionsByTime,
   formatDay,
+  formatSessionLabel,
   isSectionFull,
   meetingLocationLabel,
   millisofdayToHHMM,
-  sortedMeetingTimes,
 } from "@better-ttb/shared";
 import { ChevronDown, ChevronRight, Pin, PinOff, RefreshCw } from "lucide-react";
 import * as React from "react";
@@ -45,8 +46,13 @@ import {
   type SectionAvailability,
 } from "@/lib/section-status";
 import {
+  activeMeetingsForTerm,
+  courseAppliesToTerm,
   courseKey,
+  isManualMeeting,
+  meetingRecurrenceLabel,
   sectionConflictsWithPlan,
+  unscheduledReason,
   type PlanSelectedSection,
 } from "@/lib/timetable";
 import { useCoursesByKey } from "@/lib/use-active-plan";
@@ -435,6 +441,7 @@ export function CourseDetailBody({
                       <SectionRow
                         key={section.name}
                         section={section}
+                        sectionCode={course.sectionCode}
                         chosen={isChosen}
                         conflict={conflict}
                         availability={availability}
@@ -640,12 +647,14 @@ function EnrolmentControlGroup({
 
 function SectionRow({
   section,
+  sectionCode,
   chosen,
   conflict,
   availability,
   onToggle,
 }: {
   section: Section;
+  sectionCode: SectionCode;
   chosen: boolean;
   conflict: PlanSelectedSection | null;
   availability: SectionAvailability;
@@ -725,19 +734,32 @@ function SectionRow({
         </div>
       </td>
       <td className="max-w-[280px] px-3 py-3 align-top">
-        {section.meetingTimes.length > 0 ? (
-          <div className="space-y-1">
-            {sortedMeetingTimes(section).map((meeting, index) => (
-              <div key={`${section.name}-${index}`}>
-                <span>{formatMeetingTime(meeting)}</span>
+        <div className="space-y-1">
+          {(["fall", "winter"] as const).map((term) => {
+            if (!courseAppliesToTerm(sectionCode, term)) return null;
+            const meetings = activeMeetingsForTerm(section, term).sort(compareMeetingTimes);
+            const label = term === "fall" ? "Fall" : "Winter";
+            if (!meetings.length) {
+              return (
+                <div key={term} className="text-muted-foreground">
+                  {label} · {unscheduledReason(section, term)}
+                </div>
+              );
+            }
+            return meetings.map((meeting, index) => (
+              <div key={`${term}-${index}`}>
+                <span>{formatMeetingTime(meeting, label)}</span>
                 <span className="mx-1 text-muted-foreground">·</span>
                 <BuildingLocation meeting={meeting} section={section} />
+                {isManualMeeting(meeting) && (
+                  <div className="text-xs text-muted-foreground">
+                    Check ACORN for dates. Omitted from calendar export.
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        ) : (
-          <span className="text-muted-foreground">TBA</span>
-        )}
+            ));
+          })}
+        </div>
       </td>
       <td className="px-3 py-3 align-top">
         <SectionInstructors section={section} />
@@ -866,10 +888,17 @@ function teachMethodRank(teachMethod: TeachMethod): number {
   return 3;
 }
 
-export function formatMeetingTime(meeting: MeetingTime): string {
-  return `${formatDay(meeting.start.day)} ${millisofdayToHHMM(
+export function formatMeetingTime(meeting: MeetingTime, term?: string): string {
+  if (!term) {
+    try {
+      term = formatSessionLabel(meeting.sessionCode);
+    } catch {
+      term = meeting.sessionCode;
+    }
+  }
+  return `${term} · ${formatDay(meeting.start.day)} ${millisofdayToHHMM(
     meeting.start.millisofday,
-  )}-${millisofdayToHHMM(meeting.end.millisofday)}`;
+  )}-${millisofdayToHHMM(meeting.end.millisofday)} · ${meetingRecurrenceLabel(meeting)}`;
 }
 
 function SectionInstructors({ section }: { section: Section }) {
@@ -903,10 +932,6 @@ function getSectionDeliveryModes(section: Section): DeliveryMode[] {
   const modes = new Set<DeliveryMode>(
     section.deliveryModes.map((deliveryMode) => deliveryMode.mode),
   );
-
-  if (section.tbaInd === "Y" || section.meetingTimes.length === 0) {
-    modes.add("ASYNC");
-  }
 
   return [...modes].sort();
 }

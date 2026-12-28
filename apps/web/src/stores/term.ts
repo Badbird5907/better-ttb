@@ -16,6 +16,8 @@ export type Faculty = keyof typeof FACULTY_LABELS;
 
 interface TermStore {
   faculty: Faculty;
+  engineeringYear: number | null;
+  setEngineeringYear: (year: number) => void;
   setFaculty: (faculty: Faculty) => void;
   term: Term;
   setTerm: (term: Term) => void;
@@ -34,6 +36,8 @@ export const useTermStore = create<TermStore>()(
       // Must match the server render; `merge` swaps in the real value once the
       // client reads storage.
       faculty: "ARTSC",
+      engineeringYear: null,
+      setEngineeringYear: (engineeringYear) => set({ engineeringYear }),
       setFaculty: (faculty) => set({ faculty }),
       term: "fall",
       setTerm: (term) => set({ term }),
@@ -44,16 +48,18 @@ export const useTermStore = create<TermStore>()(
       name: TERM_STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(workspaceStorage),
-      partialize: ({ faculty, term, searchBothTerms }) => ({ faculty, term, searchBothTerms }),
+      partialize: ({ faculty, term, searchBothTerms, engineeringYear }) => ({ faculty, term, searchBothTerms, engineeringYear }),
       // Runs even when nothing is stored, which is how a first visit gets the
       // term that fits the calendar.
       merge: (persisted, current) => {
         const stored = persisted as
-          | { faculty?: unknown; term?: unknown; searchBothTerms?: unknown }
+          | { faculty?: unknown; engineeringYear?: unknown; term?: unknown; searchBothTerms?: unknown }
           | undefined;
 
         return {
           ...current,
+          engineeringYear: typeof stored?.engineeringYear === "number" && [1, 2, 3, 4].includes(stored.engineeringYear)
+            ? stored.engineeringYear : null,
           faculty: stored?.faculty === "APSC" ? "APSC" : "ARTSC",
           term: isTerm(stored?.term)
             ? stored.term

@@ -19,7 +19,8 @@ import {
 } from "./calendar";
 
 interface ArchiveEntry {
-  code: string;
+  code: string | null;
+  slug?: string;
   title: string;
   page: number;
   completionHtml: string;
@@ -34,8 +35,9 @@ function archivedProgram(
   source: string,
 ): DegreeProgram {
   const { code, title, page, completionHtml, enrolmentHtml } = entry;
-  const type = parseProgramCode(code)?.type ?? inferProgramType(title);
-  if (!type || !Number.isInteger(page) || page < 1 || !completionHtml) {
+  const key = code ?? entry.slug;
+  const type = (code && parseProgramCode(code)?.type) || inferProgramType(title);
+  if (!key || !type || !Number.isInteger(page) || page < 1 || !completionHtml) {
     throw new Error(`Invalid archived program in ${year}: ${code}`);
   }
 
@@ -46,12 +48,12 @@ function archivedProgram(
   const getCompletion = () =>
     (completion ??= parseCompletionRequirements(completionHtml));
   return {
-    id: programInYear(code, year),
+    id: programInYear(key, year),
     code,
     title,
     ...parseProgramTitle(title),
     type,
-    slug: code.toLowerCase(),
+    slug: key.toLowerCase(),
     sections: [],
     changed: "",
     url: `${source}#page=${page}`,

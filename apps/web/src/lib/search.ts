@@ -2,6 +2,7 @@ import type {
   Course,
   DayNumber,
   DeliveryMode,
+  Section,
   SectionCode,
 } from "@better-ttb/shared";
 import MiniSearch from "minisearch";
@@ -137,7 +138,7 @@ export function searchCourses(
   scheduleFit?: (course: Course) => boolean,
 ): Course[] {
   const trimmedQuery = query.trim();
-  const code = /^[a-z]{3,4}\s*\d{2,3}(?:[hy]\d?)?$/i.test(trimmedQuery)
+  const code = /^(?:[a-z]{3}|[a-z]{3,4}\s*\d{1,4}(?:[hy]\d?)?)$/i.test(trimmedQuery)
     ? trimmedQuery.replace(/\s+/g, "").toUpperCase()
     : null;
   const candidates = trimmedQuery
@@ -222,17 +223,16 @@ export function courseSearchId(course: Course): string {
 }
 
 export function getCourseLevel(course: Course): string | null {
-  const digit = course.code.at(3);
-
-  if (!digit || !/[1-5]/.test(digit)) {
-    return null;
-  }
-
-  return `${digit}00`;
+  // Graduate placeholders such as CDP1000H are not 100-level courses.
+  const number = course.code.match(/^[A-Z]{3}([1-9]\d{2,3})[HY]/)?.[1];
+  return number ? number.slice(0, 1).padEnd(number.length, "0") : null;
 }
 
 // The organization granting elective credit can differ from the teaching faculty.
 export function getEngineeringElectives(course: Course): string[] {
+  // Some zero-credit learning communities carry a CS tag.
+  if (course.maxCredit === 0) return [];
+
   const codes = new Set<string>();
 
   for (const breadth of course.breadths) {
@@ -257,44 +257,60 @@ export function getEngineeringElectives(course: Course): string[] {
 }
 
 export function getCourseBreadthCodes(course: Course): string[] {
+  if (course.maxCredit === 0) return [];
+
   const codes = new Set<string>();
 
-  course.breadths.forEach((breadth) => collectBreadthCodes(breadth, codes));
-  (course.cmCourseInfo?.breadthRequirements ?? []).forEach((breadth) => {
-    const match = breadth.match(/\bBR\s*=?\s*([1-5])\b/i);
+  // Calendar categories take precedence. TTB tags can be missing, stale,
+  // or the only source for a special topics offering.
+  for (const entry of course.cmCourseInfo?.breadthRequirements ?? []) {
+    const match = entry.match(/\(([1-5])\)|\bBR\s*=?\s*([1-5])\b/i);
+    if (match) codes.add(`BR=${match[1] ?? match[2]}`);
+  }
 
-    if (match?.[1]) {
-      codes.add(`BR=${match[1]}`);
-    }
-  });
-
-  return [...codes].sort(compareBreadthCodes);
+  if (!codes.size) {
+    course.breadths.forEach((breadth) => collectBreadthCodes(breadth, codes));
+  }
+  return [...codes].sort();
 }
 
 export function getCourseDeliveryModes(course: Course): DeliveryMode[] {
   const modes = new Set<DeliveryMode>();
 
-  course.sections.forEach((section) => {
-    section.deliveryModes.forEach((deliveryMode) => modes.add(deliveryMode.mode));
-
-    if (section.tbaInd === "Y" || section.meetingTimes.length === 0) {
-      modes.add("ASYNC");
-    }
-  });
+  for (const section of course.sections) {
+    if (section.cancelInd === "Y") continue;
+    // TBA and unscheduled placements can still be in person.
+    for (const { mode } of section.deliveryModes) modes.add(mode);
+  }
 
   return [...modes].sort();
 }
 
+function availablePrimary(course: Course, section: Section): boolean {
+  return (
+    course.cancelInd !== "Y" &&
+    section.teachMethod === course.primaryTeachMethod &&
+    section.cancelInd !== "Y" &&
+    section.openLimitInd !== "C"
+  );
+}
+
 export function hasAvailableSpace(course: Course): boolean {
-  return course.sections.some(
-    (section) => section.currentEnrolment < section.maxEnrolment,
+  return (
+    !course.primaryFull &&
+    course.sections.some(
+      (section) =>
+        availablePrimary(course, section) &&
+        section.currentEnrolment < section.maxEnrolment,
+    )
   );
 }
 
 export function isWaitlistable(course: Course): boolean {
-  return (
-    course.primaryWaitlistable ||
-    course.sections.some((section) => section.waitlistInd === "Y")
+  return course.sections.some(
+    (section) =>
+      availablePrimary(course, section) &&
+      (course.primaryWaitlistable || section.waitlistInd === "Y"),
   );
 }
 
@@ -356,10 +372,12 @@ function matchesInstructor(course: Course, instructor: string): boolean {
     return true;
   }
 
-  return course.sections.some((section) =>
-    section.instructors.some((entry) =>
-      `${entry.firstName} ${entry.lastName}`.toLowerCase().includes(normalized),
-    ),
+  return course.sections.some(
+    (section) =>
+      section.cancelInd !== "Y" &&
+      section.instructors.some((entry) =>
+        `${entry.firstName} ${entry.lastName}`.toLowerCase().includes(normalized),
+      ),
   );
 }
 
@@ -368,8 +386,10 @@ function matchesDays(course: Course, days: readonly DayNumber[]): boolean {
     return true;
   }
 
-  return course.sections.some((section) =>
-    section.meetingTimes.some((meeting) => days.includes(meeting.start.day)),
+  return course.sections.some(
+    (section) =>
+      section.cancelInd !== "Y" &&
+      section.meetingTimes.some((meeting) => days.includes(meeting.start.day)),
   );
 }
 
@@ -388,15 +408,6 @@ function collectBreadthCodes(value: unknown, codes: Set<string>): void {
   }
 
   Object.values(value).forEach((entry) => collectBreadthCodes(entry, codes));
-}
-
-function compareBreadthCodes(left: string, right: string): number {
-  return breadthRank(left) - breadthRank(right);
-}
-
-function breadthRank(value: string): number {
-  const match = value.match(/([1-5])$/);
-  return match?.[1] ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

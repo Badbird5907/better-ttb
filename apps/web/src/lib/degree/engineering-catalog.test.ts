@@ -135,6 +135,73 @@ describe("2026–27 Engineering calendar", () => {
     expect(program("AEMINGLOB").enrolmentRawHtml).toContain("2.7");
   });
 
+  it("accounts for every current course in all minor and certificate requirements or notes", () => {
+    for (const p of catalog.programs.filter((p) => p.type === "minor" || p.type === "certificate")) {
+      const described = new Set(clauses(p.id).flatMap((c) => c.courses));
+      const text = p.completion!.rawHtml.replace(/<[^>]*>/g, "");
+      const former = [...text.matchAll(/formerly\s+([A-Z]{3,4}\d{2,3}[HY]\d)/gi)].map((m) => m[1]);
+      expect(p.courseCodes.filter((code) => !described.has(code)), p.id).toEqual(former.sort());
+    }
+  });
+
+  it("ends the Biomedical minor biomechanics choice before its separate capstone", () => {
+    const id = "AEMINBME";
+    expect(program(id).completion!.totalCredits).toBe(3);
+    expect(required(id)).toEqual(["BME331H1", "BME440H1", "BME498Y1"]);
+    expect(clauses(id)[3]).toMatchObject({
+      courses: ["MIE439H1", "BME530H1"],
+      req: { kind: "oneOf" },
+    });
+    expect(progress(id, "MIE439H1", "BME530H1").earnedCredits).toBe(0.5);
+    expect(progress(id, "BME530H1", "BME498Y1").earnedCredits).toBe(1.5);
+    expect(manual(id)).toContain("BME205H1 can replace CHE353H1");
+    expect(clauses(id).some((c) => c.text.includes("exception of students"))).toBe(true);
+  });
+
+  it("uses the Bioengineering half-credit choice independently of the project and top-up", () => {
+    const id = "AEMINBIO";
+    expect(progress(id, "BME331H1", "BME412H1", "BME455H1", "CHE354H1")).toMatchObject({
+      metClauses: 1,
+      earnedCredits: 0.5,
+    });
+    expect(clauses(id)[2]).toMatchObject({ credits: 2, req: { kind: "text" } });
+    expect(manual(id)).toMatch(/BME498Y1.*Director's approval.*bring credit weight to 3.0/);
+    expect(clauses(id).some((c) => /BME412H1.*not offered/.test(c.text))).toBe(true);
+  });
+
+  it("requires a complete Mineral Resources theme, including pairs sharing a course", () => {
+    const id = "AECERMINR";
+    for (const pair of [
+      ["MIN250H1", "MIN351H1"],
+      ["MIN301H1", "MIN350H1"],
+      ["MIN250H1", "MIN330H1"],
+      ["MIN301H1", "MIN330H1"],
+    ]) {
+      expect(progress(id, "MIN120H1", ...pair)).toMatchObject({ metClauses: 2, earnedCredits: 1.5 });
+    }
+    expect(progress(id, "MIN351H1", "MIN350H1")).toMatchObject({ metClauses: 0, earnedCredits: 0.5 });
+  });
+
+  it("keeps cohort and term exceptions with the requirements they modify", () => {
+    expect(required("AEMECBASC")).not.toContain("MIE491Y1");
+    expect(progress("AEMECBASC", "MIE491Y1").earnedCredits).toBe(0);
+    expect(manual("AEMECBASC")).toMatch(/2025-2026: MIE491Y1.*Bioengineering.*MIE439H1, MIE458H1/);
+    const old = clauses("AEMECBASC").find((c) => c.text.startsWith("Old curriculum only"));
+    expect(old?.advisory).toBe(true);
+    expect(manual("AEESCBASEJ")).toMatch(/CIV401H1: .*CIV301H1.*in place of CIV401H1/);
+    expect(manual("AEESCBASER")).toMatch(/CHE374H1: .*prior to Fall 2025/);
+    expect(manual("AEESCBASER")).toMatch(/Two \(2\) ECE Electives.*BME498Y1.*only one/);
+    expect(manual("AEESCBASEP")).toMatch(/Group A Electives.*Winter Session.*Fall Session.*5\.75/);
+  });
+
+  it("retains program-specific CS and HSS minimums as checkable requirements", () => {
+    expect(manual("AECIVBASC")).toMatch(/at least two of which must be HSS.*CME259H1/);
+    expect(manual("AELMEBASC")).toContain("at least two half-year credits");
+    expect(manual("AEMMSBASC")).toContain("Two of those CS electives must be");
+    expect(manual("AEMECBASC")).toContain("At least two of the four half credit");
+    expect(manual("AEINDBASC")).toMatch(/old.*two of the four.*new.*two of the three/);
+  });
+
   it("keeps certificate choices distinct from seasonal offerings", () => {
     expect(required("AECERPHEN")).toEqual(["APS470H1"]);
     expect(progress("AECERPHEN", "HST209H1", "HST211H1").earnedCredits).toBe(0.5);

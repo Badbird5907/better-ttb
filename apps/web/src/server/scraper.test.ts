@@ -59,6 +59,27 @@ describe("D1-backed catalog scraper", () => {
     expect(await db.prepare("SELECT COUNT(*) AS n FROM enrolment_snapshots").first("n")).toBe(521);
   });
 
+  it("retries a short page without publishing a truncated catalogue", async () => {
+    const sessions = ["20269"];
+    const db = new MemoryD1();
+    const kv = new MemoryKv();
+    const deps = makeDeps(db, kv, createPageFetch([
+      makePage(makeCourses(1, 12), 25, 1),
+    ]));
+    await expect(runScrapeChunk({ sessions }, deps)).rejects.toThrow("Incomplete timetable page 1");
+    expect(db.runs.get(1)?.pages_done).toBe(0);
+    expect(kv.binaryStore.size).toBe(0);
+    const retry = await runScrapeChunk({ sessions, maxPages: 2 }, {
+      ...deps,
+      fetchImpl: createPageFetch([
+        makePage(makeCourses(1, 20), 25, 1),
+        makePage(makeCourses(21, 5), 25, 2),
+      ]),
+    });
+    expect(retry.status).toBe("complete");
+    expect(db.courses.size).toBe(25);
+  });
+
   it("resumes a leased run and publishes a compressed catalog", async () => {
     const sessions = ["20269"];
     const db = new MemoryD1();

@@ -1171,3 +1171,161 @@ describe("calendar credit groups", () => {
     expect(run("BIO200H1", "BIO300H1", "BIO410H1").status).toBe("met");
   });
 });
+
+describe("current calendar requirements and reference lists", () => {
+  it("prefers a labelled total to year subtotals and stops a note list at the next list", () => {
+    const completion = parseCompletionRequirements(
+      "<p>Program Course Requirements: 7.0 credits</p>" +
+      "<p>First Year (2.0 credits):</p><ol><li>ECO101H1</li></ol>" +
+      "<p>Notes :</p><ol><li>STA220H1 and STA255H1 are not accepted for the major.</li></ol>" +
+      "<ol><li>ECO200Y1</li></ol>",
+    );
+    expect(completion.totalCredits).toBe(7);
+    expect(clausesOf(completion).map((c) => c.credits)).toEqual([null, 0.5, null, null, 1]);
+    const geography = parseCompletionRequirements(
+      "<p>Methods Courses: All (1.0 credit) of GGR270H1, GGR271H1</p><p>Total credits: 7.0</p>",
+    );
+    expect(geography.totalCredits).toBe(7);
+    expect(clausesOf(geography)[0]?.credits).toBe(1);
+  });
+
+  it("keeps subject-qualified targets and resolves named lists without counting them twice", () => {
+    const program = programFrom(
+      "<p>7.0 ENG credits including 2.0 credits from 300+ level courses.</p>" +
+      "<p>Courses must fulfill the following requirements:</p>" +
+      "<p>1. 0.5 ENG/JWE credit from Theory, Language courses from list below</p>" +
+      "<p>2. 0.5 ENG credit at the 400-level</p>" +
+      "<p>Theory, Language : ENG201H1 ; JWE206H1 ; ENG280H1</p>",
+    );
+    expect(evaluateProgram(program, completedSet("JWE206H1", "ENG410H1"), new Set()))
+      .toMatchObject({ totalCredits: 7, totalClauses: 2, metClauses: 2, earnedCredits: 1 });
+    expect(clausesOf(program.completion!)[4]).toMatchObject({ advisory: true, req: null });
+  });
+
+  it("unions repeated group headings and keeps qualified references out of unrestricted choices", () => {
+    const clauses = clausesOf(parseCompletionRequirements(
+      "<p>1. 1.0 credit from: Group A</p>" +
+      "<p>2. 2.0 credits from Group B (including at least 1.0 credit at the 300+ level)</p>" +
+      "<p>Group A: Methods 1</p><p>ANT210H1, ANT215H1</p>" +
+      "<p>Group A: Methods 2</p><p>CHM317H1, ANT210H1</p>" +
+      "<p>Group B: Advanced courses ANT320H1, ANT321H1</p>",
+    ));
+    expect(clauses[0]!.courses).toEqual(["ANT210H1", "ANT215H1", "CHM317H1"]);
+    expect(evaluateRequirement(clauses[0]!.req!, ["ANT210H1", "CHM317H1"])).toBe("met");
+    expect(clauses[1]!.courses).toEqual([]);
+    expect(clauses.slice(2).every((c) => c.advisory)).toBe(true);
+  });
+
+  it("applies cluster exclusions and levels before matching courses", () => {
+    const clauses = clausesOf(parseCompletionRequirements(
+      "<p>1. 1.0 credit in PSY at the 300/400-level from Group 1 (any Cluster, excluding PSY304Y1)</p>" +
+      "<p>2. 0.5 credit in PSY at the 400-level from Group 1 in Cluster A</p>" +
+      "<p>Cluster A - Development</p><p>PSY210H1, PSY311H1, PSY410H1</p>" +
+      "<p>Cluster B - Learning</p><p>PSY420H1</p>" +
+      "<p>Cluster C - Methods</p><p>PSY304Y1, PSY316H1</p>",
+    ));
+    expect(evaluateRequirement(clauses[0]!.req!, ["PSY210H1", "PSY304Y1"])).toBe("unmet");
+    expect(evaluateRequirement(clauses[0]!.req!, ["PSY311H1", "PSY420H1"])).toBe("met");
+    expect(clauses[1]!.courses).toEqual(["PSY410H1"]);
+  });
+
+  it("distinguishes a substitution from a mandatory pair and honours explicit credit caps", () => {
+    const [first, stats, capped] = clausesOf(parseCompletionRequirements(
+      "<p>PSY100H1 (NOTE: We will also accept PSY100Y5 from UTM, or both of PSYA01H3 and PSYA02H3 together from UTSC)</p>" +
+      "<p>PSY201H1 (or one of ECO220Y1 / STA220H1)</p>" +
+      "<p>POL222H1 (or one of ECO220Y1, SOC202H1). Please note only 0.5 of ECO220Y1 will be accepted towards the program.</p>",
+    ));
+    expect(evaluateRequirement(first!.req!, ["PSYA01H3"])).toBe("partial");
+    expect(evaluateRequirement(first!.req!, ["PSYA01H3", "PSYA02H3"])).toBe("met");
+    expect(evaluateRequirement(stats!.req!, ["STA220H1"])).toBe("met");
+    expect(capped).toMatchObject({ credits: 0.5, req: { kind: "chooseCredits" } });
+  });
+
+  it("keeps a level minimum within a mixed basket and excludes parenthesized exceptions", () => {
+    const [biology, linguistics] = clausesOf(parseCompletionRequirements(
+      "<p>1. 1.5 credits (1.0 credit must be at the 300+ level) from: BIO; CJH332H1; CSB (excluding CSB301H1, CSB302H1)</p>" +
+      "<p>2. An additional 1.5 credits in LIN/JAL/JFL (excluding LIN200H1, LIN203H1, and LIN204H1)</p>",
+    ));
+    expect(biology!.credits).toBe(1.5);
+    expect(evaluateRequirement(biology!.req!, ["BIO200H1", "BIO201H1", "CJH332H1"])).toBe("partial");
+    expect(evaluateRequirement(biology!.req!, ["BIO200H1", "CSB301H1", "CJH332H1"])).toBe("partial");
+    expect(evaluateRequirement(biology!.req!, ["BIO200H1", "CSB310H1", "CJH332H1"])).toBe("met");
+    expect(evaluateRequirement(linguistics!.req!, ["LIN200H1", "LIN203H1", "LIN204H1"])).toBe("unmet");
+    expect(evaluateRequirement(linguistics!.req!, ["JAL301H1", "LIN301H1", "JFL301H1"])).toBe("met");
+  });
+
+  it("counts a semicolon subtotal once and retains unresolved additional credits", () => {
+    const [core, extra, unknown] = clausesOf(parseCompletionRequirements(
+      "<p>1. 1.5 credits: BIO220H1; BIO230H1 / BIO255H1; BIO260H1 / HMB265H1</p>" +
+      "<p>2. 4.5 additional credits from 300+ level ECO courses</p>" +
+      "<p>3. 1.0 additional credit from a Group other than that used for requirement 2</p>",
+    ));
+    expect(core!.credits).toBe(1.5);
+    expect(evaluateRequirement(core!.req!, ["BIO220H1", "BIO230H1", "BIO255H1"])).toBe("partial");
+    expect(evaluateRequirement(core!.req!, ["BIO220H1", "BIO255H1", "HMB265H1"])).toBe("met");
+    expect(extra).toMatchObject({ credits: 4.5, req: { kind: "pool", subject: "ECO", minLevel: 300 } });
+    expect(unknown).toMatchObject({ credits: 1, advisory: false, req: { kind: "text" } });
+  });
+
+  it("keeps the elective target but does not require every example", () => {
+    const [target, list] = clausesOf(parseCompletionRequirements(
+      "<p>3. Other Electives (2.0 credits): Remaining credits from the SDS Electives Group.</p>" +
+      "<p>ANT441H1, ANT456H1, CIN213H1</p>",
+    ));
+    expect(target).toMatchObject({ advisory: false, credits: 2 });
+    expect(list).toMatchObject({ advisory: true, req: null, credits: null });
+  });
+
+  it("canonicalizes linked codes, ignores suggestions and resumes at a required section", () => {
+    const clauses = clausesOf(parseCompletionRequirements(
+      "<p>0.5 credit from <a href='/course/tmu130h1'>TMU130H1</a> / JMU210H1</p>" +
+      "<p>Suggested Related Courses:</p><ol><li>CSC324H1, COG250Y1</li></ol>" +
+      "<p>Required Courses:</p><p>CSC301H1</p>",
+    ));
+    expect(evaluateRequirement(clauses[0]!.req!, ["TMU130H1"])).toBe("met");
+    expect(clauses.filter((c) => !c.advisory).map((c) => c.credits)).toEqual([0.5, 0.5]);
+  });
+});
+
+describe("calendar totals and subtotals", () => {
+  it("does not use a focus elective basket or a note about the parent program as its total", () => {
+    const c = parseCompletionRequirements(
+      "<p>Note: This may require extra 0.5 credits in addition to the 7.5 credits required for the Major.</p>" +
+      "<p>Required Courses:</p><p>CSC318H1</p><p>1.5 credits from: CSC309H1, CSC413H1, CSC311H1</p>",
+    );
+    expect(c.totalCredits).toBeNull();
+  });
+
+  it("does not count the first year or an upper-level minimum as a variable program total", () => {
+    const c = parseCompletionRequirements(
+      "<p>(13.0-13.5 credits, including at least 1.5 credits at the 400-level)</p>" +
+      "<p>First year (3.5 credits)</p><p>MAT137Y1</p>",
+    );
+    expect(c.totalCredits).toBeNull();
+    expect(clausesOf(c)[0]?.advisory).toBe(true);
+    expect(c.confidence).toBe("partial");
+  });
+
+  it("counts the common core and stream once each, retaining heading positions", () => {
+    const c = parseCompletionRequirements(
+      "<p>Core Biological Physics Courses (12.0 credits):</p><p>MAT137Y1</p>" +
+      "<p>Additional Courses for the Immunology Stream (2.5 credits):</p><p>BIO230H1</p>",
+    );
+    expect(c.totalCredits).toBe(14.5);
+    expect(clausesOf(c).map((x) => x.advisory)).toEqual([true, false, true, false]);
+  });
+});
+
+it("keeps an initial basket separate from a second requirement", () => {
+  const c = parseCompletionRequirements("<p>1.5 credits from: CSC309H1, CSC413H1, CSC311H1</p><p>CSC318H1</p>");
+  expect(c.totalCredits).toBeNull();
+});
+
+it("keeps the History pathway decision manual without requiring both alternatives", () => {
+  const c = parseCompletionRequirements(
+    "<p>1.0 credit from one of the following pathways below:</p>" +
+    "<p>a) Thesis Option: HIS475H1 and HIS476H1 taken in that order.</p>" +
+    "<p>b) Coursework option: 1.0 credit of Senior Methodology courses</p>",
+  );
+  expect(clausesOf(c).map((x) => x.advisory)).toEqual([false, true, true]);
+});

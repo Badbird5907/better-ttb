@@ -18,9 +18,13 @@ import {
   countActiveFilters,
   createCourseSearch,
   getCourseBreadthCodes,
+  getCourseDeliveryModes,
+  getCourseLevel,
   getEngineeringElectives,
   getSearchFaculty,
   hasActiveFilters,
+  hasAvailableSpace,
+  isWaitlistable,
   searchCourses,
 } from "./search";
 
@@ -102,6 +106,7 @@ describe("faculty and schedule filters", () => {
     code: "APS501H1",
     faculty: { code: "APSC", name: "Engineering" },
     department: { code: "APS", name: "Applied Science" },
+    cmCourseInfo: { ...csc108Course.cmCourseInfo!, breadthRequirements: [] },
     breadths: [
       {
         org: { code: "APSC" },
@@ -171,6 +176,90 @@ describe("faculty and schedule filters", () => {
         otherTermOnly: 1,
       });
     }
+  });
+
+  it("ranks subjects and spaced graduate codes above mentions", () => {
+    const mention = { ...arts, name: "APS APS APS CDP CDP 1000H" };
+    const graduate = { ...arts, id: "graduate", code: "CDP1000H" };
+    const index = createCourseSearch([mention, engineering, graduate]);
+    expect(searchCourses(index, "aps", DEFAULT_SEARCH_FILTERS)[0]).toBe(engineering);
+    expect(searchCourses(index, "cdp 1000h", DEFAULT_SEARCH_FILTERS)[0]).toBe(graduate);
+    expect(getCourseLevel(graduate)).toBe("1000");
+    expect(getCourseLevel({ ...arts, code: "CSC099Y1" })).toBeNull();
+  });
+
+  it("uses calendar breadth categories before stale timetable tags", () => {
+    const course = {
+      ...arts,
+      cmCourseInfo: {
+        ...arts.cmCourseInfo!,
+        breadthRequirements: ["Society and its Institutions (3)", "BR=1"],
+      },
+    };
+    expect(getCourseBreadthCodes(course)).toEqual(["BR=1", "BR=3"]);
+    expect(getCourseBreadthCodes({ ...course, cmCourseInfo: null })).toEqual(["BR=5"]);
+  });
+
+  it("filters on actual credit weights and excludes zero-credit electives", () => {
+    const zero = { ...arts, maxCredit: 0, minCredit: 0 };
+    const lab = { ...engineering, maxCredit: 0.15, minCredit: 0.15 };
+    const index = createCourseSearch([zero, lab]);
+    expect(getEngineeringElectives(zero)).toEqual([]);
+    expect(getCourseBreadthCodes(zero)).toEqual([]);
+    expect(searchCourses(index, "", { ...DEFAULT_SEARCH_FILTERS, creditWeights: [0.15] }))
+      .toEqual([lab]);
+  });
+
+  it("uses explicit delivery modes even when meetings are TBA", () => {
+    const tba: Section = { ...arts.sections[0]!, meetingTimes: [], tbaInd: "Y" };
+    const online: Section = { ...tba, deliveryModes: [{ session: "20269", mode: "ASYNC" }] };
+    expect(getCourseDeliveryModes({ ...arts, sections: [tba, { ...online, cancelInd: "Y" }] }))
+      .toEqual(["INPER"]);
+    expect(getCourseDeliveryModes({ ...arts, sections: [tba, online] }))
+      .toEqual(["ASYNC", "INPER"]);
+  });
+
+  it("ignores cancelled meeting days and instructors", () => {
+    const lecture = arts.sections[0]!;
+    const course: Course = {
+      ...arts,
+      sections: [
+        { ...lecture, meetingTimes: [makeMeeting(1)], instructors: [] },
+        {
+          ...lecture,
+          cancelInd: "Y",
+          meetingTimes: [makeMeeting(2)],
+          instructors: [{ firstName: "Ada", lastName: "Lovelace" }],
+        },
+      ],
+    };
+    const index = createCourseSearch([course]);
+    expect(searchCourses(index, "", { ...DEFAULT_SEARCH_FILTERS, days: [2] })).toEqual([]);
+    expect(searchCourses(index, "", { ...DEFAULT_SEARCH_FILTERS, instructor: "Ada" }))
+      .toEqual([]);
+  });
+
+  it("requires an active primary section for seats and waitlists", () => {
+    const lecture: Section = {
+      ...arts.sections[0]!,
+      currentEnrolment: 1,
+      maxEnrolment: 10,
+      waitlistInd: "Y",
+    };
+    const course: Course = {
+      ...arts,
+      primaryWaitlistable: false,
+      sections: [
+        { ...lecture, cancelInd: "Y" },
+        { ...lecture, openLimitInd: "C" },
+        { ...lecture, teachMethod: "TUT" },
+        { ...lecture, currentEnrolment: 10, waitlistInd: "N" },
+      ],
+    };
+    expect(hasAvailableSpace(course)).toBe(false);
+    expect(isWaitlistable(course)).toBe(false);
+    expect(hasAvailableSpace({ ...course, sections: [lecture] })).toBe(true);
+    expect(isWaitlistable({ ...course, sections: [lecture] })).toBe(true);
   });
 
   it("matches any selected Engineering elective across both faculties", () => {

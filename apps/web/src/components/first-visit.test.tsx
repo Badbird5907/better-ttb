@@ -5,6 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { resetProgramCatalogCache } from "@/lib/degree/use-programs";
+import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
+import { useCatalogStore } from "@/stores/catalog";
+import { activePlanFromState, createInitialPlanState, usePlanStore } from "@/stores/plan";
 import { useDegreePlanStore } from "@/stores/degree";
 import { useTermStore } from "@/stores/term";
 import { FirstVisit } from "./first-visit";
@@ -29,7 +32,14 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async (path: string) =>
     new Response(readFileSync(new URL("../../public" + path, import.meta.url), "utf8")),
   ));
-  useTermStore.setState({ faculty: "ARTSC" });
+  useTermStore.setState({ faculty: "ARTSC", engineeringYear: null, term: "winter" });
+  usePlanStore.setState(createInitialPlanState("original"));
+  const courses = [csc108Course, { ...csc108Course, code: "ECE244H1", name: "Programming Fundamentals" }];
+  useCatalogStore.setState({
+    status: "ready",
+    catalog: { courses, total: courses.length, sessions: ["20269", "20271"], scrapedAt: "" },
+    loadCatalog: vi.fn(async () => {}),
+  });
   useDegreePlanStore.setState({ selectedPrograms: [] });
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await React.act(() => root.render(<FirstVisit />));
@@ -111,4 +121,81 @@ it("allows retry and changing the program without committing either selection", 
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual([]);
   await React.act(() => submit().click());
   expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["AECIVBASC"]);
+});
+
+async function change(select: string, value: string) {
+  const field = get(select) as unknown as HTMLSelectElement;
+  await React.act(() => {
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+it("imports a mixed timetable from Arts & Science without changing the previous plan", async () => {
+  const before = activePlanFromState(usePlanStore.getState());
+  await click('input[value="ARTSC"]');
+  await click('[role="option"]');
+  expect(document.querySelector('option[value="curriculum"]')).toBeNull();
+  await change("select", "acorn");
+  const area = get("textarea");
+  await React.act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      area, "CSC108H1 F LEC0101\nECE244H1 F LEC0101",
+    );
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(dialog()?.textContent).toContain("2 of 2 courses selected");
+  expect(dialog()?.textContent).toContain("overlaps");
+  await click('input[type="checkbox"]');
+  expect(dialog()?.textContent).not.toContain("overlaps");
+  await click('input[type="checkbox"]');
+  await React.act(() => submit().click());
+  await expectDismissed();
+  const state = usePlanStore.getState();
+  expect(state.plans[0]).toEqual(before);
+  expect(activePlanFromState(state).pinned).toEqual([
+    { courseCode: "CSC108H1", sectionCode: "F", chosen: { LEC: "LEC0101" } },
+    { courseCode: "ECE244H1", sectionCode: "F", chosen: { LEC: "LEC0101" } },
+  ]);
+  expect(useTermStore.getState().term).toBe("fall");
+});
+
+it("previews an Engineering year and creates flexible pins only on submit", async () => {
+  await click('input[value="APSC"]');
+  await click('[data-value="AEELEBASC"]');
+  await change("select", "2");
+  await change("label:has(option[value=curriculum]) select", "curriculum");
+  expect(dialog()?.textContent).toContain("ECE244H1");
+  expect(usePlanStore.getState().plans).toHaveLength(1);
+  await React.act(() => submit().click());
+  expect(activePlanFromState(usePlanStore.getState()).pinned).toEqual([
+    { courseCode: "ECE244H1", sectionCode: "F", chosen: {} },
+  ]);
+  expect(useTermStore.getState().engineeringYear).toBe(2);
+  expect(useDegreePlanStore.getState().selectedPrograms).toEqual(["AEELEBASC"]);
+});
+
+it("reviews a local calendar file and allows removing it before submission", async () => {
+  await click('input[value="ARTSC"]');
+  await click('[role="option"]');
+  await change("select", "acorn");
+  const file = new File([[
+    "BEGIN:VCALENDAR", "BEGIN:VEVENT", "SUMMARY:CSC108H1 LEC0101",
+    "DTSTART:20260911T090000", "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n")], "acorn.ics", { type: "text/calendar" });
+  const field = get('input[type="file"]');
+  Object.defineProperty(field, "files", { configurable: true, value: [file] });
+  const upload = () => React.act(async () => {
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    await file.text();
+  });
+  await upload();
+  expect(dialog()?.textContent).toContain("1 of 1 courses selected");
+  const remove = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Remove")!;
+  await React.act(() => remove.click());
+  expect(submit().disabled).toBe(true);
+  expect(usePlanStore.getState().plans).toHaveLength(1);
+  await upload();
+  await React.act(() => submit().click());
+  expect(activePlanFromState(usePlanStore.getState()).pinned[0]?.chosen).toEqual({ LEC: "LEC0101" });
 });

@@ -33,6 +33,7 @@ export interface ProgramSearchEntry {
 }
 
 const PROGRAM_ALIASES: Readonly<Record<string, string>> = {
+  chrm: "as chrm aschrm",
   AEELEBASC: "ece",
   AECPEBASC: "ece compeng",
   AEESCBASE: "engsci",
@@ -49,11 +50,15 @@ export function buildProgramIndex(
     const name = program.name.toLowerCase();
     const words = name.split(WORD_SPLIT).filter((word) => word.length > 0);
 
+    // Shared focuses have one calendar entry and a code per parent program.
+    const focusCodes = !program.code && program.type === "focus"
+      ? program.enrolmentRawHtml?.match(/\bASFOC\d{4}[A-Z0-9]*\b/gi) ?? []
+      : [];
     return {
       program,
       name,
       code: (program.code ?? "").toLowerCase(),
-      sections: [...program.sections, PROGRAM_ALIASES[program.id] ?? ""].join(" ").toLowerCase(),
+      sections: [...program.sections, ...focusCodes, PROGRAM_ALIASES[program.id] ?? ""].join(" ").toLowerCase(),
       words,
       initials: words.map((word) => word[0] ?? "").join(""),
     };
