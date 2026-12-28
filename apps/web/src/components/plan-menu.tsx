@@ -168,10 +168,10 @@ export function PlanMenu() {
         <React.Suspense fallback={null}>
           <StartPlanDialog
             source={source}
+            returnFocusRef={triggerRef}
             onClose={(created) => {
               setSource(null);
               if (created) void navigate({ to: "/timetable" });
-              else triggerRef.current?.focus();
             }}
           />
         </React.Suspense>

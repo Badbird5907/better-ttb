@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { evaluateProgram, type ProgramCatalog } from "@better-ttb/shared";
+import { migrateDegreePlanState } from "../../stores/degree";
 import { describe, expect, it } from "vitest";
 
 const catalog: ProgramCatalog = JSON.parse(
@@ -48,6 +49,17 @@ describe("Engineering manual checks", () => {
     row.credits = 1;
     row.req = { kind: "course", code: "BME499Y1" };
     expect(evaluateProgram(entry, {}, checks).metClauses).toBe(0);
+  });
+
+  it("compacts saved clause JSON while preserving the same manual check", () => {
+    const entry = program("AEMINBME");
+    const section = entry.completion!.sections[0]!;
+    const old = `ae:0:${JSON.stringify([section.label, section.clauses[4]])}`;
+    const key = progress(entry.id).clauses["0.4"]!.overrideKey;
+    expect(key).toMatch(/^ae:[0-9a-f]{32}$/);
+    const plan = migrateDegreePlanState({ manualOverrides: { [entry.id]: [old, key, "0.4"] } });
+    expect(plan.manualOverrides[entry.id]).toEqual([key]);
+    expect(migrateDegreePlanState(plan)).toEqual(plan);
   });
 
   it("keeps repeated free elective slots independent", () => {

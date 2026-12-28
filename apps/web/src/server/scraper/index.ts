@@ -2,6 +2,8 @@ import type { Course, DivisionalEnrolmentIndicators } from "@better-ttb/shared";
 
 import {
   type CatalogKeyValue,
+  type CatalogManifest,
+  ScrapeLeaseLostError,
   publishCatalog,
   sessionKey,
 } from "../catalog-storage";
@@ -60,7 +62,7 @@ export interface ScrapeCursor {
 }
 
 export interface ScrapeChunkResult {
-  status: "running" | "complete" | "busy" | "blocked";
+  status: "running" | "complete" | "busy" | "blocked" | "abandoned";
   pagesDone: number;
   total: number | null;
   cursor: ScrapeCursor | null;
@@ -105,6 +107,7 @@ export interface ScrapeRunRecord {
   trigger_source: string | null;
   indicators_json: string | null;
   divisions: string;
+  catalog_manifest?: string | null;
 }
 
 interface CountRow {
@@ -204,8 +207,22 @@ export async function runScrapeChunk(
       const pagesDone: number = page;
       const total = pageableCourse.total;
       const totalPages = Math.ceil(total / TTB_PAGE_SIZE);
+      // A shrinking feed can invalidate an otherwise valid checkpoint. Start
+      // over on the next tick instead of retrying a page that no longer exists.
+      const offset = (page - 1) * TTB_PAGE_SIZE;
+      if (page > 1 && total <= offset && pageableCourse.courses.length === 0) {
+        const result = await deps.db.prepare(
+          `UPDATE scrape_runs
+           SET status = 'abandoned', finished_at = ?, lease_expires_at = NULL,
+               last_error = 'Timetable shrank past checkpoint'
+           WHERE id = ? AND status = 'running' AND lease_expires_at = ?`,
+        ).bind(updatedAt, run.id, requireLease(run)).run();
+        if (!result.meta.changes) throw new ScrapeLeaseLostError();
+        captureServerEvent("catalog_scrape_abandoned", { sessions: key, page, total });
+        return { status: "abandoned", pagesDone: pagesDoneThisInvocation, total, cursor: null };
+      }
       // A truncated response must leave the cursor on this page for retry.
-      const expected = Math.min(TTB_PAGE_SIZE, total - (page - 1) * TTB_PAGE_SIZE);
+      const expected = Math.min(TTB_PAGE_SIZE, total - offset);
       if (pageableCourse.courses.length !== expected) {
         throw new Error(`Incomplete timetable page ${page}. Expected ${expected} courses, got ${pageableCourse.courses.length}.`);
       }
@@ -578,26 +595,31 @@ async function completeRun(
     courses: readCoursesForRun(deps.db, sessions, run.id, leaseExpiresAt),
     ...(indicators ? { divisionalEnrolmentIndicators: indicators } : {}),
   };
-  const scope = run.divisions.split(",").includes("APSC") ? "combined" : "artsci";
-  const manifest = await publishCatalog(deps.kv, catalog, run.id, publishedAt, scope);
-  const completed = await deps.db
-    .prepare(
+  async function finish(manifest: CatalogManifest | null) {
+    const completed = await deps.db.prepare(
       `UPDATE scrape_runs
        SET finished_at = ?, pages_done = ?, total_pages = ?, status = 'complete',
-           lease_expires_at = NULL, last_error = NULL
+           lease_expires_at = NULL, last_error = NULL, catalog_manifest = ?
        WHERE id = ? AND status = 'running' AND lease_expires_at = ?`,
-    )
-    .bind(
+    ).bind(
       publishedAt,
       run.pages_done,
       Math.ceil(total / TTB_PAGE_SIZE),
+      manifest ? JSON.stringify(manifest) : null,
       run.id,
       leaseExpiresAt,
-    )
-    .run();
-  if (completed.meta.changes === 0) {
-    throw new ScrapeLeaseLostError();
+    ).run();
+    return completed.meta.changes > 0;
   }
+
+  // Legacy runs still serve old Workers through the Arts & Science KV pointer.
+  // A combined run becomes visible only through the guarded completion above.
+  const combined = run.divisions.split(",").includes("APSC");
+  const manifest = await publishCatalog(
+    deps.kv, catalog, run.id, publishedAt,
+    combined ? { db: deps.db, activate: finish } : "artsci",
+  );
+  if (!combined && !(await finish(null))) throw new ScrapeLeaseLostError();
   console.info("Catalog scrape completed", {
     runId: run.id,
     total,
@@ -862,13 +884,6 @@ function requireLease(run: ScrapeRunRecord): string {
     throw new ScrapeLeaseLostError();
   }
   return run.lease_expires_at;
-}
-
-class ScrapeLeaseLostError extends Error {
-  constructor() {
-    super("Scrape lease is no longer owned by this invocation");
-    this.name = "ScrapeLeaseLostError";
-  }
 }
 
 function delay(ms: number): Promise<void> {

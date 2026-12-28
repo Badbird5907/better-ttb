@@ -1,5 +1,9 @@
 import type { Course, DivisionalEnrolmentIndicators } from "@better-ttb/shared";
 
+import type { ScraperDatabase } from "./scraper";
+
+type ManifestDatabase = Pick<ScraperDatabase, "prepare">;
+
 export interface CatalogArtifact {
   sessions: string[];
   scrapedAt: string;
@@ -71,21 +75,52 @@ export function sessionKey(sessions: readonly string[]): string {
   return normalizeSessions(sessions).join(",");
 }
 
+async function committedManifest(db: ManifestDatabase, sessions: readonly string[]) {
+  const row = await db.prepare(
+    `SELECT catalog_manifest FROM scrape_runs
+     WHERE sessions = ? AND status = 'complete' AND catalog_manifest IS NOT NULL
+     ORDER BY id DESC LIMIT 1`,
+  ).bind(sessionKey(sessions)).first<{ catalog_manifest: string }>();
+  return parseCatalogManifest(row?.catalog_manifest ?? null);
+}
+
+// Try each scope lazily. A visible pointer doesn't guarantee that its KV
+// payload has reached this location yet, especially on first deployment.
+async function* catalogManifests(
+  kv: CatalogKeyValue,
+  sessions: readonly string[],
+  db?: ManifestDatabase,
+) {
+  let combined: CatalogManifest | null = null;
+  if (db) {
+    try {
+      combined = await committedManifest(db, sessions);
+    } catch (error) {
+      // Keep the KV-only catalog available during migration or a D1 outage.
+      console.warn("Could not read committed catalog manifest", error);
+    }
+  }
+  combined ??= parseCatalogManifest(await kv.get(catalogManifestKey(sessions, "combined")));
+  if (combined) yield combined;
+  const arts = parseCatalogManifest(await kv.get(catalogManifestKey(sessions)));
+  if (arts) yield arts;
+}
+
 export async function readCatalogManifest(
   kv: CatalogKeyValue,
   sessions: readonly string[],
+  db?: ManifestDatabase,
 ): Promise<CatalogManifest | null> {
-  // An old Worker may still finish a pending KV write after a D1 reset.
-  // It can only update the legacy pointer, never replace a combined catalog.
-  return parseCatalogManifest(await kv.get(catalogManifestKey(sessions, "combined"))) ??
-    parseCatalogManifest(await kv.get(catalogManifestKey(sessions, "artsci")));
+  for await (const manifest of catalogManifests(kv, sessions, db)) return manifest;
+  return null;
 }
 
 export async function readCatalogSummary(
   kv: CatalogKeyValue,
   sessions: readonly string[],
+  db?: ManifestDatabase,
 ): Promise<{ scrapedAt: string; total: number; etag: string } | null> {
-  const manifest = await readCatalogManifest(kv, sessions);
+  const manifest = await readCatalogManifest(kv, sessions, db);
   if (manifest) {
     return {
       scrapedAt: manifest.active.scrapedAt,
@@ -103,19 +138,33 @@ type PublishableCatalog = Omit<CatalogArtifact, "courses"> & {
   courses: Course[] | AsyncIterable<string>;
 };
 
+export class ScrapeLeaseLostError extends Error {
+  constructor() {
+    super("Scrape lease is no longer owned by this invocation");
+    this.name = "ScrapeLeaseLostError";
+  }
+}
+
 export async function publishCatalog(
   kv: CatalogKeyValue,
   catalog: PublishableCatalog,
   runId: number,
   publishedAt: string,
-  scope: CatalogScope = "artsci",
+  publication: "artsci" | {
+    db: ManifestDatabase;
+    activate: (manifest: CatalogManifest) => Promise<boolean>;
+  } = "artsci",
 ): Promise<CatalogManifest> {
   const { compressed, uncompressedBytes } = await gzipCatalog(catalog);
   // Rotate and collect blobs within one scope, including on rollback.
-  const pointer = catalogManifestKey(catalog.sessions, scope);
-  const previousManifest = parseCatalogManifest(await kv.get(pointer));
+  const guarded = typeof publication !== "string";
+  const pointer = catalogManifestKey(catalog.sessions, guarded ? "combined" : publication);
+  const committed = guarded ? await committedManifest(publication.db, catalog.sessions) : null;
+  const previousManifest = committed ?? parseCatalogManifest(await kv.get(pointer));
+  // Even two attempts at the same run must never overwrite each other's bytes.
+  const baseKey = catalogBlobKey(catalog.sessions, runId);
   const active: CatalogVersion = {
-    key: catalogBlobKey(catalog.sessions, runId),
+    key: guarded ? `${baseKey}:attempt:${crypto.randomUUID()}` : baseKey,
     etag: `catalog-${runId}`,
     scrapedAt: catalog.scrapedAt,
     publishedAt,
@@ -124,31 +173,50 @@ export async function publishCatalog(
     compressedBytes: compressed.byteLength,
     uncompressedBytes,
   };
-  const manifest: CatalogManifest = {
-    version: 1,
-    active,
-    ...(previousManifest?.active ? { previous: previousManifest.active } : {}),
-  };
+  const previous = previousManifest?.active.etag === active.etag
+    ? previousManifest.previous
+    : previousManifest?.active;
+  const manifest: CatalogManifest = { version: 1, active, ...(previous ? { previous } : {}) };
 
   await kv.put(active.key, compressed);
-  await kv.put(pointer, JSON.stringify(manifest));
+  if (guarded) {
+    // An unknown commit outcome must leave the blob intact. Only a definite
+    // lease rejection lets us discard this attempt.
+    if (!(await publication.activate(manifest))) {
+      await discardBlob(kv, active.key);
+      throw new ScrapeLeaseLostError();
+    }
+  } else {
+    await kv.put(pointer, JSON.stringify(manifest));
+  }
 
-  const obsolete = previousManifest?.previous;
-  if (obsolete && obsolete.key !== active.key && obsolete.key !== manifest.previous?.key) {
-    await kv.delete(obsolete.key);
+  // Do not collect a pre-migration blob still referenced by the KV pointer.
+  const obsolete = guarded ? committed?.previous : previousManifest?.previous;
+  if (
+    obsolete && (!guarded || obsolete.key.includes(":attempt:")) &&
+    obsolete.key !== active.key && obsolete.key !== previous?.key
+  ) {
+    await discardBlob(kv, obsolete.key);
   }
 
   return manifest;
+}
+
+async function discardBlob(kv: CatalogKeyValue, key: string) {
+  try {
+    await kv.delete(key);
+  } catch (error) {
+    console.warn("Could not collect unused catalog blob", key, error);
+  }
 }
 
 export async function getCatalogResponse(
   kv: CatalogKeyValue,
   sessions: readonly string[],
   request: Request,
+  db?: ManifestDatabase,
 ): Promise<Response | null> {
-  const manifest = await readCatalogManifest(kv, sessions);
-
-  if (manifest) {
+  for await (const manifest of catalogManifests(kv, sessions, db)) {
     const activeEtag = formatCatalogEtag(manifest.active.etag);
     const headers = catalogHeaders(activeEtag);
 
@@ -163,12 +231,13 @@ export async function getCatalogResponse(
 
     if (manifest.previous) {
       const previousEtag = formatCatalogEtag(manifest.previous.etag);
-      return await readVersion(
+      const previous = await readVersion(
         kv,
         manifest.previous,
         request,
         catalogHeaders(previousEtag),
       );
+      if (previous) return previous;
     }
   }
 

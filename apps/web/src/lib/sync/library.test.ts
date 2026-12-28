@@ -189,3 +189,15 @@ describe("calendar selections across devices", () => {
     expect(addToAccount(local, remote).library.programs).toEqual(remote.programs);
   });
 });
+
+it("bounds the synced size of long Engineering requirements and retains unrelated edits", () => {
+  const old = `ae:0:${JSON.stringify(["Year 1", { text: "Elective ".repeat(1_000) }])}`;
+  const data = normalizeLibrary(library({
+    completed: { CSC108H1: null },
+    overrides: { AECIVBASC: [old] },
+  }));
+  expect(JSON.stringify(data.overrides).length).toBeLessThan(64);
+  expect(data.overrides.AECIVBASC).toHaveLength(1);
+  expect(data.completed).toEqual({ CSC108H1: null });
+  expect(normalizeLibrary(data)).toEqual(data);
+});

@@ -517,3 +517,16 @@ describe("parseRequisite", () => {
     expect(collectCourseCodes(result.root)).toContain("PSL300H1");
   });
 });
+
+it.each([", or ", " or "])("counts an enumerating %s as a separate option", (join) => {
+  const result = parseRequisite("two of CSC108H1, CSC148H1" + join + "CSC165H1");
+  expect(result.confidence).toBe("full");
+  expect(evaluateReq(result.root, { CSC148H1: null, CSC165H1: null })).toBe("met");
+  expect(evaluateReq(result.root, { CSC165H1: null })).toBe("unmet");
+});
+
+it("keeps grouped alternatives as one option in a counted requirement", () => {
+  const { root } = parseRequisite("two of CSC108H1, (CSC148H1 or CSC165H1), or CSC207H1");
+  expect(evaluateReq(root, { CSC148H1: null, CSC165H1: null })).toBe("unmet");
+  expect(evaluateReq(root, { CSC148H1: null, CSC207H1: null })).toBe("met");
+});

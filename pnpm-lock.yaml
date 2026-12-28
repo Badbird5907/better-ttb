@@ -187,7 +187,11 @@ importers:
         specifier: workspace:*
         version: link:../shared
 
-  packages/shared: {}
+  packages/shared:
+    dependencies:
+      '@noble/hashes':
+        specifier: 2.5.1
+        version: 2.5.1
 
 packages:
 

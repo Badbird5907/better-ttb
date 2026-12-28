@@ -109,7 +109,7 @@ Note: deploy must go through the `alchemy` CLI (the pnpm script does), not plain
 `tsx alchemy.run.ts` — the CLI generates `.alchemy/local/wrangler.jsonc`, which
 the Alchemy Vite plugin requires during the build.
 
-Apply migrations through `0007_scrape_lease_guard.sql` before deploying this
+Apply migrations through `0008_catalog_manifest.sql` before deploying this
 Worker. An in-progress Arts & Science scrape finishes with its original
 filter. The next fresh run requests both faculties. Older Workers cannot
 resume a combined checkpoint. See [scraper rollout and recovery](docs/scraper-rollout.md)

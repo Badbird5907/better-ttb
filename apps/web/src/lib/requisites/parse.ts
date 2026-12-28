@@ -845,10 +845,12 @@ class Parser {
     while (!this.atSegmentEnd()) {
       // Repeated quantifiers introduce separate requirements (HMB310H1).
       if (children.length && this.peek()?.kind === "nOf") break;
-      children.push(this.parseWordOr());
+      // A final "or" enumerates another choice. Parenthesized alternatives
+      // and slash chains still form a single choice within the count.
+      children.push(this.parseWordAnd());
 
       const sep = this.peek();
-      if (sep?.kind === "op" && sep.value === ",") {
+      if (sep?.kind === "or" || (sep?.kind === "op" && sep.value === ",")) {
         this.next();
         continue;
       }

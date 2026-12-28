@@ -289,3 +289,29 @@ it.each(["(F, S)", "F or S", "S/Y", "F, Y"])("rejects explicit term alternatives
   expect(entries).toEqual([]);
   expect(warnings.join(" ")).toContain("ambiguous");
 });
+
+it("keeps pasted sections with the current code and splits genuine adjacent courses", () => {
+  const result = matchAcornTimetable("CSC108H1 F (formerly CSC120H1) LEC0101; CSC108H1 S LEC0101", catalog);
+  expect(result.warnings).toEqual([]);
+  expect(result.entries.map(({ pin }) => pin)).toEqual([
+    { courseCode: "CSC108H1", sectionCode: "F", chosen: { LEC: "LEC0101" } },
+    { courseCode: "CSC108H1", sectionCode: "S", chosen: { LEC: "LEC0101" } },
+  ]);
+});
+
+it.each([
+  "MUN324H1 S LEC0101 - The Rise and Fall of Trade Cooperation",
+  calendar(event("SUMMARY:MUN324H1 LEC0101 - The Rise and Fall of Trade Cooperation", "DTSTART:20270112T100000")),
+  "MUN324H1 (Winter) LEC0101",
+  "Winter 2027: MUN324H1 LEC0101",
+])("recognizes the offering independently of title words in %s", (text) => {
+  const result = matchAcornTimetable(text, [course("MUN324H1", "F"), course("MUN324H1", "S")]);
+  expect(result.warnings).toEqual([]);
+  expect(result.entries[0]?.pin.sectionCode).toBe("S");
+});
+
+it.each(["Fall/Winter", "Fall or Winter"])("rejects conflicting season labels in %s", (terms) => {
+  const result = matchAcornTimetable(`CSC108H1 ${terms} LEC0101`, [fall]);
+  expect(result.entries).toEqual([]);
+  expect(result.warnings.join(" ")).toContain("ambiguous");
+});

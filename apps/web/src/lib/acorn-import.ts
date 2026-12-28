@@ -80,12 +80,17 @@ function calendarRecords(text: string, warnings: Set<string>): RecordText[] {
   return records;
 }
 
+// Historical aliases in titles must not start a second pasted record.
+function withoutAliases(text: string): string {
+  return text.replace(/\((?:FORMERLY|FORMALLY)\s+[A-Z]{3}\s*\d{3}[HY]\d\)/g, " ");
+}
+
 function pastedRecords(text: string, warnings: Set<string>): RecordText[] {
   const records: RecordText[] = [];
   let current: RecordText | undefined;
   let heading: SectionCode | undefined;
   for (const raw of text.split("\n")) {
-    const line = raw.trim();
+    const line = withoutAliases(raw).trim();
     if (!line) continue;
     const term = /^(FALL|WINTER|FULL[ -]YEAR)(?:\s+\d{4})?\s*:?$/.exec(line);
     if (term) {
@@ -117,18 +122,26 @@ function resolveCourse(
   catalog: Map<string, Course[]>,
   warnings: Set<string>,
 ): Course | undefined {
-  // Calendar titles sometimes include an obsolete code after the course name.
-  const title = record.text.replace(/\((?:FORMERLY|FORMALLY)\s+[A-Z]{3}\s*\d{3}[HY]\d\)/g, "");
+  const title = withoutAliases(record.text);
   const codes = new Set<string>();
   const terms = new Set<string>();
   for (const [, stem, suffix, term] of title.matchAll(coursePattern)) {
     codes.add(stem!.replace(/\s/g, "") + (suffix ?? ""));
     if (term) terms.add(term);
   }
-  // Descriptions can contain titles like "The Rise and Fall of Trade Cooperation".
-  const termText = record.summary ?? record.text;
-  for (const [label] of termText.matchAll(/\b(?:FALL|WINTER|FULL[ -]YEAR)\b/g)) {
-    terms.add(semester(label));
+  // Season names in free-form titles ("The Rise and Fall of Trade
+  // Cooperation") aren't offering labels. Match only structured positions.
+  const termText = record.summary ? withoutAliases(record.summary) : title;
+  const fields = termText
+    .replace(coursePattern, "|")
+    .replace(sectionPattern, "|")
+    .split(/\||\b(?:TERM|SECTION\s*CODE)\b|[([]/);
+  for (const field of fields) {
+    const label = /^\s*[:=-]?\s*(FALL|WINTER|FULL[ -]YEAR)\b(?=\s*(?:$|\d{4}\b|SEMESTER\b|[)\],:;/–—-]|OR\b))/.exec(field);
+    if (!label) continue;
+    terms.add(semester(label[1]!));
+    const next = /^\s*(?:[,/]|OR\b)\s*(FALL|WINTER|FULL[ -]YEAR)\b/.exec(field.slice(label[0].length));
+    if (next) terms.add(semester(next[1]!));
   }
   for (const [, term] of record.text.matchAll(/\b(?:TERM|SECTION\s*CODE)\s*[:=-]?\s*([FSY])\b/g)) {
     terms.add(term!);

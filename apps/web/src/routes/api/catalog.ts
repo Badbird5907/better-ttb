@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/catalog")({
         if (sessions.length === 0) {
           return Response.json({ error: "invalid_sessions" }, { status: 400 });
         }
-        const response = await getCatalogResponse(bindings.KV, sessions, request);
+        const response = await getCatalogResponse(bindings.KV, sessions, request, bindings.DB);
         return response ?? Response.json({ error: "not_found" }, { status: 404 });
       },
     },

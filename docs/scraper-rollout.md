@@ -1,18 +1,28 @@
 # Scraper rollout and recovery
 
-Apply catalog migrations through `0007_scrape_lease_guard.sql` before deploying
+Apply catalog migrations through `0008_catalog_manifest.sql` before deploying
 the new Worker. An ARTSC run keeps its original filter through completion.
 Migration 0007 abandons any in-progress combined run because earlier pages may
 already be mixed. The next fresh run starts at page 1 with ARTSC and APSC.
 
-Combined runs publish to a separate KV manifest. The new Worker prefers it
-as soon as it exists. Late writes from an Arts & Science run and old Workers
-only affect the legacy manifest. Each scope keeps its own fallback version.
+Combined runs upload a unique compressed blob per attempt. Migration 0008 lets
+the Worker activate its manifest in D1 in the same update that completes the
+leased run. A late upload cannot replace a newer publication. Readers try the
+active and previous combined versions, then the Arts & Science KV manifest
+and its fallback, then the legacy raw snapshot. Before the first D1 publication
+the Worker can also read the earlier combined KV manifest.
 
 Keep the migration on rollback. Older Workers return `busy` on combined runs
 even after lease expiry. Restore the guarded Worker to resume. If an ARTSC-only
 rollback must continue scraping, drain the newer Worker first and use the reset
 below once on the ARTSC Worker. The old Worker will serve the ARTSC snapshot until the guarded Worker returns.
+
+**Immediately after restoring the guarded Worker following an ARTSC-only
+rollback, run the manual rebuild in step 3 and verify steps 1 and 2.** The
+restored Worker prefers the last combined snapshot even when the rollback
+published newer Arts & Science data. A recent ARTSC completion can delay the
+next scheduled pass by up to four hours. If a pass returns `abandoned` because
+the feed shrank, continue posting `{}` to start a new pass at page 1.
 
 ## Verify or rebuild a snapshot
 

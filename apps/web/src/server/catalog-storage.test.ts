@@ -7,6 +7,7 @@ import {
   type CatalogKeyValue,
   catalogKey,
   catalogMetaKey,
+  catalogManifestKey,
   getCatalogResponse,
   matchesIfNoneMatch,
   publishCatalog,
@@ -127,7 +128,9 @@ describe("catalog storage", () => {
     combined.total = 2;
     await publishCatalog(kv, arts, 1, arts.scrapedAt, "artsci");
     expect((await readCatalogSummary(kv, arts.sessions))?.total).toBe(1);
-    const current = await publishCatalog(kv, combined, 3, combined.scrapedAt, "combined");
+    const current = await publishCatalog(kv, combined, 3, combined.scrapedAt);
+    kv.text.set(catalogManifestKey(arts.sessions, "combined"), JSON.stringify(current));
+    kv.text.set(catalogManifestKey(arts.sessions), JSON.stringify({ version: 1, active: current.previous }));
     // Simulate an older Worker finally writing its pointer after the new one.
     await publishCatalog(kv, arts, 2, arts.scrapedAt, "artsci");
     expect(await readCatalogManifest(kv, arts.sessions)).toEqual(current);
@@ -135,6 +138,33 @@ describe("catalog storage", () => {
     const response = await getCatalogResponse(kv, arts.sessions, new Request("https://example.test/api/catalog"));
     expect(await response?.json()).toEqual(combined);
     expect(JSON.parse(kv.text.get("catalog:manifest:20269")!).active.etag).toBe("catalog-2");
+  });
+
+  it("retains a distinct fallback when retrying a published run", async () => {
+    const kv = new MemoryKv();
+    const first = makeCatalog("2026-07-10T12:00:00.000Z");
+    const second = makeCatalog("2026-07-11T12:00:00.000Z");
+    const initial = await publishCatalog(kv, first, 1, first.scrapedAt);
+    await publishCatalog(kv, second, 2, second.scrapedAt);
+    const retry = await publishCatalog(kv, second, 2, second.scrapedAt);
+    expect(retry.previous).toEqual(initial.active);
+    kv.binary.delete(retry.active.key);
+    const response = await getCatalogResponse(kv, first.sessions, new Request("https://example.test/api/catalog"));
+    expect(await response?.json()).toEqual(first);
+  });
+
+  it.each([true, false])("falls back to Arts & Science when combined blobs are missing (first pass %s)", async (first) => {
+    const kv = new MemoryKv();
+    const arts = makeCatalog("2026-07-10T12:00:00.000Z");
+    const { active } = await publishCatalog(kv, arts, 1, arts.scrapedAt);
+    kv.text.set(catalogManifestKey(arts.sessions, "combined"), JSON.stringify({
+      version: 1,
+      active: { ...active, key: "missing", etag: "catalog-3" },
+      previous: first ? undefined : { ...active, key: "also-missing", etag: "catalog-2" },
+    }));
+    const response = await getCatalogResponse(kv, arts.sessions, new Request("https://example.test/api/catalog"));
+    expect(response?.headers.get("etag")).toBe('W/"catalog-1"');
+    expect(await response?.json()).toEqual(arts);
   });
 
   it("serves the legacy artifact during rollout", async () => {

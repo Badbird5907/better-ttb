@@ -84,7 +84,7 @@ export function BreadthPanel({
         ))}
       </ul>
 
-      <UnlistedCourses breadth={breadth} />
+      <ManualBreadthCourses breadth={breadth} />
     </Panel>
   );
 }
@@ -174,38 +174,38 @@ function CategoryRow({
   );
 }
 
-/** Courses this year's timetable doesn't list, so only the student can place them. */
-function UnlistedCourses({
+/** Courses with conflicting offerings or no timetable entry. */
+function ManualBreadthCourses({
   breadth: { codes, index },
 }: {
   breadth: BreadthState;
 }): React.ReactElement | null {
   const assignments = useBreadthStore((state) => state.assignments);
   const assign = useBreadthStore((state) => state.assign);
-  const unlisted = codes.filter((code) => !index.listed.has(code));
+  const manualCodes = codes.filter((code) => !index.listed.has(code));
 
-  if (unlisted.length === 0) {
+  if (manualCodes.length === 0) {
     return null;
   }
-
-  const guessed = unlisted.some(
-    (code) =>
-      assignments[code] === undefined && breadthOf(code, index, assignments) !== undefined,
-  );
 
   return (
     <div className="mt-4 border-t pt-3">
       <p className="text-xs text-muted-foreground">
-        {unlisted.length === 1 ? "This course isn't" : "These courses aren't"} in
-        this year&apos;s timetable.{" "}
-        {guessed
-          ? "We've guessed from similar courses, so check them against the calendar."
-          : "Set the category yourself."}
+        Check the breadth category for each course against the calendar.
       </p>
       <ul className="mt-2 space-y-1.5">
-        {unlisted.map((code) => (
-          <li key={code} className="flex items-center justify-between gap-3">
-            <span className="font-mono text-xs">{code}</span>
+        {manualCodes.map((code) => (
+          <li key={code} className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex-1 basis-32 text-xs">
+              <span className="font-mono">{code}</span>
+              <p className="text-muted-foreground">
+                {index.weights?.has(code)
+                  ? "Offerings have different categories. Choose the one you took."
+                  : assignments[code] === undefined && breadthOf(code, index, assignments)
+                    ? "Missing from this year’s timetable. Suggested from similar courses."
+                    : "Missing from this year’s timetable."}
+              </p>
+            </div>
             <Select
               value={(
                 assignments[code] ??

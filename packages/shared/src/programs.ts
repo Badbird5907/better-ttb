@@ -13,6 +13,9 @@
  * Guiding principle: prefer an honest "unknown" over a confident guess.
  */
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -2086,6 +2089,14 @@ export function programClauseKey(
   return `${sectionIndex}.${clauseIndex}`;
 }
 
+// Older checks stored the entire serialized clause in the synced library.
+// Include the occurrence number in the fingerprint so repeated rows stay distinct.
+export function compactEngineeringCheck(key: string): string {
+  if (!/^ae:\d+:\[/.test(key)) return key;
+  const digest = sha256(new TextEncoder().encode(key));
+  return `ae:${bytesToHex(digest.subarray(0, 16))}`;
+}
+
 function weightOf(
   code: string,
   completed: Readonly<Record<string, number | null>>,
@@ -2572,7 +2583,7 @@ export function evaluateProgram(
         const identity = JSON.stringify([section.label, clause]);
         const slot = slots.get(identity) ?? 0;
         slots.set(identity, slot + 1);
-        overrideKey = `ae:${slot}:${identity}`;
+        overrideKey = compactEngineeringCheck(`ae:${slot}:${identity}`);
       }
       totalClauses += 1;
 

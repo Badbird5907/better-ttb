@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/health")({
           .map((session) => session.trim())
           .filter(Boolean);
         const [catalogSummary, status] = await Promise.all([
-          readCatalogSummary(bindings.KV, sessions),
+          readCatalogSummary(bindings.KV, sessions, bindings.DB),
           getScrapeStatus(createWorkerScraperDeps(bindings).db, sessions),
         ]);
         const now = Date.now();

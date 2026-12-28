@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { createLocalD1 } from "./local-d1";
-import { readCatalogManifest } from "./catalog-storage";
+import { getCatalogResponse, readCatalogManifest } from "./catalog-storage";
 import {
   abandonActiveRun,
   runScheduledScrape,
@@ -38,7 +38,7 @@ describe("D1-backed catalog scraper", () => {
     const options = { sessions: ["20269"] };
     expect((await runScheduledScrape(options, deps))?.status).toBe("running");
     expect((await runScheduledScrape(options, deps))?.status).toBe("complete");
-    const manifest = await readCatalogManifest(kv, options.sessions);
+    const manifest = await readCatalogManifest(kv, options.sessions, db);
     const json = await gunzip(kv.binaryStore.get(manifest!.active.key)!);
     expect(manifest?.active.uncompressedBytes).toBe(new TextEncoder().encode(json).length);
     expect(JSON.parse(json).courses).toEqual(courses);
@@ -57,6 +57,58 @@ describe("D1-backed catalog scraper", () => {
       { day: "2026-07-11", enrolled: 7 },
     ]);
     expect(await db.prepare("SELECT COUNT(*) AS n FROM enrolment_snapshots").first("n")).toBe(521);
+  });
+
+  it.each([true, false])("rejects a late KV writer after lease takeover (reset %s)", async (reset) => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const kv = new MemoryKv();
+    const sessions = ["20269"];
+    const deps = {
+      db, kv, fetchImpl: createPageFetch([makePage(makeCourses(1, 2), 2, 1)]),
+      now: () => new Date("2026-07-10T12:00:00Z"),
+    };
+    const put = kv.put.bind(kv);
+    vi.spyOn(kv, "put").mockImplementationOnce(async (key, value) => {
+      const later = () => new Date("2026-07-10T12:03:00Z");
+      if (reset) expect(await abandonActiveRun(db, sessions, later())).toBe("abandoned");
+      const successor = await runScrapeChunk({ sessions }, {
+        ...deps, now: later, fetchImpl: createPageFetch([makePage(makeCourses(1, 5), 5, 1)]),
+      });
+      expect(successor.status).toBe("complete");
+      await put(key, value);
+    });
+    expect((await runScrapeChunk({ sessions }, deps)).status).toBe("busy");
+    const response = await getCatalogResponse(kv, sessions, new Request("https://example.test/api/catalog"), db);
+    expect(response?.headers.get("etag")).toBe(reset ? 'W/"catalog-2"' : 'W/"catalog-1"');
+    expect(await response?.json()).toMatchObject({ total: reset ? 5 : 2, scrapedAt: "2026-07-10T12:03:00.000Z" });
+    expect(kv.binaryStore.size).toBe(1);
+  });
+
+  it("abandons an invalidated page without losing the snapshot or counting a failure", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const kv = new MemoryKv();
+    const sessions = ["20269"];
+    const deps = {
+      db, kv, fetchImpl: createPageFetch([makePage(makeCourses(1, 2), 2, 1)]),
+      now: () => new Date("2026-07-10T12:00:00Z"),
+      sleep: async () => undefined,
+    };
+    await runScheduledScrape({ sessions }, deps);
+    const first = await readCatalogManifest(kv, sessions, db);
+    const now = () => new Date("2026-07-10T17:00:00Z");
+    const result = await runScheduledScrape({ sessions }, {
+      ...deps, now, fetchImpl: createPageFetch([
+        makePage(makeCourses(1, 20), 25, 1), makePage([], 0, 2),
+      ]),
+    });
+    expect(result).toMatchObject({ status: "abandoned", cursor: null });
+    expect(await db.prepare("SELECT status, failure_count FROM scrape_runs WHERE id = 2").first())
+      .toEqual({ status: "abandoned", failure_count: 0 });
+    expect(await readCatalogManifest(kv, sessions, db)).toEqual(first);
+    expect((await runScheduledScrape({ sessions }, { ...deps, now }))?.status).toBe("complete");
+    const latest = await readCatalogManifest(kv, sessions, db);
+    expect(latest?.previous).toEqual(first?.active);
+    expect(latest?.active.etag).toBe("catalog-3");
   });
 
   it("retries a short page without publishing a truncated catalogue", async () => {
@@ -107,7 +159,7 @@ describe("D1-backed catalog scraper", () => {
       });
       expect(fetchImpl).toHaveBeenCalledTimes(1);
       expect(db.runs.get(1)?.status).toBe("complete");
-      const manifest = await readCatalogManifest(kv, sessions);
+      const manifest = await readCatalogManifest(kv, sessions, db);
       const json = await gunzip(kv.binaryStore.get(manifest!.active.key)!);
       expect(JSON.parse(json).courses).toEqual(courses);
     },
@@ -132,7 +184,7 @@ describe("D1-backed catalog scraper", () => {
     expect(second.status).toBe("complete");
     expect(db.runs.get(1)?.status).toBe("complete");
 
-    const manifest = await readCatalogManifest(kv, sessions);
+    const manifest = await readCatalogManifest(kv, sessions, db);
     expect(manifest?.active).toMatchObject({ total: 25, encoding: "gzip" });
     const compressed = kv.binaryStore.get(manifest!.active.key);
     expect(compressed?.byteLength).toBeGreaterThan(0);
@@ -446,7 +498,7 @@ describe("D1-backed catalog scraper", () => {
     expect((JSON.parse(row!.data_json) as Course).sections[0]?.currentEnrolment).toBe(
       99,
     );
-    const manifest = await readCatalogManifest(kv, ["20269"]);
+    const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(
       await gunzip(kv.binaryStore.get(manifest!.active.key)!),
     ) as { courses: Course[] };
@@ -526,7 +578,7 @@ describe("D1-backed catalog scraper", () => {
 
     deps.now = () => new Date(attemptedAt);
     expect((await runScrapeChunk({ sessions }, deps)).status).toBe("complete");
-    const manifest = await readCatalogManifest(kv, sessions);
+    const manifest = await readCatalogManifest(kv, sessions, db);
     const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));
     expect(catalog.courses).toEqual(courses);
   });
@@ -552,7 +604,7 @@ describe("D1-backed catalog scraper", () => {
       { divisions: ["ARTSC"], page: 2 },
       { divisions: ["ARTSC", "APSC"], page: 1 },
     ]);
-    const manifest = await readCatalogManifest(kv, ["20269"]);
+    const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));
     expect(catalog.courses).toEqual([makeCourse(1), engineering]);
   });
@@ -573,7 +625,7 @@ describe("D1-backed catalog scraper", () => {
     const deps = makeDeps(db, kv, fetchImpl);
     await runScrapeChunk({ sessions: ["20269"], maxPages: 1 }, deps);
     await runScrapeChunk({ sessions: ["20269"], maxPages: 1 }, deps);
-    const manifest = await readCatalogManifest(kv, ["20269"]);
+    const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(
       await gunzip(kv.binaryStore.get(manifest!.active.key)!),
     ) as { divisionalEnrolmentIndicators: DivisionalEnrolmentIndicators };
@@ -746,6 +798,9 @@ class MemoryStatement implements ScraperStatement {
       await this.db.beforeActiveRunRead?.();
       return (this.findRuns(String(this.values[0]), "running")[0] ?? null) as T | null;
     }
+    if (query.startsWith("SELECT catalog_manifest FROM scrape_runs")) {
+      return (this.findRuns(String(this.values[0]), "complete").find((run) => run.catalog_manifest) ?? null) as T | null;
+    }
     if (query.startsWith("SELECT * FROM scrape_runs WHERE sessions = ? AND status = 'complete'")) {
       return (this.findRuns(String(this.values[0]), "complete")[0] ?? null) as T | null;
     }
@@ -890,16 +945,17 @@ class MemoryStatement implements ScraperStatement {
       return d1Result<T>([], 1);
     }
     if (query.startsWith("UPDATE scrape_runs SET finished_at = ?, pages_done = ?")) {
-      const run = this.requireRun(Number(this.values[3]));
+      const run = this.requireRun(Number(this.values[4]));
       if (
         run.status !== "running" ||
-        run.lease_expires_at !== String(this.values[4])
+        run.lease_expires_at !== String(this.values[5])
       ) {
         return d1Result<T>([], 0);
       }
       run.finished_at = String(this.values[0]);
       run.pages_done = Number(this.values[1]);
       run.total_pages = Number(this.values[2]);
+      run.catalog_manifest = this.values[3] as string | null;
       run.status = "complete";
       run.lease_expires_at = null;
       return d1Result<T>([], 1);

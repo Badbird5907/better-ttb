@@ -1,3 +1,4 @@
+import { compactEngineeringCheck } from "@better-ttb/shared";
 import { workspaceStorage } from "@/lib/demo/mode";
 import {
   isEngineeringProgram,
@@ -182,7 +183,9 @@ function clauseKeysByProgram(
       // Engineering row numbers cannot be mapped to a requirement safely.
       let clauseKeys = dedupeStrings(keys);
       if (kind === "manual" && isEngineeringProgram(programId)) {
-        clauseKeys = clauseKeys.filter((key) => !/^\d+\.\d+$/.test(key));
+        clauseKeys = dedupeStrings(
+          clauseKeys.filter((key) => !/^\d+\.\d+$/.test(key)).map(compactEngineeringCheck),
+        );
       }
 
       if (clauseKeys.length > 0) {
