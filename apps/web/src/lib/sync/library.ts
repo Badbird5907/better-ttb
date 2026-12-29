@@ -16,7 +16,8 @@ import {
   type Plan,
 } from "@/stores/plan";
 
-export const LIBRARY_VERSION = 1;
+/** 2 added breadth answers that split a full credit between two categories. */
+export const LIBRARY_VERSION = 2;
 
 /**
  * Everything an account syncs. What a device is looking at (the open plan, the

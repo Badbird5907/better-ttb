@@ -21,6 +21,7 @@ function course(
     name: info.name ?? code,
     maxCredit: code.includes("Y") ? 1 : 0.5,
     primaryFull: info.full ?? false,
+    primaryTeachMethod: "LEC",
     breadths: [],
     sections: [
       {
