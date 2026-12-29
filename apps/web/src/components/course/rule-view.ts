@@ -98,7 +98,7 @@ export function courseEvidence(
   status: EligibilityStatus,
   timing?: Extract<ReqNode, { type: "course" }>["timing"],
 ): string | undefined {
-  const deadline = timing === "prior" ? "Complete beforehand" : timing === "concurrent" ? "Take concurrently" : undefined;
+  const deadline = timing === "prior" ? "Complete beforehand" : timing === "concurrent" && status !== "review" ? "Take concurrently" : undefined;
   const grade = context.completed[code];
   const terms = context.planned.filter((entry) => entry.courseCode === code)
     .map((entry) => SECTION_LABELS[entry.sectionCode]);

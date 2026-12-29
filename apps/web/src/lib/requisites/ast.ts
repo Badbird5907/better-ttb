@@ -42,6 +42,8 @@ export type ReqNode = RuleAnnotations & (
       minGrade?: number; // percent, e.g. 70
       /** Overrides the field default for this course alone. */
       timing?: "prior" | "concurrent";
+      /** A different requirement applies if the student already passed this course. */
+      afterCompletion?: string;
     }
   // A labelled group stays together, e.g. a particular audience or a shared mark.
   | { type: "and"; children: ReqNode[]; label?: string; minAverage?: number }

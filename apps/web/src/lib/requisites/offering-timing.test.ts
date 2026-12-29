@@ -41,7 +41,10 @@ describe("explicit deadlines on individual courses", () => {
     expect(check(course, done).status).toBe("missing");
     expect(check(course, done, [pin("DRM220Y1", "Y")]).status).toBe("on-track");
     expect(check(course, done, [pin("DRM220Y1", "S")]).status).toBe("missing");
-    expect(check(course, done + " DRM220Y1")).toMatchObject({ status: "review", reasons: [expect.stringContaining("Group A")] });
+    const prior = done + " DRM220Y1";
+    expect(check(course, prior)).toMatchObject({ status: "review", reasons: ["any course from Group A"], options: [] });
+    expect(check(course, prior, [pin("DRM220Y1", "Y")]).status).toBe("review");
+    expect(check(course, done).requirements.coreq.notes).toContain(course.cmCourseInfo!.corequisitesText);
     expect(check(course, done, [], false, false).status).toBe("review");
   });
 

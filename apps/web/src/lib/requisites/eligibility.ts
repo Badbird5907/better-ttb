@@ -124,6 +124,10 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
 
   function check(node: ReqNode, concurrent: boolean): RuleResult {
     if (node.type === "course" && node.timing === "concurrent") {
+      if (node.afterCompletion && Object.hasOwn(earlier, node.code)) return result("review", [node.afterCompletion]);
+      if (node.afterCompletion && !historyComplete) {
+        return result("review", [`Check whether you completed ${node.code} and need ${node.afterCompletion}.`]);
+      }
       // An earlier pass cannot prove enrolment at the start of this offering.
       const enrolled = context.planned.some(({ courseCode, sectionCode, previousYear }) =>
         !previousYear && courseCode === node.code && (sectionCode === "Y" ||

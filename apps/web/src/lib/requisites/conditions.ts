@@ -54,16 +54,16 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
       corequisitesText: kind === "prereq" && !exempt ? info?.corequisitesText : null,
     });
     let root = parsed.root;
+    const details = [...parsed.notes, ...extra.source];
     if (kind === "coreq" && root) {
       if (notes.concurrentOnly.size) root = mapCourses(root, (item) =>
         notes.concurrentOnly.has(item.code) ? { ...item, timing: "concurrent" } : item);
-      const fallback = root.type === "text" && root.text.match(CONDITIONAL_FALLBACK);
-      if (fallback && root.type === "text") {
-        const code = fallback[1]!;
-        root = { type: "or", children: [
-          { type: "course", code, timing: "concurrent" },
-          { type: "and", children: [{ type: "course", code, timing: "prior" }, root] },
-        ] };
+      if (root.type === "text") {
+        const fallback = root.text.match(CONDITIONAL_FALLBACK);
+        if (fallback) {
+          details.push(root.text);
+          root = { type: "course", code: fallback[1]!, timing: "concurrent", afterCompletion: fallback[2]! };
+        }
       }
     }
     if (kind === "prereq") {
@@ -83,11 +83,10 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
       if (root && notes.alongside.size) root = alongsideOptions(root, notes.alongside);
       if (root && exempt) root = { type: "or", children: [{ ...root, exceptFaculties }] };
     }
-    const details = [...parsed.notes, ...extra.source];
     if (exempt) details.push(...exemptions.map((statement) => statement.text));
     if (root) root = annotate(root);
     if (root === parsed.root && details.length === parsed.notes.length) return parsed;
-    const confidence = containsTextLeaf(root)
+    const confidence = containsTextLeaf(root) || (root?.type === "course" && root.afterCompletion)
       ? (containsStructuralLeaf(root) ? "partial" : "none")
       : parsed.confidence;
     const added = kind === "prereq" && notes.admissions.length ? collectCourseCodes(root) : [];

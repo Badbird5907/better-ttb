@@ -68,7 +68,7 @@ export function admissionNote(sentence: string, host: string, prerequisite: stri
 
 /** Program membership is unknown. It qualifies only the named option. */
 export function scopeProgram(root: ReqNode, note: Extract<AdmissionNote, { audience: string }>): ReqNode {
-  const audience = text(`Only for ${note.audience}`);
+  const audience = text(`Only for ${note.audience.replace(/^Students /, "students ")}`);
   if (note.kind === "companion") {
     return mapCourses(root, (item) => item.code !== note.code ? item : {
       type: "or", children: [item, { type: "and", children: [{ ...item, timing: "concurrent" }, audience] }],

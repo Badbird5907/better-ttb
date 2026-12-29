@@ -19,20 +19,21 @@ const context = {
   completed: { BIOB90H3: 85, BIOC12H3: 90 }, historyComplete: true, planned: [], permissions: new Set<string>(),
 };
 
-async function show(course: Course, kind: "prereq" | "coreq", verify: (details: HTMLElement, path: HTMLElement) => void) {
+async function show(course: Course, kind: "prereq" | "coreq", verify: (details: HTMLElement, path: HTMLElement) => void | Promise<void>) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(eligibility, "useEligibilityContext").mockReturnValue(context);
   const host = document.createElement("div");
   const root = createRoot(host);
   const check = checkCourse(course, buildRequisiteGraph([course]), context);
+  const html = course.cmCourseInfo?.[kind === "prereq" ? "prerequisitesText" : "corequisitesText"] ?? null;
   try {
     await React.act(() => root.render(
       <TooltipProvider>
-        <div><RequisiteView check={check} kind={kind} title="Rules" html={course.cmCourseInfo?.[kind === "prereq" ? "prerequisitesText" : "corequisitesText"] ?? null} /></div>
+        <div><RequisiteView check={check} kind={kind} title="Rules" html={html} /></div>
         <div><CoursePathView code={course.code} courses={[course]} /></div>
       </TooltipProvider>,
     ));
-    verify(host.children[0] as HTMLElement, host.children[1] as HTMLElement);
+    await verify(host.children[0] as HTMLElement, host.children[1] as HTMLElement);
   } finally {
     await React.act(() => root.unmount());
     vi.restoreAllMocks();
@@ -60,12 +61,29 @@ it("MGT325H5 distinguishes the prior exemption in both views", async () => {
     code: "MGT325H5", sectionCode: "F", cmCourseInfo: {
       corequisitesText: "<p>MGT321H5 and MGT322H5* and MGT323H5</p><p>*Students who have completed MGT225H5 do not require MGT322H5 as corequisite or prerequisite.</p>",
     },
-  } as Course;
+  } as unknown as Course;
   await show(course, "coreq", (details, path) => {
     for (const view of [details, path]) {
       expect(view.textContent).toContain("Complete beforehand");
       expect(view.textContent).not.toContain("Complete beforehand or take together");
       expect(view.textContent).toContain("MGT225H5");
+    }
+  });
+});
+
+it("keeps HLTA20H3's substitute visible beside the original school prerequisite", async () => {
+  const note = "Students that have not taken Grade 12 Biology must enroll and successfully pass BIOA11H3 before enrolling in HLTA20H3.";
+  const course = {
+    code: "HLTA20H3", sectionCode: "S", cmCourseInfo: { prerequisitesText: "Grade 12 Biology", note },
+  } as unknown as Course;
+  await show(course, "prereq", async (details, path) => {
+    for (const view of [details, path]) {
+      expect(view.textContent).toContain(note);
+      const original = view.querySelector<HTMLButtonElement>('button[aria-label^="Show original"]');
+      expect(original).toBeTruthy();
+      await React.act(() => original!.click());
+      expect(view.textContent).toContain(note);
+      expect(view.textContent).toContain("Grade 12 Biology");
     }
   });
 });
