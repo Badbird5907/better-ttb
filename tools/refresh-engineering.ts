@@ -3,7 +3,8 @@
  * The curriculum, elective catalogues and sample schedules all use the same
  * six-column tables. Only positively identified curriculum rows are mandatory.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { keepCheckKeys } from "../packages/shared/src/check-keys";
 import type {
   DegreeProgram,
   ProgramCatalog,
@@ -1267,6 +1268,9 @@ function toProgram(a: Attributes): DegreeProgram {
 const programs = (await download()).map(toProgram).sort((a, b) => a.id.localeCompare(b.id));
 if (programs.length < 47 || new Set(programs.map((p) => p.id)).size !== programs.length)
   throw new Error("Incomplete or duplicate Engineering program data");
+// Students' manual checks were saved against the catalogue that ships today.
+const shipped = JSON.parse(await readFile(output, "utf8")) as ProgramCatalog;
+const fresh = keepCheckKeys(shipped.programs, programs);
 const metadata: Omit<ProgramCatalog, "programs"> = {
   version: 1,
   scrapedAt: new Date().toISOString(),
@@ -1278,3 +1282,5 @@ await writeFile(
   JSON.stringify(metadata).slice(0, -1) + ',"programs":[\n' + lines.join(",\n") + "\n]}\n",
 );
 console.log(`Wrote ${programs.length} programs to ${output.pathname}`);
+if (fresh > 0)
+  console.log(`${fresh} requirements are new or reworded; saved checks on the old wording won't apply`);

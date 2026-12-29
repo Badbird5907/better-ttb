@@ -97,6 +97,23 @@ function strip(completion: ProgramCompletion) {
 }
 
 describe("saved checks", () => {
+  // `saved-checks.json` has the key and a hash of the wording of every rule a
+  // student could tick when these catalogues first shipped. A refresh can retire
+  // a key, but a tick must never end up on a different rule.
+  it("never move to another rule in the current calendars", () => {
+    const shipped: Record<string, string> = readJson("./__fixtures__/saved-checks.json");
+    const moved = [...current, ...engineering].flatMap(({ id, completion }) => {
+      const wording = new Map(completion?.sections.flatMap((section, i) =>
+        section.clauses.map((clause, j) => [clause.checkKey ?? `${i}.${j}`, clause.text] as const)));
+      return (shipped[id]?.split(" ") ?? []).filter((saved) => {
+        const [key, hash] = saved.split("=") as [string, string];
+        const text = wording.get(key);
+        return text !== undefined && createHash("sha256").update(text).digest("hex").slice(0, 6) !== hash;
+      }).map((saved) => `${id} ${saved}`);
+    });
+    expect(moved).toEqual([]);
+  });
+
   // Students' manual checks in past calendars are saved by the position of the
   // rule. If a hash changes, find the rows that moved: they lose their checks.
   it.each(archives)("stay on the same rules in $year", ({ year, programs }) => {
