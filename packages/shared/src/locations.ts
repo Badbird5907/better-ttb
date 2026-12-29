@@ -6,21 +6,33 @@ export const UNKNOWN_LOCATION_LABEL = "TBA";
 type MeetingBuildingLocation = Pick<
   MeetingBuilding,
   "buildingCode" | "buildingRoomNumber" | "buildingRoomSuffix" | "roomOptions"
->;
+> &
+  Partial<Pick<MeetingBuilding, "buildingUrl">>;
 
 /**
  * Whether a TTB building/room tuple represents a non-geographic meeting.
  *
- * TTB currently encodes an online location as building code `ON` plus room
- * number `LINE`. Normalizing the tuple instead of checking only the code keeps
- * a future physical `ON` building from being discarded accidentally.
+ * TTB encodes an online location as building code `ON` plus room number `LINE`,
+ * but often publishes every room number blank, leaving a bare `ON`. A room or a
+ * campus map link still marks a real building, should one ever use that code.
  */
 export function isNonGeographicMeetingBuilding(building: MeetingBuildingLocation): boolean {
   const location = `${building.buildingCode}${building.buildingRoomNumber}${building.buildingRoomSuffix}`
     .replace(/[^a-z0-9]/gi, "")
     .toUpperCase();
 
-  return location === "ONLINE";
+  return location === "ONLINE" || (location === "ON" && !building.buildingUrl);
+}
+
+/**
+ * A meeting's room, such as "301" or "101A". TTB can publish the suffix alone,
+ * which names no room and would read as part of the building code ("WEC").
+ */
+export function meetingRoomNumber(
+  building: Pick<MeetingBuilding, "buildingRoomNumber" | "buildingRoomSuffix">,
+): string {
+  const number = building.buildingRoomNumber.trim();
+  return number ? `${number}${building.buildingRoomSuffix}`.trim() : "";
 }
 
 /**
@@ -67,7 +79,7 @@ export function meetingLocationLabel(
   }
 
   const code = building.buildingCode.trim();
-  const room = `${building.buildingRoomNumber}${building.buildingRoomSuffix}`.trim();
+  const room = meetingRoomNumber(building);
 
   if (code || room) {
     return `${code}${code && room ? separator : ""}${room}`;

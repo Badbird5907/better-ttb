@@ -22,6 +22,7 @@ import * as React from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCredits } from "@/lib/credits";
 import {
+  collectCourseCodes,
   isCourseNode,
   isCreditsNode,
   isGroupNode,
@@ -29,20 +30,22 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "@/lib/requisites/ast";
+import { pathOffering, ruleStatus } from "@/components/course/rule-view";
+import { courseRequirements } from "@/lib/requisites/conditions";
+import { forFaculty } from "@/lib/requisites/eligibility";
+import type { EligibilityContext } from "@/lib/requisites/eligibility-types";
+import { useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import {
   ancestors,
+  coursesInWording,
+  type ReqEdge,
   descendants,
   type EdgeKind,
   type RequisiteGraph,
 } from "@/lib/requisites/graph";
-import {
-  courseStatus,
-  evaluateReq,
-  type CompletedCourses,
-} from "@/lib/requisites/satisfies";
-import { preferredOffering } from "@/lib/requisites/use-graph";
+import { extractCourseCodes } from "@/lib/requisites/parse";
+import { courseStatus } from "@/lib/requisites/satisfies";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
 
 // elk needs concrete dimensions before it can lay anything out, so every node
 // type has a fixed footprint that matches the CSS below.
@@ -116,15 +119,15 @@ function PrereqGraphInner({
   onFocusCourse,
 }: PrereqGraphProps) {
   const { fitView } = useReactFlow();
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const context = useEligibilityContext();
   const [layout, setLayout] = React.useState<{
     nodes: FlowNode[];
     edges: FlowEdge[];
   } | null>(null);
 
   const raw = React.useMemo(
-    () => buildFlowGraph(graph, focusCode, depth, kinds, completed),
-    [graph, focusCode, depth, kinds, completed],
+    () => buildFlowGraph(graph, focusCode, depth, kinds, context),
+    [graph, focusCode, depth, kinds, context],
   );
 
   React.useEffect(() => {
@@ -251,15 +254,29 @@ interface RawGraph {
   edges: FlowEdge[];
 }
 
-function buildFlowGraph(
+export function buildFlowGraph(
   graph: RequisiteGraph,
   focusCode: string,
   depth: number,
   kinds: EdgeKind[],
-  completed: CompletedCourses,
+  context: EligibilityContext,
 ): RawGraph {
-  const opts =
-    depth === Number.POSITIVE_INFINITY ? { kinds } : { depth, kinds };
+  // The shared graph indexes every faculty. Restrict traversal as well as
+  // the rendered gates so a hidden route cannot leave disconnected courses.
+  const pinned = new Map<string, ReturnType<typeof courseRequirements>>();
+  for (const { courseCode } of context.planned) {
+    const course = pathOffering(graph.nodes.get(courseCode)?.offerings ?? [], context);
+    if (course) pinned.set(courseCode, courseRequirements(course, graph));
+  }
+  function includeEdge({ from, to, kind }: ReqEdge) {
+    const selected = pinned.get(to);
+    if (!selected && !context.faculty) return true;
+    const parsed = (selected ?? graph.nodes.get(to)?.requisites)?.[kind];
+    if (!parsed?.root) return !!parsed?.ruleCodes.includes(from);
+    const root = context.faculty ? forFaculty(parsed.root, context.faculty) : parsed.root;
+    return !!root && (collectCourseCodes(root).includes(from) || coursesInWording(parsed).includes(from));
+  }
+  const opts = { depth, kinds, includeEdge };
   const anc = ancestors(graph, focusCode, opts);
   const desc = descendants(graph, focusCode, opts);
 
@@ -268,6 +285,7 @@ function buildFlowGraph(
   const edges: FlowEdge[] = [];
   const seenCourse = new Set<string>();
   let gateId = 0;
+  const { completed } = context;
 
   const addCourseNode = (code: string): void => {
     if (seenCourse.has(code)) {
@@ -276,7 +294,7 @@ function buildFlowGraph(
     seenCourse.add(code);
 
     const node = graph.nodes.get(code);
-    const offering = node ? preferredOffering(node.offerings) : null;
+    const offering = node ? pathOffering(node.offerings, context) : null;
 
     nodes.push({
       id: courseId(code),
@@ -308,42 +326,40 @@ function buildFlowGraph(
   for (const code of included) {
     const node = graph.nodes.get(code);
 
-    if (!node || !node.inCatalog) {
-      continue;
-    }
+    const course = node && pathOffering(node.offerings, context);
+    if (!course) continue;
+    const requirements = pinned.get(code) ?? courseRequirements(course, graph);
 
-    for (const kind of ["prereq", "coreq", "recprep"] as EdgeKind[]) {
-      if (!enabledKinds.has(kind)) {
+    for (const kind of enabledKinds) {
+      const parsed = requirements[kind];
+      const root = context.faculty && parsed.root ? forFaculty(parsed.root, context.faculty) : parsed.root;
+      if (parsed.confidence === "none" || !root) {
         continue;
       }
 
-      const parsed = node.requisites[kind];
+      const inWording = coursesInWording(parsed).filter((named) => named !== code);
 
-      if (!parsed || parsed.confidence === "none" || !parsed.root) {
-        continue;
-      }
-
-      // Only expand this AST when at least one of its course leaves is in the
+      // Only expand this AST when at least one of its courses is in the
       // visible ancestor set for this course; otherwise it belongs to a
       // descendant course further down and would explode the graph.
-      if (!astTouchesIncluded(parsed.root, included, code)) {
+      if (
+        code !== focusCode &&
+        ![...collectCourseCodes(root), ...inWording].some((named) => named !== code && included.has(named))
+      ) {
         continue;
       }
 
-      const emit = renderReqTree(
-        parsed.root,
+      renderReqTree(
+        root,
         courseId(code),
         kind,
-        included,
-        code,
+        new Set(inWording),
         nodes,
         edges,
         addCourseNode,
         () => `gate-${code}-${kind}-${gateId++}`,
-        completed,
+        (rule) => ruleStatus(rule, { course, graph, context, kind }) === "met",
       );
-
-      void emit;
     }
   }
 
@@ -356,7 +372,7 @@ function buildFlowGraph(
     const outgoing = graph.edgesFrom.get(code) ?? [];
 
     for (const edge of outgoing) {
-      if (!enabledKinds.has(edge.kind) || !included.has(edge.to)) {
+      if (!enabledKinds.has(edge.kind) || !included.has(edge.to) || !includeEdge(edge)) {
         continue;
       }
 
@@ -390,37 +406,36 @@ function buildFlowGraph(
 /**
  * Render a requisite AST as gate + course/req nodes feeding into `targetId`.
  * Collapses trivial single-course requirements to a direct course->course edge
- * (no gate). Returns nothing; mutates the node/edge arrays.
+ * (no gate). Courses that are only named in wording feed the node showing it.
+ * Returns nothing; mutates the node/edge arrays.
  */
 function renderReqTree(
   root: ReqNode,
   targetId: string,
   kind: EdgeKind,
-  included: Set<string>,
-  ownerCode: string,
+  inWording: ReadonlySet<string>,
   nodes: FlowNode[],
   edges: FlowEdge[],
   addCourseNode: (code: string) => void,
   nextGateId: () => string,
-  completed: CompletedCourses,
+  satisfied: (node: ReqNode) => boolean,
 ): void {
-  // The producer connects into `targetId`. Returns the source node id to wire.
-  const walk = (current: ReqNode): string | null => {
+  // The producer connects into `targetId`. Returns the source node to wire.
+  const walk = (current: ReqNode): { id: string; minGrade?: number | undefined } | null => {
     if (isCourseNode(current)) {
       addCourseNode(current.code);
-      return courseId(current.code);
+      return { id: courseId(current.code), minGrade: current.minGrade };
     }
 
-    if (isCreditsNode(current)) {
+    if (isCreditsNode(current) || isTextNode(current)) {
       const id = nextGateId();
-      nodes.push(reqFlowNode(id, current.raw, evaluateReq(current, completed) === "met"));
-      return id;
-    }
-
-    if (isTextNode(current)) {
-      const id = nextGateId();
-      nodes.push(reqFlowNode(id, current.text));
-      return id;
+      const text = isTextNode(current) ? current.text : current.raw;
+      nodes.push(reqFlowNode(id, text, satisfied(current)));
+      for (const code of extractCourseCodes(text).filter((named) => inWording.has(named))) {
+        addCourseNode(code);
+        edges.push(makeEdge(`${courseId(code)}->${id}`, courseId(code), id, kind));
+      }
+      return { id };
     }
 
     if (isGroupNode(current)) {
@@ -432,58 +447,29 @@ function renderReqTree(
       }
 
       const gateId = nextGateId();
-      nodes.push(gateFlowNode(gateId, current, completed));
+      nodes.push(gateFlowNode(gateId, current, satisfied(current)));
 
       for (const child of children) {
-        const childId = walk(child);
+        const source = walk(child);
 
-        if (childId) {
-          edges.push(makeEdge(`${childId}->${gateId}`, childId, gateId, kind));
+        if (source) {
+          edges.push(makeEdge(`${source.id}->${gateId}`, source.id, gateId, kind, source.minGrade));
         }
       }
 
-      return gateId;
+      return { id: gateId };
     }
 
     return null;
   };
 
-  const rootSource = walk(root);
+  const source = walk(root);
 
-  if (rootSource) {
+  if (source) {
     edges.push(
-      makeEdge(`${rootSource}->${targetId}:${kind}`, rootSource, targetId, kind),
+      makeEdge(`${source.id}->${targetId}:${kind}`, source.id, targetId, kind, source.minGrade),
     );
   }
-
-  void included;
-  void ownerCode;
-}
-
-function astTouchesIncluded(
-  root: ReqNode,
-  included: Set<string>,
-  ownerCode: string,
-): boolean {
-  let touches = false;
-
-  const walk = (node: ReqNode): void => {
-    if (touches) {
-      return;
-    }
-    if (isCourseNode(node)) {
-      if (node.code !== ownerCode && included.has(node.code)) {
-        touches = true;
-      }
-      return;
-    }
-    if (isGroupNode(node)) {
-      node.children.forEach(walk);
-    }
-  };
-
-  walk(root);
-  return touches;
 }
 
 function edgeExpressedByGate(
@@ -525,7 +511,7 @@ function reqFlowNode(id: string, text: string, satisfied = false): FlowNode {
 function gateFlowNode(
   id: string,
   group: Extract<ReqNode, { type: "and" | "or" | "nOf" }>,
-  completed: CompletedCourses,
+  satisfied: boolean,
 ): FlowNode {
   return {
     id,
@@ -535,7 +521,7 @@ function gateFlowNode(
       kind: "gate",
       gate: group.type,
       label: gateLabel(group),
-      satisfied: evaluateReq(group, completed) === "met",
+      satisfied,
     },
   };
 }
@@ -545,9 +531,11 @@ function gateLabel(group: Extract<ReqNode, { type: "and" | "or" | "nOf" }>): str
     return "ALL";
   }
   if (group.type === "or") {
+    if (group.children.every((child) => child.faculties || child.exceptFaculties)) return "By faculty";
     return "1 of";
   }
-  return `${group.n} of`;
+  // The gate is too narrow for "1.0 credit from".
+  return group.credits === undefined ? `${group.n} of` : `${formatCredits(group.credits)} cr`;
 }
 
 function makeEdge(

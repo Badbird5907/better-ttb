@@ -1,20 +1,24 @@
 import { Link } from "@tanstack/react-router";
-import type { Course } from "@better-ttb/shared";
-import { ArrowRight, Check, CircleAlert, Network } from "lucide-react";
+import { courseCreditWeight, type Course, type SectionCode } from "@better-ttb/shared";
+import { ArrowRight, Check, Network } from "lucide-react";
 import * as React from "react";
 
-import { useInProgressCourses } from "@/lib/degree/in-progress";
-import type { ParsedRequisite, ReqNode } from "@/lib/requisites/ast";
-import { creditProgress } from "@/lib/requisites/credits";
-import { collectCourseLeaves, type RequisiteGraph } from "@/lib/requisites/graph";
+import { formatCredits } from "@/lib/credits";
+import { EligibilitySummary, StatusBadge } from "@/components/course/eligibility-summary";
+import { RequisiteNotes } from "@/components/course/requisite-tree";
+import { RequisiteSection, RequisiteView } from "@/components/course/requisite-view";
 import {
-  courseStatus,
-  evaluateReq,
-  type CompletedCourses,
-  type ReqStatus,
-} from "@/lib/requisites/satisfies";
-import { preferredOffering, useRequisiteGraph } from "@/lib/requisites/use-graph";
-import { sanitizeHtml } from "@/lib/sanitize";
+  appliesTo, audienceLabel, checkCourse, courseEvidence, hasExplicitTiming, pathOffering,
+  ruleStatus, SECTION_LABELS, type CourseCheck, type RuleCheck,
+} from "@/components/course/rule-view";
+import type { CreditsNode, ReqNode } from "@/lib/requisites/ast";
+import { canEvaluateCredits, creditProgress, type CreditWeights } from "@/lib/requisites/credits";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
+import { courseRequirements } from "@/lib/requisites/conditions";
+import type { EligibilityStatus } from "@/lib/requisites/eligibility-types";
+import type { CompletedCourses } from "@/lib/requisites/satisfies";
+import { eligibilityLabel, useEligibilityContext } from "@/lib/requisites/use-eligibility";
+import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { cn } from "@/lib/utils";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
 import { Button } from "@/components/ui/button";
@@ -22,13 +26,10 @@ import { Separator } from "@/components/ui/separator";
 import { PathCourseChip } from "./path-course-chip";
 import {
   computeUnlockedCourses,
-  creditWeightFromCode,
   flattenRequirementRows,
-  formatCreditWeight,
   groupUnlocksByLevel,
   rowLabel,
   rowOptions,
-  sectionLabel,
   summarizeRows,
   type RequirementRow,
   type UnlockedCourse,
@@ -43,16 +44,16 @@ const UNLOCK_CAP = 15;
 export interface CoursePathViewProps {
   /** Focus course, e.g. "CSC236H1". */
   code: string;
+  sectionCode?: SectionCode | undefined;
   /** Catalog courses (pass `catalog.courses`). */
   courses: Course[];
   /** Re-focus the panel on another course. */
-  onOpenCourse?: ((code: string) => void) | undefined;
+  onOpenCourse?: ((code: string, sectionCode?: SectionCode) => void) | undefined;
   className?: string | undefined;
 }
 
-interface PathContextValue {
-  graph: RequisiteGraph;
-  onOpenCourse: ((code: string) => void) | undefined;
+interface PathContextValue extends RuleCheck {
+  onOpenCourse: ((code: string, sectionCode?: SectionCode) => void) | undefined;
 }
 
 const PathContext = React.createContext<PathContextValue | null>(null);
@@ -73,136 +74,83 @@ function usePathContext(): PathContextValue {
  */
 export function CoursePathView({
   code,
+  sectionCode,
   courses,
   onOpenCourse,
   className,
 }: CoursePathViewProps): React.ReactElement {
   const graph = useRequisiteGraph(courses);
-  const completed = useCompletedCoursesStore((state) => state.courses);
-  const inProgress = useInProgressCourses();
-
-  const graphNode = graph?.nodes.get(code) ?? null;
-  const offering = React.useMemo(
-    () => (graphNode ? preferredOffering(graphNode.offerings) : null),
-    [graphNode],
+  const context = useEligibilityContext();
+  const offerings = graph?.nodes.get(code)?.offerings ?? [];
+  const offering = pathOffering(offerings, context, sectionCode);
+  const check = React.useMemo(
+    () => graph && offering && checkCourse(offering, graph, context),
+    [graph, offering, context],
   );
 
-  const prereq = graphNode?.requisites.prereq ?? null;
-  const coreq = graphNode?.requisites.coreq ?? null;
-
-  const contextValue = React.useMemo<PathContextValue | null>(
-    () => (graph ? { graph, onOpenCourse } : null),
-    [graph, onOpenCourse],
-  );
-
-  const header = (
-    <PathHeader
-      code={code}
-      name={offering?.name ?? null}
-      sectionCode={offering?.sectionCode ?? null}
-      prereq={prereq}
-      completed={completed}
-      inTimetable={inProgress.set.has(code.trim().toUpperCase())}
-    />
-  );
-
-  if (contextValue === null) {
+  if (!check) {
     return (
-      <div className={cn("space-y-4", className)}>
-        {header}
-        <p className="text-sm text-muted-foreground">
-          Course catalog is still loading.
-        </p>
-      </div>
+      <p className={cn("text-sm text-muted-foreground", className)}>
+        {!graph
+          ? "Course catalog is still loading."
+          : `${code}${sectionCode ? ` · ${SECTION_LABELS[sectionCode]}` : ""} is unavailable in this catalog.`}
+      </p>
     );
   }
 
+  const key = `${code}:${check.course.sectionCode}`;
   return (
-    <PathContext.Provider value={contextValue}>
-      <div className={cn("space-y-4", className)}>
-        {header}
-
-        {graphNode === null || !graphNode.inCatalog ? (
-          <p className="text-sm text-muted-foreground">
-            {code} isn&apos;t in the Arts &amp; Science catalog, so its path
-            can&apos;t be mapped.
-          </p>
-        ) : (
-          <>
-            <Separator />
-            <BeforeZone
-              code={code}
-              prereq={prereq}
-              coreq={coreq}
-              prereqHtml={offering?.cmCourseInfo?.prerequisitesText ?? null}
-              coreqHtml={offering?.cmCourseInfo?.corequisitesText ?? null}
-              completed={completed}
-            />
-            <Separator />
-            <AfterZone
-              code={code}
-              completed={completed}
-              inProgress={inProgress.codes}
-            />
-          </>
-        )}
-      </div>
-    </PathContext.Provider>
+    <div className={cn("ph-no-capture ph-mask space-y-4 [overflow-wrap:anywhere]", className)}>
+      <PathHeader check={check} offerings={offerings} onOpenCourse={onOpenCourse} />
+      <Separator />
+      <EligibilitySummary check={check} />
+      <BeforeZone key={`before:${key}`} check={check} onOpenCourse={onOpenCourse} />
+      <Separator />
+      <AfterZone key={`after:${key}`} check={check} onOpenCourse={onOpenCourse} />
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// 1. Header
-// ---------------------------------------------------------------------------
+type PathProps = {
+  check: CourseCheck;
+  onOpenCourse: CoursePathViewProps["onOpenCourse"];
+};
 
-function PathHeader({
-  code,
-  name,
-  sectionCode,
-  prereq,
-  completed,
-  inTimetable,
-}: {
-  code: string;
-  name: string | null;
-  sectionCode: Course["sectionCode"] | null;
-  prereq: ParsedRequisite | null;
-  completed: CompletedCourses;
-  inTimetable: boolean;
-}): React.ReactElement {
+function PathHeader({ check, offerings, onOpenCourse }: PathProps & { offerings: Course[] }) {
   const setCourse = useCompletedCoursesStore((state) => state.setCourse);
   const removeCourse = useCompletedCoursesStore((state) => state.removeCourse);
-
-  const isCompleted = courseStatus(code, undefined, completed) === "met";
-  const weight = creditWeightFromCode(code);
-  const term = sectionLabel(sectionCode);
-
-  const eligibility = eligibilityPill(prereq, completed);
-
-  const facts = [
-    weight === null ? null : formatCreditWeight(weight),
-    term,
-  ].filter((fact): fact is string => fact !== null);
+  const { course, context } = check;
+  const { code, name, sectionCode } = course;
+  const isCompleted = Object.hasOwn(context.completed, code);
+  const weight = course.maxCredit ?? courseCreditWeight(code);
+  const inTimetable = context.planned.some(
+    (pin) => pin.courseCode === code && pin.sectionCode === sectionCode,
+  );
 
   return (
     <header className="space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h2 className="font-mono text-base font-semibold">{code}</h2>
-        {name !== null && (
-          <span className="text-sm text-muted-foreground">{name}</span>
-        )}
+        <span className="text-sm text-muted-foreground">{name}</span>
       </div>
-
       <div className="flex flex-wrap items-center gap-2">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-            eligibility.tone,
-          )}
-        >
-          {eligibility.icon}
-          {eligibility.label}
-        </span>
+        {offerings.length > 1 && onOpenCourse ? (
+          <div role="group" aria-label="Course offering" className="flex flex-wrap gap-1">
+            {offerings.map((item) => (
+              <Button
+                type="button"
+                key={item.sectionCode}
+                size="xs"
+                variant={item.sectionCode === sectionCode ? "secondary" : "outline"}
+                aria-pressed={item.sectionCode === sectionCode}
+                onClick={() => onOpenCourse(code, item.sectionCode)}
+              >
+                {SECTION_LABELS[item.sectionCode]}
+              </Button>
+            ))}
+          </div>
+        ) : <span className="text-xs font-medium">{SECTION_LABELS[sectionCode]}</span>}
+        {weight !== null && <span className="text-xs text-muted-foreground">{formatCredits(weight)} {weight === 1 ? "credit" : "credits"}</span>}
 
         {inTimetable && !isCompleted && (
           <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-500/20 dark:text-sky-200">
@@ -210,13 +158,7 @@ function PathHeader({
           </span>
         )}
 
-        {facts.length > 0 && (
-          <span className="text-xs text-muted-foreground">
-            {facts.join(" · ")}
-          </span>
-        )}
-
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center gap-1">
           <Button
             type="button"
             variant="ghost"
@@ -262,216 +204,49 @@ const AMBER_PILL =
   "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200";
 const MUTED_PILL = "bg-muted text-muted-foreground";
 
-function eligibilityPill(
-  prereq: ParsedRequisite | null,
-  completed: CompletedCourses,
-): { label: string; tone: string; icon: React.ReactNode } {
-  const root = prereq?.root ?? null;
-
-  if (root === null) {
-    return {
-      label: "No prerequisites",
-      tone: EMERALD_PILL,
-      icon: <Check className="size-3" />,
-    };
-  }
-
-  const status = evaluateReq(root, completed);
-
-  if (status === "met") {
-    return {
-      label: "Prerequisites met",
-      tone: EMERALD_PILL,
-      icon: <Check className="size-3" />,
-    };
-  }
-
-  if (status === "unknown") {
-    return {
-      label: "Prerequisites need review",
-      tone: AMBER_PILL,
-      icon: <CircleAlert className="size-3" />,
-    };
-  }
-
-  return { label: "Prerequisites not met", tone: MUTED_PILL, icon: null };
-}
-
-// ---------------------------------------------------------------------------
-// 2. Before
-// ---------------------------------------------------------------------------
-
-function BeforeZone({
-  code,
-  prereq,
-  coreq,
-  prereqHtml,
-  coreqHtml,
-  completed,
-}: {
-  code: string;
-  prereq: ParsedRequisite | null;
-  coreq: ParsedRequisite | null;
-  prereqHtml: string | null;
-  coreqHtml: string | null;
-  completed: CompletedCourses;
-}): React.ReactElement {
-  const rows = React.useMemo(
-    () => flattenRequirementRows(prereq?.root ?? null),
-    [prereq],
-  );
-  const summary = React.useMemo(
-    () => summarizeRows(rows, completed),
-    [rows, completed],
-  );
-  const visited = React.useMemo(() => new Set([code]), [code]);
-
-  const unparseable =
-    prereq !== null && prereq.confidence === "none" && prereqHtml !== null;
-  const allMet = rows.length > 0 && summary.satisfied === summary.total;
-
+function BeforeZone({ check, onOpenCourse }: PathProps) {
+  const { course, requirements, context, result } = check;
+  const visited = new Set([course.code]);
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="text-sm font-semibold">
-          Before you can take{" "}
-          <span className="font-mono">{code}</span>
-        </h3>
-        {rows.length > 0 && !unparseable && (
-          <p className="text-xs text-muted-foreground">
-            {summary.total} requirement{summary.total === 1 ? "" : "s"} ·{" "}
-            {summary.satisfied} satisfied
-            {summary.unverified > 0 && ` · ${summary.unverified} unverified`}
-          </p>
-        )}
-      </div>
-
-      {rows.length === 0 && !unparseable ? (
-        <ReadyCallout>
-          No prerequisites listed — you can take this course.
-        </ReadyCallout>
-      ) : unparseable ? (
-        <UnparsedRequisite html={prereqHtml} />
-      ) : (
-        <>
-          {allMet && (
-            <ReadyCallout>
-              Every prerequisite is checked off — you can take this course.
-            </ReadyCallout>
-          )}
-          <RequirementList rows={rows} numbered depth={0} visited={visited} />
-        </>
-      )}
-
-      <CoreqRow coreq={coreq} coreqHtml={coreqHtml} />
-      <RequisiteNotes notes={prereq?.notes ?? []} />
+      {(["prereq", "coreq"] as const).map((kind) => {
+        const prior = kind === "prereq";
+        const parsed = requirements[kind];
+        const html = (prior ? course.cmCourseInfo?.prerequisitesText : course.cmCourseInfo?.corequisitesText) ?? null;
+        const rule = { ...check, kind, onOpenCourse };
+        const rows = flattenRequirementRows(parsed.root).filter(({ node }) => appliesTo(node, context.faculty));
+        const summary = prior && rows.length ? summarizeRows(rows, rule) : null;
+        const hasContent = rows.length > 0 || parsed.notes.length > 0;
+        return (
+          <RequisiteSection
+            key={kind}
+            title={prior ? "Prerequisites" : "Corequisites"}
+            status={result[kind].status}
+            notes={parsed.notes}
+            html={html}
+            isEmpty={!html && !hasContent}
+            available={requirements.sourceAvailable}
+          >
+            {hasContent && parsed.confidence !== "none" && (
+              <PathContext.Provider value={rule}>
+                {summary && (
+                  <p className="text-xs text-muted-foreground">
+                    {summary.total} requirement{summary.total === 1 ? "" : "s"} ·{" "}
+                    {summary.satisfied} satisfied
+                    {summary.unverified > 0 && ` · ${summary.unverified} unverified`}
+                  </p>
+                )}
+                {!prior && rows.length > 0 && !rows.some(({ node }) => hasExplicitTiming(node)) && (
+                  <p className="text-xs font-medium text-muted-foreground">Complete beforehand or take together</p>
+                )}
+                <RequirementList rows={rows} numbered={prior} depth={prior ? 0 : MAX_EXPAND_DEPTH} visited={visited} />
+                <RequisiteNotes notes={parsed.notes} />
+              </PathContext.Provider>
+            )}
+          </RequisiteSection>
+        );
+      })}
     </section>
-  );
-}
-
-function ReadyCallout({
-  children,
-}: {
-  children: React.ReactNode;
-}): React.ReactElement {
-  return (
-    <p
-      className={cn(
-        "flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium",
-        EMERALD_PILL,
-      )}
-    >
-      <Check className="size-4 shrink-0" />
-      {children}
-    </p>
-  );
-}
-
-function UnparsedRequisite({
-  html,
-}: {
-  html: string | null;
-}): React.ReactElement {
-  const sanitized = React.useMemo(() => sanitizeHtml(html), [html]);
-
-  return (
-    <div className="space-y-1.5 rounded-md border border-dashed p-3">
-      <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Couldn&apos;t break this down — original text
-      </p>
-      <div
-        className="text-sm leading-6 text-muted-foreground [&_a]:text-primary"
-        dangerouslySetInnerHTML={{ __html: sanitized }}
-      />
-    </div>
-  );
-}
-
-function CoreqRow({
-  coreq,
-  coreqHtml,
-}: {
-  coreq: ParsedRequisite | null;
-  coreqHtml: string | null;
-}): React.ReactElement | null {
-  const { graph, onOpenCourse } = usePathContext();
-  const root = coreq?.root ?? null;
-
-  const leaves = React.useMemo(() => collectCourseLeaves(root), [root]);
-  const sanitized = React.useMemo(
-    () => (leaves.length === 0 ? sanitizeHtml(coreqHtml) : ""),
-    [leaves.length, coreqHtml],
-  );
-
-  if (leaves.length === 0 && sanitized.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md bg-muted/50 px-2.5 py-2">
-      <span className="text-xs font-medium text-muted-foreground">
-        Take together:
-      </span>
-      {leaves.length > 0 ? (
-        leaves.map((leaf) => (
-          <PathCourseChip
-            key={leaf.code}
-            code={leaf.code}
-            minGrade={leaf.minGrade}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        ))
-      ) : (
-        <div
-          className="w-full text-xs text-muted-foreground [&_a]:text-primary"
-          dangerouslySetInnerHTML={{ __html: sanitized }}
-        />
-      )}
-    </div>
-  );
-}
-
-function RequisiteNotes({
-  notes,
-}: {
-  notes: readonly string[];
-}): React.ReactElement | null {
-  if (notes.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="space-y-1">
-      {notes.map((note, index) => (
-        <p
-          key={`${index}-${note.slice(0, 24)}`}
-          className="text-xs text-muted-foreground"
-        >
-          {note}
-        </p>
-      ))}
-    </div>
   );
 }
 
@@ -523,8 +298,8 @@ function RequirementRowView({
   depth: number;
   visited: ReadonlySet<string>;
 }): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
-  const status = evaluateReq(row.node, completed);
+  const rule = usePathContext();
+  const status = ruleStatus(row.node, rule);
 
   return (
     <li className="flex items-start gap-2">
@@ -543,7 +318,7 @@ function StepMarker({
 }: {
   index: number;
   numbered: boolean;
-  status: ReqStatus;
+  status: EligibilityStatus;
 }): React.ReactElement {
   if (!numbered) {
     return (
@@ -563,7 +338,7 @@ function StepMarker({
         "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
         status === "met"
           ? EMERALD_PILL
-          : status === "unknown"
+          : status === "review" || status === "grade-pending"
             ? AMBER_PILL
             : MUTED_PILL,
       )}
@@ -604,37 +379,10 @@ function RowBody({
     );
   }, []);
 
-  const options = rowOptions(node);
-  const label = rowLabel(node);
-
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
-        {label !== null && (
-          <span className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-            {label}
-          </span>
-        )}
-        {options === null ? (
-          <OptionView
-            node={node}
-            depth={depth}
-            visited={visited}
-            expanded={expanded}
-            onToggle={toggle}
-          />
-        ) : (
-          options.map((option, index) => (
-            <OptionView
-              key={`${index}:${option.type}`}
-              node={option}
-              depth={depth}
-              visited={visited}
-              expanded={expanded}
-              onToggle={toggle}
-            />
-          ))
-        )}
+        <OptionView node={node} depth={depth} visited={visited} expanded={expanded} onToggle={toggle} topLevel />
       </div>
 
       {expanded.map((code) => (
@@ -645,6 +393,7 @@ function RowBody({
 }
 
 function OptionView({
+  topLevel,
   node,
   depth,
   visited,
@@ -654,74 +403,77 @@ function OptionView({
   node: ReqNode;
   depth: number;
   visited: ReadonlySet<string>;
+  topLevel?: boolean;
   expanded: readonly string[];
   onToggle: (code: string) => void;
-}): React.ReactElement {
-  const { graph, onOpenCourse } = usePathContext();
-  const completed = useCompletedCoursesStore((state) => state.courses);
+}): React.ReactElement | null {
+  const rule = usePathContext();
+  const { graph, onOpenCourse, context } = rule;
+  if (!appliesTo(node, context.faculty)) return null;
+  const status = ruleStatus(node, rule);
+  const audience = audienceLabel(node);
+  const heading = audience && <strong className="text-xs">{audience}</strong>;
 
   if (node.type === "course") {
-    const status = courseStatus(node.code, node.minGrade, completed);
-    const expandable = canExpand(graph, node.code, status, visited, depth);
-
+    const expandable = canExpand(rule, node.code, status, visited, depth);
     return (
-      <PathCourseChip
-        code={node.code}
-        minGrade={node.minGrade}
-        graph={graph}
-        onOpenCourse={onOpenCourse}
-        expandable={expandable}
-        expanded={expanded.includes(node.code)}
-        onToggleExpanded={
-          expandable ? () => onToggle(node.code) : undefined
-        }
-      />
+      <>
+        {heading}
+        <PathCourseChip
+          code={node.code}
+          minGrade={node.minGrade}
+          eligibility={status}
+          annotation={courseEvidence(node.code, context, status, node.timing)}
+          graph={graph}
+          onOpenCourse={onOpenCourse}
+          expandable={expandable}
+          expanded={expanded.includes(node.code)}
+          onToggleExpanded={expandable ? () => onToggle(node.code) : undefined}
+        />
+      </>
     );
   }
 
-  if (node.type === "credits" || node.type === "text") {
-    const text = node.type === "credits" ? node.raw : node.text;
-    const progress = node.type === "credits" ? creditProgress(node.raw, completed) : null;
-    if (progress) {
-      return (
-        <span className="inline-flex flex-wrap items-center gap-1.5 text-sm">
-          {text}
-          <span
-            className={cn(
-              "rounded-full px-1.5 text-[11px] font-medium",
-              progress.met ? EMERALD_PILL : MUTED_PILL,
-            )}
-          >
-            {progress.earned !== null
-              ? `${progress.earned.toFixed(1)} earned`
-              : progress.met ? "Satisfied" : "Not met"}
-          </span>
-        </span>
-      );
-    }
-
+  if (node.type === "credits") {
     return (
-      <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground italic">
-        {text}
-        <span className="rounded-full bg-muted px-1.5 text-[10px] font-medium tracking-wide text-muted-foreground not-italic">
-          unverified
+      <span className="inline-flex flex-wrap items-center gap-1.5 text-sm">
+        {heading}
+        {node.raw}
+        <span className={cn("rounded-full px-1.5 text-[11px] font-medium", status === "met" ? EMERALD_PILL : MUTED_PILL)}>
+          {creditPillLabel(node, status, context.completed, creditWeights(graph))}
         </span>
       </span>
     );
   }
 
-  // Nested group inside a row, e.g. "one of: (A and B), C".
-  const nestedLabel = rowLabel(node) ?? "";
-  const children = rowOptions(node) ?? [];
+  if (node.type === "text") {
+    const nested = node.concurrentWith;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5 text-sm">
+        {heading}
+        <span className="italic text-muted-foreground">{node.text}</span>
+        {status === "review" ? <span className="text-xs text-muted-foreground">unverified</span> : <StatusBadge status={status} />}
+        {nested && (
+          <PathContext.Provider value={{ ...rule, kind: "coreq" }}>
+            <OptionView node={nested} depth={depth} visited={visited} expanded={expanded} onToggle={onToggle} />
+          </PathContext.Provider>
+        )}
+      </span>
+    );
+  }
 
+  const children = rowOptions(node)?.filter((child) => appliesTo(child, context.faculty)) ?? [];
+  if (!children.length) return null;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-dashed px-1.5 py-1">
+    <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-1.5", !topLevel && "rounded-md border border-dashed px-1.5 py-1")}>
+      {heading}
       <span className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-        {nestedLabel}
+        {rowLabel(node)}
       </span>
+      {(audience || status === "on-track" || status === "grade-pending") && <StatusBadge status={status} />}
       {children.map((child, index) => (
         <OptionView
-          key={`${index}:${child.type}`}
+          key={index}
           node={child}
           depth={depth}
           visited={visited}
@@ -731,6 +483,20 @@ function OptionView({
       ))}
     </span>
   );
+}
+
+/** Credits earned, where that one number shows why the rule is or isn't met. */
+function creditPillLabel(
+  node: CreditsNode,
+  status: EligibilityStatus,
+  completed: CompletedCourses,
+  weights: CreditWeights,
+): string {
+  const earned = creditProgress(node, Object.keys(completed), weights, undefined, completed)?.earned ?? null;
+  if (earned !== null && canEvaluateCredits(node) && !node.besides) {
+    return `${formatCredits(earned)} earned · ${eligibilityLabel(status)}`;
+  }
+  return eligibilityLabel(status);
 }
 
 /** The inline "…and what does THAT need?" block under an expanded chip. */
@@ -743,80 +509,67 @@ function ExpandedChain({
   depth: number;
   visited: ReadonlySet<string>;
 }): React.ReactElement | null {
-  const { graph } = usePathContext();
-
-  const prereq = graph.nodes.get(code)?.requisites.prereq ?? null;
-  const rows = React.useMemo(
-    () => flattenRequirementRows(prereq?.root ?? null),
-    [prereq],
-  );
+  const { graph, context, onOpenCourse } = usePathContext();
+  const offering = pathOffering(graph.nodes.get(code)?.offerings ?? [], context);
+  const check = offering && checkCourse(offering, graph, context);
   const nextVisited = React.useMemo(
     () => new Set([...visited, code]),
     [visited, code],
   );
 
-  if (rows.length === 0) {
-    return null;
-  }
-
+  if (!check) return null;
+  const { prereq } = check.requirements;
+  const rows = flattenRequirementRows(prereq.root).filter(({ node }) => appliesTo(node, context.faculty));
   return (
     <div className="ml-1 space-y-1.5 border-l border-border/70 pl-3">
-      <p className="text-xs text-muted-foreground">
-        <span className="font-mono">{code}</span> first needs:
-      </p>
-      <RequirementList
-        rows={rows}
-        numbered={false}
-        depth={depth + 1}
-        visited={nextVisited}
+      <p className="text-xs font-semibold">{code} · {SECTION_LABELS[check.course.sectionCode]}</p>
+      <EligibilitySummary check={check} />
+      <PathContext.Provider value={{ ...check, onOpenCourse, kind: "prereq" }}>
+        <RequirementList rows={rows} numbered={false} depth={depth + 1} visited={nextVisited} />
+        <RequisiteNotes notes={prereq.notes} />
+      </PathContext.Provider>
+      <RequisiteView
+        title="Corequisites"
+        html={check.course.cmCourseInfo?.corequisitesText ?? null}
+        check={check}
+        kind="coreq"
+        onOpenCourse={onOpenCourse}
       />
     </div>
   );
 }
 
 function canExpand(
-  graph: RequisiteGraph,
+  { graph, context }: RuleCheck,
   code: string,
-  status: ReqStatus,
+  status: EligibilityStatus,
   visited: ReadonlySet<string>,
   depth: number,
 ): boolean {
-  // A satisfied course needs no chain: its own history is already behind you.
-  if (status === "met" || visited.has(code) || depth + 1 > MAX_EXPAND_DEPTH) {
-    return false;
-  }
-
-  const node = graph.nodes.get(code);
-  const prereq = node?.requisites.prereq ?? null;
-
-  return (
-    node?.inCatalog === true &&
-    prereq !== null &&
-    prereq.confidence !== "none" &&
-    prereq.root !== null
-  );
+  if (status === "met" || visited.has(code) || depth + 1 > MAX_EXPAND_DEPTH) return false;
+  const course = pathOffering(graph.nodes.get(code)?.offerings ?? [], context);
+  if (!course) return false;
+  const { prereq } = courseRequirements(course, graph);
+  return prereq.confidence !== "none" && prereq.root !== null;
 }
 
 // ---------------------------------------------------------------------------
 // 3. After
 // ---------------------------------------------------------------------------
 
-function AfterZone({
-  code,
-  completed,
-  inProgress,
-}: {
-  code: string;
-  completed: CompletedCourses;
-  inProgress: readonly string[];
-}): React.ReactElement {
-  const { graph, onOpenCourse } = usePathContext();
+function AfterZone({ check, onOpenCourse }: PathProps) {
+  const { graph, course, context } = check;
+  const { code, sectionCode } = course;
   const [showAll, setShowAll] = React.useState(false);
-
-  const unlocked = React.useMemo(
-    () => computeUnlockedCourses(graph, code, completed, inProgress),
-    [graph, code, completed, inProgress],
-  );
+  const hypothetical = !Object.hasOwn(context.completed, code) &&
+    !context.planned.some((pin) => pin.courseCode === code && pin.sectionCode === sectionCode);
+  const unlocked = React.useMemo(() => {
+    // Keep a hypothetical pin out of completed history. It can only count in a qualifying term.
+    const planned = hypothetical
+      ? [...context.planned.filter((pin) => pin.courseCode !== code), { courseCode: code, sectionCode }]
+      : context.planned;
+    return computeUnlockedCourses(graph, code, { ...context, planned });
+  }, [graph, code, context, hypothetical, sectionCode]);
 
   const visible = React.useMemo(
     () => (showAll ? unlocked : unlocked.slice(0, UNLOCK_CAP)),
@@ -824,23 +577,16 @@ function AfterZone({
   );
   const hidden = unlocked.length - visible.length;
   const groups = React.useMemo(() => groupUnlocksByLevel(visible), [visible]);
-  const readyAfterCount = unlocked.filter(
-    (course) => course.status === "readyAfter",
-  ).length;
-
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="text-sm font-semibold">
-          After: what <span className="font-mono">{code}</span> unlocks
-        </h3>
-        {unlocked.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {unlocked.length} course{unlocked.length === 1 ? "" : "s"}
-            {readyAfterCount > 0 && ` · ${readyAfterCount} ready after this`}
-          </p>
-        )}
-      </div>
+      <h3 className="text-sm font-semibold">
+        Courses that list <span className="font-mono">{code}</span> as a prerequisite
+      </h3>
+      {unlocked.length > 0 && hypothetical && (
+        <p className="text-xs text-muted-foreground">
+          Checks below assume you add {code} to your plan ({SECTION_LABELS[sectionCode]}).
+        </p>
+      )}
 
       {unlocked.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -890,29 +636,15 @@ function UnlockChip({
 }: {
   course: UnlockedCourse;
   graph: RequisiteGraph;
-  onOpenCourse: ((code: string) => void) | undefined;
+  onOpenCourse: ((code: string, sectionCode?: SectionCode) => void) | undefined;
 }): React.ReactElement {
-  const annotation =
-    course.status === "readyAfter"
-      ? "ready after this"
-      : course.status === "readyAfterTerm"
-        ? "ready after this term"
-        : course.status === "ready"
-          ? "ready now"
-          : undefined;
-
   return (
     <PathCourseChip
       code={course.code}
       graph={graph}
-      onOpenCourse={onOpenCourse}
-      annotation={annotation}
-      className={cn(
-        course.status === "readyAfter" &&
-          "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300",
-        course.status === "readyAfterTerm" &&
-          "border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-300",
-      )}
+      onOpenCourse={onOpenCourse && ((code) => onOpenCourse(code, course.sectionCode))}
+      annotation={`${SECTION_LABELS[course.sectionCode]} · ${eligibilityLabel(course.status)}`}
+      eligibility={course.status}
     />
   );
 }

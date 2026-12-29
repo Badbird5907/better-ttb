@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { BookOpen, Upload, CalendarDays, ChevronDown, GitBranch, Layers2, Pencil, Plus } from "lucide-react";
 import * as React from "react";
 
+import { CalendarExportNotice } from "@/components/calendar-export-notice";
 import { SignInItem } from "@/components/more-menu";
 import { PlanLabel, PlansDialog } from "@/components/plans-dialog";
 import { RenamePlanDialog } from "@/components/rename-plan-dialog";
@@ -17,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { downloadText, fileStem } from "@/lib/download";
-import { buildIcsCalendar } from "@/lib/ics";
+import { buildIcsCalendar, calendarOmissions } from "@/lib/ics";
 import { describeVariation, groupPlans, mainPlanOf } from "@/lib/plan-variations";
 import { selectedSectionsFromPlan } from "@/lib/timetable";
 import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
@@ -45,6 +46,8 @@ export function PlanMenu() {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [renameOpen, setRenameOpen] = React.useState(false);
+  const [exportOmissions, setExportOmissions] = React.useState<string[]>([]);
+  const [exportNoticeOpen, setExportNoticeOpen] = React.useState(false);
   const mainPlan = mainPlanOf(plans, activePlan);
   const groups = groupPlans(plans);
   const mains = groups.map((group) => group.main);
@@ -59,14 +62,15 @@ export function PlanMenu() {
     posthog.capture("plan_exported_ics", {
       pinned_course_count: activePlan.pinned.length,
     });
+    const selectedSections = selectedSectionsFromPlan(activePlan, coursesByKey);
     downloadText(
       `${fileStem(activePlan.name)}-timetable.ics`,
       "text/calendar;charset=utf-8",
-      buildIcsCalendar({
-        calendarName: activePlan.name,
-        selectedSections: selectedSectionsFromPlan(activePlan, coursesByKey),
-      }),
+      buildIcsCalendar({ calendarName: activePlan.name, selectedSections }),
     );
+    const omissions = calendarOmissions(selectedSections);
+    setExportOmissions(omissions);
+    setExportNoticeOpen(omissions.length > 0);
   }
 
   return (
@@ -185,6 +189,12 @@ export function PlanMenu() {
         plan={activePlan}
         open={renameOpen}
         onOpenChange={setRenameOpen}
+        returnFocusRef={triggerRef}
+      />
+      <CalendarExportNotice
+        omissions={exportOmissions}
+        open={exportNoticeOpen}
+        onOpenChange={setExportNoticeOpen}
         returnFocusRef={triggerRef}
       />
     </>

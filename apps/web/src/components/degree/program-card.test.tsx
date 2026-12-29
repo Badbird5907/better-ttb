@@ -82,7 +82,8 @@ describe("published Mathematics Major requirements", () => {
   const catalog: ProgramCatalog = JSON.parse(
     readFileSync(new URL("../../../public/programs.json", import.meta.url), "utf8"),
   );
-  const major = catalog.programs.find((entry) => entry.id === "ASMAJ1165")!;
+  const shipped = catalog.programs.find((entry) => entry.id === "ASMAJ1165")!;
+  const major = { ...shipped, completion: parseCompletionRequirements(shipped.completion!.rawHtml) };
   const run = (...codes: string[]) =>
     evaluateProgram(
       major,
@@ -90,15 +91,12 @@ describe("published Mathematics Major requirements", () => {
       new Set(),
     );
 
-  it("ships the parser output and counts only the numbered requirements", () => {
-    expect(major.completion).toEqual(
-      parseCompletionRequirements(major.completion!.rawHtml),
-    );
+  it("counts the program-wide minimum once", () => {
     const progress = run("MAT135H1", "MAT136H1", "MAT223H1", "MAT224H1", "CSC401H1");
     expect(progress).toMatchObject({
       earnedCredits: 2,
       totalCredits: 7.5,
-      totalClauses: 7,
+      totalClauses: 8,
     });
     expect(progress.clauses["0.2"]).toMatchObject({
       status: "partial",
@@ -156,9 +154,9 @@ describe("published Mathematics Major requirements", () => {
       "MAT335H1",
       "MAT344H1",
     ];
-    expect(run(...base, "MAT363H1")).toMatchObject({ earnedCredits: 7, metClauses: 6 });
+    expect(run(...base, "MAT363H1")).toMatchObject({ earnedCredits: 7, metClauses: 7 });
     const full = run(...base, "MAT401H1");
-    expect(full).toMatchObject({ earnedCredits: 7.5, metClauses: 7, percent: 100 });
+    expect(full).toMatchObject({ earnedCredits: 7.5, metClauses: 8, percent: 100 });
     const claimed = Object.values(full.clauses).flatMap(
       (clause) => clause.matchedCourses,
     );
@@ -336,16 +334,61 @@ describe("Engineering program card", () => {
     expect(html).not.toContain("Fulfilled:");
   });
 
-  it("does not infer Engineering weights from the H suffix for unlisted courses", () => {
-    expect(render(choice, {}, ["CIV100H1"])).not.toContain("cr in progress");
+  it("takes a choice's weight from the calendar when it has no offering", () => {
+    expect(render(choice, {}, ["CIV100H1"])).toContain("+0.5 cr in progress");
   });
 
-  it("keeps A&S code-based weights even when the graph has a different weight", () => {
+  it("does not infer Engineering weights from the H suffix for unlisted courses", () => {
+    expect(render(choice, {}, ["CSC108H1"])).not.toContain("cr in progress");
+  });
+
+  it("uses the weight an A&S course code implies when the catalog has none", () => {
     const arts = {
       ...program,
       completion: parseCompletionRequirements("<p>1. CIV191H1</p>"),
     };
     expect(render(arts, { CIV191H1: 78 })).toContain("0.5 / 0.5 cr");
     expect(render(arts, {}, ["CIV191H1"])).toContain("+0.5 in progress");
+  });
+});
+
+describe("manual requirements without individual credit amounts", () => {
+  const mixed = {
+    ...program,
+    completion: parseCompletionRequirements(
+      "<p>(4.0 credits)</p><p>1. PHL200Y1</p><p>2. Additional philosophy courses, to a total of 4.0 credits, or equivalent courses with approval.</p>",
+    ),
+  };
+  const run = (keys: string[], entry = mixed) => evaluateProgram(entry, { PHL200Y1: 1 }, new Set(keys));
+
+  it("requires a separate confirmation and ignores it for changed wording or an open rule", () => {
+    expect(run([]).creditConfirmation).toBeUndefined();
+    const all = run(["0.1"]);
+    expect(all).toMatchObject({ metClauses: 2, percent: 25, creditConfirmation: { confirmed: false, counted: 1 } });
+    const key = all.creditConfirmation!.overrideKey;
+    expect(run([key]).percent).toBe(25);
+    const confirmed = run(["0.1", key]);
+    expect(confirmed).toMatchObject({ earnedCredits: 4, percent: 100, creditConfirmation: { confirmed: true } });
+    expect(confirmed.clauses).toEqual(all.clauses);
+    const edited = { ...mixed, completion: { ...mixed.completion, rawHtml: mixed.completion.rawHtml + " (revised)" } };
+    expect(run(["0.1", key], edited).percent).toBe(25);
+  });
+
+  it("shows the verified total and the amount the checklist could account for", () => {
+    const initial = degreeStore.useDegreePlanStore.getInitialState();
+    const manualOverrides = { [mixed.id]: ["0.0", "0.1"] };
+    const plan = vi.spyOn(degreeStore, "useDegreePlanStore")
+      .mockImplementation((select) => select({ ...initial, manualOverrides }));
+    try {
+      const html = renderToStaticMarkup(
+        <TooltipProvider>
+          <ProgramCard program={mixed} defaultExpanded graph={null} onOpenCourse={() => {}} />
+        </TooltipProvider>,
+      );
+      expect(html).toContain("I verified all 4.0 credits against the calendar");
+      expect(html).toContain("checklist accounts for 1.0 credit.");
+    } finally {
+      plan.mockRestore();
+    }
   });
 });

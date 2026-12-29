@@ -1,6 +1,6 @@
 import { usePostHog } from "@posthog/react";
 import { createFileRoute } from "@tanstack/react-router";
-import type { DegreeProgram } from "@better-ttb/shared";
+import type { DegreeProgram, SectionCode } from "@better-ttb/shared";
 import { Plus } from "lucide-react";
 import * as React from "react";
 
@@ -39,13 +39,13 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { calendarLabel, isEngineeringProgram, programCatalogKey, programKey, programYear } from "@/lib/degree/calendar";
+import { calendarLabel, CURRENT_CALENDAR, isEngineeringProgram, programCatalogKey, programInYear, programKey, programYear } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalogs } from "@/lib/degree/use-programs";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { FACULTY_LABELS, useTermStore, type Faculty } from "@/stores/term";
 import { useDegreePlanStore } from "@/stores/degree";
 
@@ -97,8 +97,10 @@ function DegreePlanner({ home }: { home: Faculty }) {
   const [pendingProgram, setPendingProgram] = React.useState<DegreeProgram | null>(null);
   const removeProgram = useDegreePlanStore((state) => state.removeProgram);
   // A plain program link should open an existing card in its saved edition.
+  // Otherwise it means the newest calendar, like the picker.
   const deepLinkParam = search.program
-    ? savedIds.find((id) => programKey(id) === programKey(search.program!)) ?? search.program
+    ? savedIds.find((id) => programKey(id) === programKey(search.program!)) ??
+      (search.program.includes("@") ? search.program : programInYear(search.program, CURRENT_CALENDAR))
     : null;
   const years = selectedIds.map(programCatalogKey);
   if (deepLinkParam) years.push(programCatalogKey(deepLinkParam));
@@ -133,8 +135,9 @@ function DegreePlanner({ home }: { home: Faculty }) {
   }, [addProgram, selectedIds, posthog]);
 
   const requestProgram = React.useCallback((program: DegreeProgram) => {
-    // Archived editions can only be matched by program code.
-    if (program.code && !isEngineeringProgram(program.id)) setPendingProgram(program);
+    // Only Arts & Science has past calendars. Programs without a code are
+    // archived under their page name, so they have a year to choose too.
+    if (!isEngineeringProgram(program.id)) setPendingProgram(program);
     else showProgram(program.id);
   }, [showProgram]);
 
@@ -171,12 +174,12 @@ function DegreePlanner({ home }: { home: Faculty }) {
     setFocusProgramId(null);
   }, [focusProgramId, selectedIds, loading]);
 
-  const [focusCode, setFocusCode] = React.useState<string | null>(null);
+  const [focus, setFocus] = React.useState<{ code: string; sectionCode?: SectionCode | undefined } | null>(null);
 
   const openCourse = React.useCallback(
-    (code: string) => {
+    (code: string, sectionCode?: SectionCode) => {
       posthog.capture("degree_course_opened", { course_code: code });
-      setFocusCode(code);
+      setFocus({ code, sectionCode });
     },
     [posthog],
   );
@@ -290,10 +293,11 @@ function DegreePlanner({ home }: { home: Faculty }) {
         )}
 
         <PathSheet
-          code={focusCode}
+          code={focus?.code ?? null}
+          sectionCode={focus?.sectionCode}
           courses={courseCatalog?.courses ?? null}
           onOpenCourse={openCourse}
-          onClose={() => setFocusCode(null)}
+          onClose={() => setFocus(null)}
         />
 
         <MobileNav />
@@ -369,7 +373,7 @@ function SummaryStrip({
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const inProgress = useInProgressCourseCodes();
 
   const codes = React.useMemo(() => Object.keys(completed), [completed]);
@@ -496,13 +500,15 @@ function AddProgramPopover({
 
 function PathSheet({
   code,
+  sectionCode,
   courses,
   onOpenCourse,
   onClose,
 }: {
   code: string | null;
+  sectionCode: SectionCode | undefined;
   courses: React.ComponentProps<typeof CoursePathView>["courses"] | null;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
   onClose: () => void;
 }): React.ReactElement {
   return (
@@ -518,7 +524,7 @@ function PathSheet({
         <SheetHeader className="border-b pb-3">
           <SheetTitle>{code ?? "Course path"}</SheetTitle>
           <SheetDescription>
-            What you need before this course, and what it unlocks after.
+            Check prerequisites, corequisites and courses that list this course.
           </SheetDescription>
         </SheetHeader>
 
@@ -535,6 +541,7 @@ function PathSheet({
           ) : (
             <CoursePathView
               code={code}
+              sectionCode={sectionCode}
               courses={courses}
               onOpenCourse={onOpenCourse}
               className="p-4"

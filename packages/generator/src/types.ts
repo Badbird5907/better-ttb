@@ -158,6 +158,11 @@ export interface GenerationStats {
 export interface GenerationResult {
   candidates: CandidateTimetable[];
   stats: GenerationStats;
+  /**
+   * Courses whose own sections overlap in every official combination. Their
+   * timetables still show that overlap, so callers should explain it.
+   */
+  unavoidableOverlaps?: string[];
   infeasible?: {
     reason: string;
     conflictingCourses?: string[];

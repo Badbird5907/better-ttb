@@ -3,7 +3,7 @@ import { usePostHog } from "@posthog/react";
 import { ArrowLeft, ArrowRight, Check, Layers } from "lucide-react";
 import * as React from "react";
 
-import { PROGRAM_TYPE_LABELS } from "@/components/degree/program-meta";
+import { PROGRAM_TYPE_LABELS, programKind } from "@/components/degree/program-meta";
 import { FacultyArt } from "@/components/faculty-art";
 import { type SetupSource, useSetupWrite } from "@/components/first-visit";
 import { PlanStarter, type SetupMethod } from "@/components/plan-starter";
@@ -154,7 +154,7 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
                   ? "Choose your home faculty."
                   : step === 1 && faculty
                     ? `We’ll add your ${FACULTY_LABELS[faculty]} program to the degree planner.`
-                    : program?.name}
+                    : program && [program.name, programKind(program)].filter(Boolean).join(" · ")}
               </DialogDescription>
             </DialogHeader>
 
@@ -265,7 +265,7 @@ function ProgramSearch({
           >
             <span>{entry.name} {entry.id === selected && <Check aria-label="Selected" className="inline size-4" />}</span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {faculty === "APSC" ? PROGRAM_TYPE_LABELS[entry.type] : entry.code}
+              {(faculty === "ARTSC" && entry.code) || programKind(entry) || PROGRAM_TYPE_LABELS[entry.type]}
             </span>
           </CommandItem>
         ))}

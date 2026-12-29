@@ -13,7 +13,7 @@ import {
 import {
   CALENDAR_YEARS,
   calendarLabel,
-  programInYear,
+  programEdition,
   programIntake,
   programYear,
   type CalendarYear,
@@ -35,8 +35,9 @@ export function ProgramYearDialog({
   const year = choice === "exploring" ? browsing : choice;
   const catalogs = useProgramCatalogs(year ? [year] : []);
   const state = year ? catalogs.get(year) : undefined;
-  const id = year && programInYear(program.id, year);
-  const available = state?.catalog?.programs.some((entry) => entry.id === id);
+  const edition = year && state?.catalog
+    ? programEdition(program, year, state.catalog.programs)
+    : undefined;
 
   return (
     <Dialog
@@ -65,9 +66,9 @@ export function ProgramYearDialog({
             onChange={(event) => setChoice(event.target.value as typeof choice)}
           >
             <option disabled value="">Choose when you joined</option>
-            {CALENDAR_YEARS.map((edition) => (
-              <option key={edition} value={edition}>
-                {programIntake(edition)} · {calendarLabel(edition)} calendar
+            {CALENDAR_YEARS.map((value) => (
+              <option key={value} value={value}>
+                {programIntake(value)} · {calendarLabel(value)} calendar
               </option>
             ))}
             <option value="exploring">Just exploring · {calendarLabel(browsing)} calendar</option>
@@ -89,15 +90,15 @@ export function ProgramYearDialog({
             </>
           ) : state?.status !== "ready" ? (
             <>Checking the {calendarLabel(year)} calendar…</>
-          ) : available ? (
+          ) : edition ? (
             <>
               We’ll use the <strong className="text-foreground">{calendarLabel(year)} requirements</strong>.
               You can change this on the program card.
             </>
           ) : (
             <>
-              We couldn’t find {program.code} in the {calendarLabel(year)} calendar.
-              Check the program code and year in <DegreeExplorerLink />.
+              We couldn’t find {program.code ?? program.name} in the {calendarLabel(year)} calendar.
+              Check the program{program.code && " code"} and year in <DegreeExplorerLink />.
             </>
           )}
         </div>
@@ -105,9 +106,9 @@ export function ProgramYearDialog({
           <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
           <Button
             type="button"
-            disabled={!available}
+            disabled={!edition}
             onClick={() => {
-              if (id && available) onAdd(id);
+              if (edition) onAdd(edition.id);
             }}
           >
             Add program

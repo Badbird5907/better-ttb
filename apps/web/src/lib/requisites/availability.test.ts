@@ -39,6 +39,14 @@ describe("splitOptions", () => {
     });
   });
 
+  it("keeps a full-year alternative when the remaining half cannot satisfy the credit total", () => {
+    const group: GroupNode = {
+      type: "nOf", n: 1, credits: 1,
+      children: [{ type: "course", code: "AAA100H1" }, { type: "course", code: "XXX100Y5" }],
+    };
+    expect(splitOptions(group, graph, {}).folded).toEqual([]);
+  });
+
   it("never folds a required course", () => {
     expect(split("AAA100H1, XXX100H5").folded).toEqual([]);
   });

@@ -27,8 +27,9 @@ describe("calendar catalogues", () => {
     expect(get.mock.calls).toEqual([["/programs/2025-26.json"]]);
     const current = await loadProgramCatalog();
     expect(get).toHaveBeenLastCalledWith("/programs.json");
-    expect(current.programs.some((program) => program.id === "ASMAJ1165")).toBe(true);
-    expect(first.programs.some((program) => program.id === "ASMAJ1165")).toBe(false);
+    const id = programInYear("ASMAJ1165", CURRENT_CALENDAR);
+    expect(current.programs.some((program) => program.id === id)).toBe(true);
+    expect(first.programs.some((program) => program.id === id)).toBe(false);
   });
 
   it("loads Engineering separately and finds programs by familiar abbreviations", async () => {
@@ -106,8 +107,8 @@ describe("calendar catalogues", () => {
         new Set(),
       );
     expect(run(...base, "STA247H1", "MAT335H1", "MAT401H1")).toMatchObject({
-      totalClauses: 8,
-      metClauses: 8,
+      totalClauses: 9,
+      metClauses: 9,
       earnedCredits: 7.5,
       percent: 100,
     });
@@ -135,9 +136,9 @@ it("finds shared focuses by each parent code in current and archived calendars",
       .toBe(programInYear("focus-data-science-business", year));
     if (year === CURRENT_CALENDAR) {
       const chrm = filterPrograms(index, "AS CHRM", "all", 1).matches[0];
-      expect(chrm?.id).toBe("chrm");
+      expect(chrm?.id).toBe(programInYear("chrm", year));
       expect(chrm?.enrolmentRawHtml).toContain("Admissions");
-      expect(programs.find((p) => p.id === "ASMIN1244")?.courseCodes).toContain("ITA250Y1");
+      expect(programs.find((p) => p.code === "ASMIN1244")?.courseCodes).toContain("ITA250Y1");
     }
   }
 });

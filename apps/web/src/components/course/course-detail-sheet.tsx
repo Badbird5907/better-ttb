@@ -26,6 +26,7 @@ import { formatCredits } from "@/lib/credits";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import buildings from "@/data/buildings.json";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
+import { useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { BREADTH_NAMES, isBreadthCategory } from "@/lib/degree/breadth";
 import {
@@ -40,6 +41,7 @@ import {
   getCourseBreadthCodes,
   getEngineeringElectives,
 } from "@/lib/search";
+import { sectionNotes, sectionTopic } from "@/lib/meeting-notes";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
 import {
   getSectionAvailability,
@@ -76,6 +78,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ProfRating } from "@/components/prof-rating";
+import { ExclusionsView } from "./exclusions-view";
+import { EligibilitySettings } from "./eligibility-settings";
+import { EligibilitySummary } from "./eligibility-summary";
+import { checkCourse } from "./rule-view";
 import { RequiredBy, RequisiteView } from "./requisite-view";
 
 interface BuildingRecord {
@@ -281,6 +287,11 @@ export function CourseDetailBody({
   const divisionalEnrolmentIndicators = useCatalogStore(
     (state) => state.divisionalEnrolmentIndicators,
   );
+  const context = useEligibilityContext();
+  const check = React.useMemo(
+    () => graph && checkCourse(course, graph, context),
+    [course, graph, context],
+  );
   const info = course.cmCourseInfo;
   const breadths = getCourseBreadthCodes(course);
   const electives = getEngineeringElectives(course);
@@ -305,12 +316,23 @@ export function CourseDetailBody({
         />
       </section>
 
+      {check && (
+        <section className="space-y-3">
+          <EligibilitySummary check={check} />
+          <EligibilitySettings
+            courseCode={course.code}
+            allowPermission={check.requirements.permission}
+          />
+        </section>
+      )}
+
       <div key={courseKeyValue} className="space-y-3">
         <RequisiteView
           title="Prerequisites"
-          code={course.code}
+          sourceAvailable={!!info}
           html={info?.prerequisitesText ?? null}
-          graph={graph}
+          kind="prereq"
+          check={check}
           onOpenCourse={onOpenCourse}
           action={
             graph && (
@@ -331,37 +353,36 @@ export function CourseDetailBody({
         <div className="grid gap-3 empty:hidden md:grid-cols-2 md:[&>:last-child:nth-child(odd)]:col-span-2">
           <RequisiteView
             title="Corequisites"
-            code={course.code}
+            kind="coreq"
             html={info?.corequisitesText ?? null}
-            graph={graph}
+            check={check}
             onOpenCourse={onOpenCourse}
             hideEmpty
           />
-          <RequisiteView
-            title="Exclusions"
-            code={course.code}
-            html={info?.exclusionsText ?? null}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-            flat
-            hideEmpty
-          />
+          {stripHtml(info?.exclusionsText ?? null) && (
+            <ExclusionsView
+              html={info?.exclusionsText ?? null}
+              courseCode={course.code}
+              courseName={course.name}
+              graph={graph}
+              onOpenCourse={onOpenCourse}
+            />
+          )}
           <RequisiteView
             title="Recommended preparation"
-            code={course.code}
+            kind="recprep"
             html={info?.recommendedPreparation ?? null}
-            graph={graph}
+            check={check}
             onOpenCourse={onOpenCourse}
             hideEmpty
           />
         </div>
       </div>
 
-      {graph && (
+      {check && (
         <RequiredBy
-          key={course.code}
-          code={course.code}
-          graph={graph}
+          key={`required-by:${courseKeyValue}`}
+          check={check}
           onOpenCourse={onOpenCourse}
         />
       )}
@@ -616,16 +637,17 @@ function SectionRow({
   // Only block the toggle for rows the user has NOT chosen: a chosen-but-now-
   // disallowed row must keep an active unpin button so it can be cleared.
   const toggleDisabled = disallowed && !chosen;
+  const topic = sectionTopic(section);
+  const notes = sectionNotes(section);
+  const rowTone = cn(
+    disallowedNotCancelled && "bg-muted/40 opacity-70",
+    chosen && "bg-primary/5",
+    conflict && !chosen && "bg-destructive/5",
+  );
 
-  return (
+  const row = (
     <tr
-      className={cn(
-        "border-t",
-        cancelled && "text-muted-foreground line-through",
-        disallowedNotCancelled && "bg-muted/40 opacity-70",
-        chosen && "bg-primary/5",
-        conflict && !chosen && "bg-destructive/5",
-      )}
+      className={cn("border-t", cancelled && "text-muted-foreground line-through", rowTone)}
     >
       <td className="px-3 py-3 align-top">
         <Tooltip>
@@ -668,6 +690,7 @@ function SectionRow({
               </Badge>
             )}
           </span>
+          {topic && <div className="max-w-56 text-xs font-normal">{topic}</div>}
           {conflict && (
             <div className="text-xs font-normal text-destructive no-underline">
               Conflicts with {conflict.courseCode} {conflict.section.name}
@@ -703,6 +726,16 @@ function SectionRow({
                     Check ACORN for dates. Omitted from calendar export.
                   </div>
                 )}
+                {meeting.alternateWeeks?.start === null && (
+                  <div className="text-xs text-muted-foreground">
+                    The course note does not say which weeks. Omitted from calendar export.
+                  </div>
+                )}
+                {meeting.alternateWeeks?.start && !meeting.alternateWeeks.weeks && (
+                  <div className="text-xs text-muted-foreground">
+                    The course note gives only the first week. Calendar export stops at reading week.
+                  </div>
+                )}
               </div>
             ));
           })}
@@ -733,6 +766,29 @@ function SectionRow({
         </div>
       </td>
     </tr>
+  );
+
+  if (notes.length === 0) {
+    return row;
+  }
+
+  // Notes can run to a paragraph, so they get the full width under the row.
+  return (
+    <>
+      {row}
+      <tr className={rowTone}>
+        <td />
+        <td colSpan={5} className="px-3 pb-3 text-xs text-muted-foreground">
+          {notes.map((note, index) => (
+            <div
+              key={`${note.name}-${index}`}
+              className="max-w-prose [&_a]:text-primary [&_ul]:list-disc [&_ul]:pl-4"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content) }}
+            />
+          ))}
+        </td>
+      </tr>
+    </>
   );
 }
 

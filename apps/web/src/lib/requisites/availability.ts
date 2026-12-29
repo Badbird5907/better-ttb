@@ -12,15 +12,23 @@ export function splitOptions(
   group: GroupNode,
   graph: RequisiteGraph | null,
   completed: CompletedCourses,
+  planned: readonly { courseCode: string }[] = [],
 ): { shown: ReqNode[]; folded: ReqNode[] } {
-  if (!graph || group.type === "and") {
+  // A credit minimum can need two half courses even when one full course
+  // would be enough. The count alone cannot tell us which options to fold.
+  if (!graph || group.type === "and" || (group.type === "nOf" && group.credits !== undefined)) {
     return { shown: group.children, folded: [] };
   }
 
   const shown: ReqNode[] = [];
   const folded: ReqNode[] = [];
   for (const child of group.children) {
-    (isUnavailable(child, graph, completed) ? folded : shown).push(child);
+    // A faculty route is not an interchangeable option. Keep planned courses
+    // visible too, even when an offering has left the current catalog.
+    const keep = child.faculties || child.exceptFaculties ||
+      (planned.length && collectCourseCodes(child).some((code) => planned.some((pin) => pin.courseCode === code)));
+    if (!keep && isUnavailable(child, graph, completed)) folded.push(child);
+    else shown.push(child);
   }
 
   // With too few options left to meet the group, the unavailable ones matter.

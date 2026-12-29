@@ -1,6 +1,7 @@
 import { BREADTH_STORAGE_KEY } from "@/stores/breadth";
 import { COMPLETED_COURSES_STORAGE_KEY, COMPLETED_COURSES_STORAGE_VERSION } from "@/stores/completed-courses";
 import { DEGREE_PLAN_STORAGE_KEY, DEGREE_PLAN_STORAGE_VERSION } from "@/stores/degree";
+import { ELIGIBILITY_STORAGE_KEY } from "@/stores/eligibility";
 import { createPlan, PLAN_STORAGE_KEY, PLAN_STORAGE_VERSION } from "@/stores/plan";
 import { TERM_STORAGE_KEY } from "@/stores/term";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
@@ -43,6 +44,7 @@ export function prepareDemo(action: "resume" | "reset" | "empty") {
   const empty = action === "empty";
   const plans = empty ? [createPlan("Plan 1")] : samplePlans();
   save(TERM_STORAGE_KEY, { term: "fall", searchBothTerms: false });
+  storage.removeItem(ELIGIBILITY_STORAGE_KEY);
   save(BREADTH_STORAGE_KEY, { assignments: {} });
   save(COMPLETED_COURSES_STORAGE_KEY, { courses: empty ? {} : courses }, COMPLETED_COURSES_STORAGE_VERSION);
   save(

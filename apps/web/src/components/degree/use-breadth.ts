@@ -10,7 +10,7 @@ import {
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import { useBreadthStore } from "@/stores/breadth";
 import { useCatalogStore } from "@/stores/catalog";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 
 const indexCache = new WeakMap<readonly Course[], BreadthIndex>();
 
@@ -44,7 +44,7 @@ export interface BreadthState {
 
 export function useBreadth(): BreadthState | null {
   const index = useBreadthIndex();
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const inProgress = useInProgressCourseCodes();
   const assignments = useBreadthStore((state) => state.assignments);
 

@@ -34,6 +34,7 @@ import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { CourseDetailSheet } from "@/components/course/course-detail-sheet";
 import { ElectiveFinder } from "@/components/timetable/elective-finder";
+import { PlanRequirements } from "@/components/timetable/plan-check";
 import { RuleEditor } from "@/components/timetable/rule-editor";
 import { NoticeList, type Notice } from "@/components/timetable/notice-list";
 import { WeekGrid, walkConnectorTone } from "@/components/timetable/WeekGrid";
@@ -44,6 +45,7 @@ import {
 } from "@/components/timetable/GeneratePanelContent";
 import { BUILDING_INDEX } from "@/lib/buildings";
 import { findTightTransferDay } from "@/lib/itinerary";
+import { sectionTopic } from "@/lib/meeting-notes";
 import {
   buildAlternativeDraftBlocks,
   linkageImpact,
@@ -837,6 +839,14 @@ function TimetableRoute() {
               </div>
 
               <NoticeList notices={notices} />
+              {graph && activePlan.pinned.length > 0 && (
+                <PlanRequirements
+                  key={activePlan.id}
+                  graph={graph}
+                  selected={planSelectedSections}
+                  onOpenCourse={setSelectedCourseKey}
+                />
+              )}
               {previewCandidate && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
                   <p className="text-sm">
@@ -1318,6 +1328,9 @@ function SlotPickerDialog({
                         </Badge>
                       )}
                     </span>
+                    {sectionTopic(section) && (
+                      <span className="block text-xs">{sectionTopic(section)}</span>
+                    )}
                     <span className="block text-xs text-muted-foreground">
                       {formatInstructors(section)}
                     </span>

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Course, ProgramCatalog, SectionCode } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
-import { buildCurriculumPlan, curriculumYears, programElectiveCodes } from "./engineering-plan";
+import { buildCurriculumPlan, calendarTables, curriculumYears, programElectiveCodes } from "./engineering-plan";
 
 const catalog: ProgramCatalog = JSON.parse(
   readFileSync(new URL("../../../public/programs/engineering.json", import.meta.url), "utf8"),
@@ -105,11 +105,20 @@ describe("Engineering curriculum plans", () => {
     const fourth = buildCurriculumPlan(materials, 4, offerings(materials.id));
     expect(fourth.pins.map((p) => p.courseCode)).toEqual(["MSE415H1", "MSE498Y1", "MSE490H1"]);
     expect(fourth.warnings.join(" ")).toContain("MSE401H1, MSE543H1");
-    expect(fourth.warnings).toContain("Fall · 2 × Technical Elective");
+    expect(fourth.warnings).toContain("Fall · Two Technical Electives, or MSE491Y1 in place of both");
   });
 });
 
 describe("Engineering elective discovery", () => {
+  it("uses the listed suffix for an abbreviated former course code", () => {
+    const bio = program("AEMINBIO");
+    const rows = calendarTables(bio).flatMap((table) => table.rows);
+    expect(rows.find((row) => row.code === "MIE434H1")).toMatchObject({
+      former: ["MIE343H1"], credits: 0.5, session: "F",
+    });
+    expect(programElectiveCodes(bio).has("MIE343H1")).toBe(false);
+  });
+
   it.each(["AECPEBASC", "AEELEBASC"])("reads %s kernel, technical and math/science groups", (id) => {
     const options = programElectiveCodes(program(id));
     for (const code of ["ECE314H1", "ECE344H1", "ECE421H1", "CSC384H1", "PHY365H1"]) {

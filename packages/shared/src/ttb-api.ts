@@ -40,6 +40,16 @@ export interface MeetingBuilding {
   [key: string]: unknown;
 }
 
+/** The weeks of a class that meets every other week, read from an official note. */
+export interface AlternateWeeks {
+  /** Monday of its first week (YYYY-MM-DD), or null when the note names none. */
+  start: string | null;
+  /** Monday of every week it meets, or null when the note leaves that open. */
+  weeks: string[] | null;
+  /** The note moved one meeting to this date without specifying its time. */
+  makeUpDate?: string;
+}
+
 export interface MeetingTime {
   start: MeetingInstant;
   end: MeetingInstant;
@@ -47,6 +57,8 @@ export interface MeetingTime {
   sessionCode: string;
   repetition?: string;
   repetitionTime: RepetitionTime;
+  /** Set by the app when a class coded as weekly really meets in alternate weeks. */
+  alternateWeeks?: AlternateWeeks;
   [key: string]: unknown;
 }
 

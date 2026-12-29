@@ -21,6 +21,7 @@ function course(
     name: info.name ?? code,
     maxCredit: code.includes("Y") ? 1 : 0.5,
     primaryFull: info.full ?? false,
+    primaryTeachMethod: "LEC",
     breadths: [],
     sections: [
       {
@@ -73,6 +74,8 @@ function suggest(input: Partial<SuggestionInput> = {}) {
     graph: buildRequisiteGraph(courses),
     programs: [{ program, overrides: new Set() }],
     completed: {},
+    historyComplete: true,
+    permissions: new Set(),
     pinned: [],
     breadthIndex: buildBreadthIndex(courses),
     breadthAssignments: {},
@@ -175,10 +178,34 @@ describe("suggestCourses", () => {
     expect(codes({ completed: { CSC207H1: null } })).not.toContain("CSC148H1");
   });
 
+  it("offers the next French course although its rule mentions a placement into it", () => {
+    const prereq =
+      "FSL120H1 or placement in FSL122H1 based on the results of the French Placement Test.";
+    const french = {
+      graph: buildRequisiteGraph([course("FSL122H1", "S", { prereq })]),
+      programs: [
+        {
+          program: {
+            ...program,
+            completion: parseCompletionRequirements("<p>1. FSL122H1</p>"),
+          } as DegreeProgram,
+          overrides: new Set<string>(),
+        },
+      ],
+    };
+    const [pick] = suggest({ ...french, completed: { FSL120H1: 90 } });
+
+    expect(pick?.code).toBe("FSL122H1");
+    expect(pick?.check).toBeNull();
+    expect(suggest({ ...french, completed: {} })[0]?.check).toBe("Check its prerequisites");
+  });
+
   it.each([
     ["60% or higher in CSC148H1", "Needs 60% in CSC148H1"],
     ["60% or higher in (CSC148H1/ CSC148H5)", "Needs 60% in CSC148H1"],
-    ["A minimum grade of 78% is required in CSC148H1", "Check its prerequisites"],
+    ["A minimum grade of 78% is required in CSC148H1", "Needs 78% in CSC148H1"],
+    // IRE395H1's wording
+    ["at least 68% in 0.5 credit in CSC", "Prerequisite: at least 68% in 0.5 credit in CSC"],
   ])("explains the prerequisite %s", (prereq, check) => {
     const graded = [...courses, course("CSC258H1", "S", { prereq })];
     const pick = suggest({
