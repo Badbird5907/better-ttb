@@ -5,6 +5,7 @@ import {
   type SectionCode,
 } from "@better-ttb/shared";
 
+import { blankTitleCodes } from "@/lib/title-codes";
 import type { PinnedCourse } from "@/stores/plan";
 
 interface Entry {
@@ -19,20 +20,34 @@ interface RecordText {
   semester?: SectionCode;
 }
 
-// The credit suffix (e.g. Y1) is part of the code. Only the following F/S/Y
-// identifies the offering. A shortened section like LEC101 isn't a course.
+type Catalog = ReadonlyMap<string, Course[]>;
+
+// The credit suffix (Y1, or a Y written against the digits) is part of the code.
+// Only the following F/S/Y identifies the offering. The fourth letter of a UTSC
+// code is A to D, so "Tues 10:00" isn't one, and neither is a section like LEC101.
 const coursePattern =
-  /\b(?!LEC|TUT|PRA|LAB|SEM)([A-Z]{3}\s*\d{4}[HY]|[A-Z]{3}\s*\d{3}|[A-Z]{4}\s*\d{2})(?:\s*([HY]\d))?(?:[\s:.,(/\[–—-]*([FSY]))?\b/g;
+  /\b(?!LEC|TUT|PRA|LAB|SEM|MON|TUE|WED|THU|FRI|SAT|SUN)([A-Z]{3}\s*\d{3,4}|[A-Z]{3}[A-D]\s*\d{2})(\s*[HY]\d|\s*H|Y)?(?:[\s:.,(/\[–—-]*([FSY]))?\b/g;
+// The timetable has only these three methods. Other words before a number, such
+// as "Pre-1800" or "Seminar 1", belong to a title.
 const sectionPattern =
-  /\b(LECTURE|TUTORIAL|PRACTICAL|LABORATORY|LAB|SEMINAR|LEC|TUT|PRA|SEM|[A-Z]{3}(?=[\s:-]*\d{4}\b))[\s:#-]*(\d{1,4})\b/g;
+  /\b(LECTURE|TUTORIAL|PRACTICAL|LABORATORY|LAB|LEC|TUT|PRA)[\s:#-]*(\d{1,4})\b/g;
 const methods: Record<string, string> = {
   LECTURE: "LEC",
   TUTORIAL: "TUT",
   PRACTICAL: "PRA",
   LABORATORY: "PRA",
   LAB: "PRA",
-  SEMINAR: "SEM",
 };
+
+const timePattern =
+  /\b(?:MON|TUES?|WED(?:NES)?|THU(?:RS?)?|FRI|SAT(?:UR)?|SUN)(?:DAYS?)?\b|\b\d{1,2}:\d{2}(?:\s*[AP]\.?M\b)?|\b\d{1,2}\s*[AP]\.?M\b/g;
+const detailPattern =
+  /\b(?:ROOM|RM|LOCATION|SECTION|ONLINE|IN[ -]PERSON|HYBRID|A?SYNCHRONOUS|TB[AD]|FROM|TO|AND|AT|JAN(?:UARY)?|APR(?:IL)?|SEPT?(?:EMBER)?|DEC(?:EMBER)?)\b/g;
+
+// "Fall-Winter 2026-2027" names the whole session, which only a full-year course
+// runs through.
+const FULL_SESSION =
+  /^\s*[:=-]?\s*FALL(?:\s+\d{4})?\s*(?:[-–—/&]|\b(?:AND|TO)\b)\s*WINTER\b(?:\s+\d{4}(?:\s*[-–—/]\s*\d{2,4})?)?(?:\s+SESSION\b)?/;
 
 function semester(label: string): SectionCode {
   return label === "FALL" ? "F" : label === "WINTER" ? "S" : "Y";
@@ -80,28 +95,70 @@ function calendarRecords(text: string, warnings: Set<string>): RecordText[] {
   return records;
 }
 
-// Historical aliases in titles must not start a second pasted record.
-function withoutAliases(text: string): string {
-  return text.replace(/\((?:FORMERLY|FORMALLY)\s+[A-Z]{3}\s*\d{3}[HY]\d\)/g, " ");
+/** Course codes in a line. Four digits alone can also be a year or a time, so
+ * those count only when the catalog has the course. */
+function findCodes(line: string, catalog: Catalog): RegExpExecArray[] {
+  return [...line.matchAll(coursePattern)].filter(
+    ([, stem, suffix]) => suffix || !/\d{4}$/.test(stem!) || catalog.has(compact(stem!)),
+  );
 }
 
-function pastedRecords(text: string, warnings: Set<string>): RecordText[] {
+function compact(code: string): string {
+  return code.replace(/\s/g, "");
+}
+
+/** What a line says besides sections, days, times and the rooms after them. */
+function unexplained(line: string): string {
+  return line
+    .replace(sectionPattern, "@")
+    .replace(timePattern, "@")
+    .replace(detailPattern, " ")
+    .replace(/@[^A-Z\d]*[A-Z]{2}\s*\d{2,4}[A-Z]?\b/g, "@")
+    .replace(/\b\d[\d.]*\b/g, " ")
+    .replace(/['’]/g, "")
+    .replace(/[^A-Z\d]+/g, " ")
+    .trim();
+}
+
+/** Whether what is left of a line is the title of the course a record names. */
+function isTitle(rest: string, record: RecordText, catalog: Catalog): boolean {
+  const titles = findCodes(record.text, catalog)
+    .flatMap(([, stem]) => catalog.get(compact(stem!)) ?? [])
+    .map((course) => unexplained(course.name.toUpperCase()));
+  if (titles.includes(rest)) return true;
+  // A code that didn't parse, like "MAT13Y1 F", is another course.
+  if (/[A-Z]\d|\d(?!ST|ND|RD|TH)[A-Z]|\b[FSY]\b/.test(rest)) return false;
+  // A shortened title still takes its words from the full one.
+  const words = rest.match(/[A-Z]{4,}/g);
+  return !!words && titles.some((title) => {
+    const known = title.match(/[A-Z]{4,}/g) ?? [];
+    return words.every((word) =>
+      known.some((other) => other.startsWith(word) || word.startsWith(other)),
+    );
+  });
+}
+
+function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): RecordText[] {
   const records: RecordText[] = [];
   let current: RecordText | undefined;
   let heading: SectionCode | undefined;
   for (const raw of text.split("\n")) {
-    const line = withoutAliases(raw).trim();
+    const line = blankTitleCodes(raw).trim();
     if (!line) continue;
     const term = /^(FALL|WINTER|FULL[ -]YEAR)(?:\s+\d{4})?\s*:?$/.exec(line);
-    if (term) {
-      heading = semester(term[1]!);
+    if (term || /^\s*:?\s*$/.test(line.replace(FULL_SESSION, ""))) {
+      heading = term ? semester(term[1]!) : undefined;
       current = undefined;
       continue;
     }
-    const codes = [...line.matchAll(coursePattern)];
+    const codes = findCodes(line, catalog);
     if (!codes.length) {
-      if (current && line.match(sectionPattern)) current.text += " " + line;
-      else {
+      // Sections go to the course above only when nothing else on the line
+      // could name a different course.
+      const rest = unexplained(line);
+      if (current && (!rest || isTitle(rest, current, catalog))) {
+        if (line.match(sectionPattern)) current.text += " " + line;
+      } else {
         warnings.add("Skipped pasted lines without a recognizable course.");
         current = undefined;
       }
@@ -117,26 +174,84 @@ function pastedRecords(text: string, warnings: Set<string>): RecordText[] {
   return records;
 }
 
+/** Offerings of a code, which may leave out its campus digit or its credit letter. */
+function offeringsOf(code: string, catalog: Catalog): Course[] {
+  // Graduate codes have no campus digit, but are sometimes given one.
+  return catalog.get(code) ?? catalog.get(code.replace(/(\d{4}[HY])1$/, "$1")) ?? [];
+}
+
+/** The weekday and time an event starts in Toronto, or null for an all-day one. */
+function startTime(start: string): { day: number; millisofday: number } | null {
+  const [, year, month, day, hour, minute, utc] =
+    /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})\d{2}(Z?)$/.exec(start) ?? [];
+  if (!year) return null;
+  let date = new Date(Date.UTC(+year, +month! - 1, +day!, +hour!, +minute!));
+  if (utc) {
+    const local = date.toLocaleString("sv-SE", { timeZone: "America/Toronto" });
+    date = new Date(`${local.replace(" ", "T")}Z`);
+  }
+  return {
+    day: date.getUTCDay(),
+    millisofday: (date.getUTCHours() * 60 + date.getUTCMinutes()) * 60_000,
+  };
+}
+
+/** Tells offerings of one code apart by an event's sections, then by its time.
+ * Returns more than one when both would fit. */
+function narrowByEvent(offerings: Course[], record: RecordText, period: SectionCode): Course[] {
+  const named = [...record.text.matchAll(sectionPattern)];
+  const sectionsOf = (course: Course) =>
+    course.sections.filter((section) =>
+      named.some(([, kind, number]) => isSection(section, kind!, number!)),
+    );
+  const bySection = offerings.filter((course) => sectionsOf(course).length);
+  if (bySection.length < 2) return bySection.length ? bySection : offerings;
+  const start = startTime(record.start!);
+  const byTime = bySection.filter((course) =>
+    sectionsOf(course).some((section) =>
+      section.meetingTimes.some(
+        (meeting) =>
+          meeting.start.day % 7 === start?.day &&
+          meeting.start.millisofday === start.millisofday &&
+          meeting.sessionCode.endsWith(period === "F" ? "9" : "1"),
+      ),
+    ),
+  );
+  return byTime.length ? byTime : bySection;
+}
+
+function isSection(section: Section, kind: string, number: string): boolean {
+  return (
+    section.teachMethod === (methods[kind] ?? kind) &&
+    Number(section.sectionNumber) === Number(number)
+  );
+}
+
 function resolveCourse(
   record: RecordText,
-  catalog: Map<string, Course[]>,
+  catalog: Catalog,
   warnings: Set<string>,
 ): Course | undefined {
-  const title = withoutAliases(record.text);
+  const title = blankTitleCodes(record.text);
   const codes = new Set<string>();
   const terms = new Set<string>();
-  for (const [, stem, suffix, term] of title.matchAll(coursePattern)) {
-    codes.add(stem!.replace(/\s/g, "") + (suffix ?? ""));
+  let fullSession = false;
+  for (const [, stem, suffix = "", term] of findCodes(title, catalog)) {
+    codes.add(compact(stem! + suffix));
     if (term) terms.add(term);
   }
   // Season names in free-form titles ("The Rise and Fall of Trade
   // Cooperation") aren't offering labels. Match only structured positions.
-  const termText = record.summary ? withoutAliases(record.summary) : title;
+  const termText = record.summary ? blankTitleCodes(record.summary) : title;
   const fields = termText
     .replace(coursePattern, "|")
     .replace(sectionPattern, "|")
     .split(/\||\b(?:TERM|SECTION\s*CODE)\b|[([]/);
   for (const field of fields) {
+    if (FULL_SESSION.test(field)) {
+      fullSession = true;
+      continue;
+    }
     const label = /^\s*[:=-]?\s*(FALL|WINTER|FULL[ -]YEAR)\b(?=\s*(?:$|\d{4}\b|SEMESTER\b|[)\],:;/–—-]|OR\b))/.exec(field);
     if (!label) continue;
     terms.add(semester(label[1]!));
@@ -155,7 +270,7 @@ function resolveCourse(
     return;
   }
   const code = [...codes][0]!;
-  const term = [...terms][0];
+  let term = [...terms][0];
   let period = record.semester;
   if (record.start !== undefined) {
     const date = /^(\d{4})(\d{2})(\d{2})(?:T\d{6}Z?)?$/.exec(record.start);
@@ -174,11 +289,29 @@ function resolveCourse(
     }
     period = month >= 9 ? "F" : "S";
   }
-  const matches = (catalog.get(code) ?? []).filter(
+  let offerings = offeringsOf(code, catalog);
+  if (!offerings.length && /\dY$/.test(code)) {
+    // No full-credit course has this number, so the Y can only be the term.
+    offerings = offeringsOf(code.slice(0, -1), catalog);
+    term ??= "Y";
+  }
+  let matches = offerings.filter(
     (course) =>
       (!term || term === course.sectionCode) &&
       (!period || period === course.sectionCode || course.sectionCode === "Y"),
   );
+  if (fullSession && !term) {
+    const fullYear = matches.filter((course) => course.sectionCode === "Y");
+    if (!fullYear.length && !period) {
+      warnings.add("Skipped ambiguous entries with multiple course codes or terms.");
+      return;
+    }
+    if (fullYear.length) matches = fullYear;
+  }
+  // Only between terms of one course. A short code shared by two campuses stays ambiguous.
+  if (record.start !== undefined && new Set(matches.map((course) => course.code)).size === 1) {
+    matches = narrowByEvent(matches, record, period!);
+  }
   if (!matches.length) {
     warnings.add("Some courses or terms did not match the catalog. Check the code and term.");
     return;
@@ -211,18 +344,20 @@ export function matchAcornTimetable(
   const warnings = new Set<string>();
   const normalized = text.replace(/\r\n?/g, "\n").trim().toUpperCase();
   if (!normalized) return { entries: [], warnings: ["No courses found."] };
-  const records = /^BEGIN:V(?:CALENDAR|EVENT)\s*$/m.test(normalized)
-    ? calendarRecords(normalized, warnings)
-    : pastedRecords(normalized, warnings);
-
   const catalog = new Map<string, Course[]>();
   for (const course of courses) {
-    for (const key of new Set([course.code, course.code.replace(/[HY]\d$/, "")])) {
+    const { code } = course;
+    // Typed codes can stop at the credit letter or the digits.
+    for (const key of new Set([code, code.replace(/([HY])\d$/, "$1"), code.replace(/[HY]\d?$/, "")])) {
       const list = catalog.get(key) ?? [];
       list.push(course);
       catalog.set(key, list);
     }
   }
+
+  const records = /^BEGIN:V(?:CALENDAR|EVENT)\s*$/m.test(normalized)
+    ? calendarRecords(normalized, warnings)
+    : pastedRecords(normalized, catalog, warnings);
 
   // null records a conflict permanently so another occurrence cannot "win".
   const selections = new Map<Course, Map<string, Section | null>>();
@@ -238,9 +373,7 @@ export function matchAcornTimetable(
     selections.set(course, chosen);
     for (const [, kind, number] of record.text.matchAll(sectionPattern)) {
       const method = methods[kind!] ?? kind!;
-      const candidates = course.sections.filter(
-        (s) => s.teachMethod === method && Number(s.sectionNumber) === Number(number),
-      );
+      const candidates = course.sections.filter((s) => isSection(s, kind!, number!));
       const section = candidates[0];
       if (candidates.length !== 1 || !section || section.cancelInd === "Y") {
         warnings.add(`${label} has an unmatched, ambiguous or cancelled section.`);
