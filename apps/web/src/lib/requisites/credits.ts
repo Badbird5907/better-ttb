@@ -12,7 +12,23 @@ interface Threshold {
 
 export const CREDIT_HEAD = /^(?:at least |a minimum of )?(\d+(?:\.\d+)?)\s*credits?\b/i;
 
+const CODE = "[A-Z]{3,4}\\d{2,3}[HY]\\d";
+
+/** "One B-level course in the group FREB01H3-FREB84H3, except FREB17H3 and FREB18H3". */
+export const COURSE_FROM_RANGE = new RegExp(
+  `^one (?:[A-D]-level )?course in the group (?:${CODE})\\s*[-–—]\\s*${CODE}` +
+    `(?:,? (?:except|excluding) ${CODE}(?:(?:,| and|, and) ${CODE})*)?`,
+  "i",
+);
+
 function parseThreshold(text: string): Threshold | null {
+  if (COURSE_FROM_RANGE.test(text)) {
+    const range = text.slice(text.search(new RegExp(CODE)));
+    const credits = courseCreditWeight(range.match(new RegExp(CODE))![0]);
+    const pool = parseCoursePool(range);
+    return credits && pool ? { credits, pool } : null;
+  }
+
   const head = text.match(CREDIT_HEAD);
   if (!head) return null;
   const credits = Number(head[1]);

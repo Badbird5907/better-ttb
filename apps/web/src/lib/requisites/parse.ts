@@ -1,4 +1,4 @@
-import { courseCreditWeight } from "@better-ttb/shared";
+import { completeCampusDigits, courseCreditWeight } from "@better-ttb/shared";
 
 import {
   collectCourseCodes,
@@ -10,7 +10,7 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "./ast";
-import { canEvaluateCredits, CREDIT_HEAD } from "./credits";
+import { canEvaluateCredits, COURSE_FROM_RANGE, CREDIT_HEAD } from "./credits";
 
 // UofT course codes: 3 or 4 letters, then 2-3 digits (UTSC/UTM 4-letter codes
 // use 2 digits, e.g. CSCC69H3), a session length H/Y, and a campus digit.
@@ -76,7 +76,7 @@ function computeParsedRequisite(
     notes.push(...extractedNotes);
 
     const courseCodes = scanCourseCodes(strippedAll);
-    const cleaned = primary.trim();
+    const cleaned = completeCampusDigits(primary.trim());
 
     if (cleaned.length === 0) {
       // Nothing structural to parse in the primary (e.g. it was all a Note).
@@ -112,7 +112,12 @@ function computeParsedRequisite(
     );
     const confidence = scoreConfidence(root);
 
-    return { root, confidence, notes, courseCodes };
+    return {
+      root,
+      confidence,
+      notes,
+      courseCodes: [...new Set([...courseCodes, ...collectCourseCodes(root)])],
+    };
   } catch {
     const notes = collectNotesOnError(paragraphs);
     const trimmed = strippedAll.trim();
@@ -191,9 +196,18 @@ function htmlToParagraphs(html: string | null | undefined): Paragraph[] {
   });
 }
 
+const STYLE_TAGS = "(?:<\\/?(?:b|em|font|i|small|span|strong|sub|sup|u)\\b[^>]*>)+";
+
+/** Styling that splits a code or number, "<span>RLG200H</span><span>1</span>". */
+const SPLIT_BY_STYLE = new RegExp(
+  `([\\p{L}\\p{N}])${STYLE_TAGS}(?=[\\p{L}\\p{N}.])|(\\.)${STYLE_TAGS}(?=\\d)`,
+  "gu",
+);
+
 function stripTags(chunk: string): string {
   return decodeEntities(
     chunk
+      .replace(SPLIT_BY_STYLE, "$1$2")
       .replace(/<br\s*\/?>/gi, " ")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
@@ -309,7 +323,7 @@ type Token =
   | { kind: "course"; code: string; minGrade?: number }
   | { kind: "credits"; raw: string }
   | { kind: "creditList"; n: number; codes: string[] }
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; unknownCode?: boolean }
   | { kind: "minGrade"; minGrade: number }
   | { kind: "op"; value: ";" | "," | "/" }
   | { kind: "and" | "or" }
@@ -357,6 +371,22 @@ function startsRequirement(text: string): boolean {
   );
 }
 
+/**
+ * A code in a list that names no undergraduate course we can match, such as
+ * "MAF2001H", "CDPD00" or "FAH287". It is one unknown option, so the options
+ * beside it still count. Returns null when the code is part of a sentence.
+ */
+function matchUnknownCode(rest: string): string | null {
+  const code = rest.match(/^[A-Z]{3,4}\d{2,4}(?:[HY]\d?)?(?![\w-])/)?.[0];
+  if (!code || COURSE_OR_GROUP.test(rest)) return null;
+
+  const following = rest.slice(code.length);
+  const join = following.match(/^\s*,?\s*(?:and|or)\s+/i);
+  if (!join) return /^\s*(?:\.?\s*$|[,;/)\]])/.test(following) ? code : null;
+  const next = following.slice(join[0].length);
+  return startsRequirement(next) || matchUnknownCode(next) ? code : null;
+}
+
 // Written "and" binds more tightly than "or" in Engineering pairs, while
 // slash lists bind more tightly than either (A/B and C).
 function consumeJoin(rest: string, tokens: Token[]): number {
@@ -366,14 +396,15 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   const previous = tokens.at(-1);
   const comma = previous?.kind === "op" && previous.value === ",";
   const left = comma ? tokens.at(-2) : previous;
-  if (left?.kind !== "course" && left?.kind !== "rparen" && left?.kind !== "creditList") {
-    return 0;
-  }
+  const joinable =
+    left?.kind === "course" || left?.kind === "rparen" || left?.kind === "creditList" ||
+    (left?.kind === "text" && left.unknownCode);
+  if (!joinable) return 0;
 
   const following = rest.slice(join[0].length);
   const op = join[1]!.toLowerCase() === "or" ? "or" : "and";
   const fallback = op === "or" && WAIVER.test(following.split(/[;)\]]/, 1)[0]!);
-  if (!startsRequirement(following) && !fallback) return 0;
+  if (!startsRequirement(following) && !matchUnknownCode(following) && !fallback) return 0;
 
   if (comma) tokens.pop();
   // End a preceding "one of A/B, and C" before C. A separate credit
@@ -477,6 +508,21 @@ function tokenize(input: string): Token[] {
     const joined = textBuffer.length === 0 ? consumeJoin(rest, tokens) : 0;
     if (joined) {
       i += joined;
+      continue;
+    }
+
+    const unknownCode = textBuffer.length === 0 ? matchUnknownCode(rest) : null;
+    if (unknownCode) {
+      tokens.push({ kind: "text", text: unknownCode, unknownCode: true });
+      i += unknownCode.length;
+      continue;
+    }
+
+    const range = rest.match(COURSE_FROM_RANGE);
+    if (range) {
+      flushText();
+      tokens.push({ kind: "credits", raw: range[0] });
+      i += range[0].length;
       continue;
     }
 

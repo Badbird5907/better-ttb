@@ -385,8 +385,12 @@ export function completeCampusDigits(text: string): string {
   if (campuses.size === 0) return text;
   const [campus] = campuses;
   return text.replace(SHORT_CODE_RE, (code, at: number) => {
-    // "These do not count: ENG100H" and "PHY136H will not be accepted" are prose.
-    if (/\bnot\b[^.;]*$/i.test(text.slice(0, at)) || /^\s+(?:will|is|are|cannot)\b/i.test(text.slice(at + code.length))) {
+    // "These do not count: ENG100H", "PHY136H will not be accepted" and "in the
+    // same term as ECE361H" are prose.
+    if (
+      /\bnot\b[^.;]*$|\bas\s+$/i.test(text.slice(0, at)) ||
+      /^\s+(?:will|is|are|cannot|recommended)\b/i.test(text.slice(at + code.length))
+    ) {
       return code;
     }
     if (/^[A-Z]{4}/.test(code)) return `${code}3`;
@@ -1571,6 +1575,8 @@ const SUBSET_TEXT_RE = /\b(?:including|of\s+which|which\s+must\s+include)\b/i;
  *   are advisory.
  * - `<ul>` bullets attach to the preceding clause (they enumerate its groups
  *   or restate its constraints) rather than becoming clauses of their own.
+ * - A table row is a clause, unless another clause picks "from Table N". Then
+ *   its courses are that clause's options.
  * - Within a clause: `;` and `,` are AND, `/` is OR, `( ... )` groups an AND
  *   pair acting as one alternative.
  */
