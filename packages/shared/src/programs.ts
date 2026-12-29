@@ -6541,8 +6541,9 @@ function claimReq(
       // Without an amount of its own, a pool has to fill the clause.
       const credits = node.credits ?? (cap === null ? 0 : round2(cap - start));
       if (!namesSubject(node) || credits <= 0) return "unknown";
-      const need = round2(credits - creditsOf(inside, completed));
-      const room = round2(need + (node.maxCredits ?? credits) - credits);
+      const included = creditsOf(inside, completed);
+      const need = round2(credits - included);
+      const room = round2((node.maxCredits ?? credits) - included);
       const candidates = [...state.available]
         .filter((code) => poolAccepts(node, code))
         // Preserve higher-level courses for more restrictive requirements.
@@ -7496,7 +7497,12 @@ function improveCoverage(
         for (const remove of original.claimed) {
           const before = claims.get(entry)!;
           if (!before.claimed.includes(remove)) continue;
-          const available = new Set([...before.claimed, ...options]);
+          // Otherwise best fit can simply choose another half course.
+          const replacements = eligible(remove)
+            ? options.filter((code) => weightOf(code, completed) > weightOf(remove, completed))
+            : options;
+          if (!replacements.length) continue;
+          const available = new Set([...before.claimed, ...replacements]);
           available.delete(remove);
           const next = claimMatches(entry.req, available, completed, entry.upper ?? entry.cap);
           if (rankOf(next) < rankOf(before) || next.earned < before.earned) continue;
@@ -7623,8 +7629,6 @@ export function evaluateProgram(
     ? allocateCurricula(ordered, curriculum, completed, manualOverrides)
     : allocateCourses(ordered, completed);
   if (coverage.length) improveCoverage(claims, entries, coverage, completed);
-  // A tick confirms the whole row. It cannot tell us which alternative
-  // the student used, so its courses stay reserved.
   /** Courses two clauses require are credited to the first one. */
   const credited = new Set<string>();
 
@@ -7645,8 +7649,8 @@ export function evaluateProgram(
     );
 
     const manual = manualOverrides.has(entry.overrideKey);
-    // A hand-ticked clause counts for its full worth. Taking the max (rather
-    // than adding) keeps the courses it already claimed from counting twice.
+    // A tick confirms the whole row. It cannot identify the alternative
+    // the student used, so keep its courses reserved and top up only the gap.
     if (manual && entry.cap !== null) {
       clauseEarned = Math.max(clauseEarned, entry.cap);
     }

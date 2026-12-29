@@ -84,6 +84,18 @@ describe("minimums over selected courses", () => {
     expect(run(subject, short).clauses["0.6"]!.status).not.toBe("met");
   });
 
+  it("keeps JEG401Y5 when several eligible half courses would fit ERMIN1425", () => {
+    const subject = {
+      id: "ERMIN1425",
+      completion: parseCompletionRequirements(
+        "<ol><li>4.0 credits are required, of which at least 1.0 must be at the 300-400 level.</li>" +
+        "<li>0.5 credit from: GGR376H5, GGR379H5, JEG401Y5</li></ol>",
+      ),
+    } as DegreeProgram;
+    expect(run(subject, "GGR376H5 GGR379H5 JEG401Y5").metClauses).toBe(2);
+    expect(run(subject, "GGR376H5 GGR379H5").metClauses).toBe(1);
+  });
+
   it.each([
     ["ERMIN1425", 1, "JEG401Y5", "GGR376H5"],
     ["ERMAJ1425", 2, "ENV399Y5", "ENV450H5"],
