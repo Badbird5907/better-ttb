@@ -10,7 +10,8 @@
   "course": "ANT329H1",
   "text": "ANT204H1 or ANT207H1 or ANT253H1 or MCS223H1 or 0.5 credit at the 200+ level in SOC or POL or LIN or Women's Studies",
   "cases": {
-   "SOC205H1": "met"
+   "SOC205H1": "met",
+   "ENG100H1": "unmet"
   }
  },
  {
@@ -38,7 +39,8 @@
   "course": "ANT402H5",
   "text": "(ANT202H5 or ANT203H5 or ANT220H5) and 2.0 credits in 300-400 level Anthropology or Psychology or Biology courses",
   "cases": {
-   "ANT202H5": "unmet"
+   "ANT202H5": "unmet",
+   "ANT202H5 ANT332H5 ANT334H5 PSY353H5 BIO341H5": "met"
   }
  },
  {
@@ -60,6 +62,13 @@
   "text": "<p>ARA212Y5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Arabic Language Assessment Questionnaire</a></p>",
   "cases": {
    "ARA212Y5": "met"
+  }
+ },
+ {
+  "course": "AST221H5",
+  "text": "<p>[MAT135H5 and MAT136H5) or (MAT137H5 and MAT139H5) or (MAT157H5 and MAT159H5) or MAT137Y5 or MAT157Y5] and [PHY146H5 and PHY147H5 (Exceptions for PHY136H5 and PHY137H5 may be made with consultation of the course instructor)].</p>",
+  "cases": {
+   "MAT135H5 MAT136H5 PHY146H5 PHY147H5": "met"
   }
  },
  {
@@ -120,6 +129,13 @@
   }
  },
  {
+  "course": "BIO394H5",
+  "text": "<p>2.0 credits in Biology</p>",
+  "cases": {
+   "BIO152H5 BIO153H5 BIO206H5 BIO207H5": "met"
+  }
+ },
+ {
   "course": "BIO405H5",
   "text": "<p><a href=\"https://utm.calendar.utoronto.ca/course/BIO259H5\">BIO318H5</a> or <a href=\"https://utm.calendar.utoronto.ca/course/BIO360H5\">BIO320H5</a> or <a href=\"https://utm.calendar.utoronto.ca/course/BIO360H5\">BIO328H5</a> or <a href=\"https://utm.calendar.utoronto.ca/course/BIO360H5\">BIO342H5</a> (strongly recommended)</p>",
   "cases": {
@@ -145,6 +161,7 @@
   "course": "BIOC70H3",
   "text": "<p>[Any of the following A-level courses: ANTA01H3, [BIOA01H3 and BIOA02H3], BIOA11H3, [HLTA02H3 and HLTA03H3] or [PSYA01H3 and PSYA02H3]] and [Any of the following B-level courses: any B-level BIO course, any B-level PSY course, ANTB14H3, ANTB15H3, HLTB20H3 or HLTB22H3]</p>",
   "cases": {
+   "PSYA01H3 PSYA02H3 PSYB10H3": "met",
    "ANTB14H3": "unmet"
   }
  },
@@ -160,6 +177,7 @@
   "course": "BIOD66H3",
   "text": "<p>BIOB51H3 and [Completion of at least 0.5 credit at the C level in Biological Sciences]</p>",
   "cases": {
+   "BIOB51H3 BIOC50H3": "met",
    "BIOB51H3": "unmet"
   }
  },
@@ -541,6 +559,13 @@
   }
  },
  {
+  "course": "DRE392H5",
+  "text": "Permission of the U of T Mississauga program director, and completion of three DRM/DRE/DRS credits.",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
   "course": "DRM300Y1",
   "text": "<p>Minimum 70% in required courses: DRM101Y1, DRM200Y1</p>",
   "cases": {
@@ -735,6 +760,14 @@
   }
  },
  {
+  "course": "ECO225H5",
+  "text": "<p>((ECO101H5 (63%) and ECO102H5 (63%)) and (MAT133Y5 (63%) or (MAT135H5 and MAT136H5) or (MAT137H5 and MAT139H5)) and (CSC108H5 or MGT201H5)</p>",
+  "cases": {
+   "ECO101H5:80 ECO102H5:80 MAT135H5:80 MAT136H5:80 CSC108H5:80": "met",
+   "ECO101H5:50": "unmet"
+  }
+ },
+ {
   "course": "ECO311H5",
   "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5) and [(ECO220Y5 or ECO227Y5) or (1.0 credit from STA256H5 or STA258H5 or STA260H5)]",
   "cases": {
@@ -835,6 +868,13 @@
   }
  },
  {
+  "course": "ECO439H1",
+  "text": "<p>(ECO372H1(70%)/ ECO374H1(70%)/ ECO375H1(60%)) OR (ECO200Y1(80%)/ECO204Y1(80%)/ECO206Y1(80%), (ECO220Y1(80%)/ECO227Y1(80%))</p>",
+  "cases": {
+   "ECO372H1:90": "met"
+  }
+ },
+ {
   "course": "ECO440H5",
   "text": "<p>[ECO200Y5 (70%) or ECO204Y5 (70%) or ECO206Y5] and ECO358H5 or by permission of instructor.</p>",
   "cases": {
@@ -864,6 +904,13 @@
   }
  },
  {
+  "course": "EDS325H5",
+  "text": "Open to all students, but the completion of EDS100H5 or other EDS courses or experience that has directly supported an understanding of teaching and learning are recommended but not required.",
+  "cases": {
+   "EDS100H5": "met"
+  }
+ },
+ {
   "course": "EDS388H5",
   "text": "EDS200H5 and EDS210H5 and EDS220H5 and EDS300H5 (may be taken as a co-requisite).",
   "cases": {
@@ -878,9 +925,17 @@
   }
  },
  {
+  "course": "EEB319H1",
+  "text": "<p>BIO220H1, (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1/ MAT137Y1)/ (MAT158H1, MAT159H1/ MAT157Y1), and a course in statistics from EEB225H1/ PSY201H1/ STA220H1/ STA250H1/ STA257H1/ STA288H1/ GGR270H1/ HMB325H1</p>",
+  "cases": {
+   "BIO220H1 MAT135H1 MAT136H1 EEB225H1": "met"
+  }
+ },
+ {
   "course": "EEB321H1",
   "text": "<p>BIO220H1 and a course in statistics from</p> <p>EEB225H1/ GGR270H1/ PSY201H1/ STA220H1/ STA257H1/ STA288H1/ STAB22H3/ STAB57H3/ STA220H5</p>",
   "cases": {
+   "BIO220H1 EEB225H1": "met",
    "BIO220H1": "unmet"
   }
  },
@@ -902,6 +957,7 @@
   "course": "EESB04H3",
   "text": "EESA01H3 or EESA06H3 or any B-level EES course.",
   "cases": {
+   "EESB15H3": "met",
    "EESA06H3": "met"
   }
  },
@@ -932,6 +988,7 @@
   "course": "EESD02H3",
   "text": "At least 1 full credit in Environmental Science at the C-level.",
   "cases": {
+   "EESC03H3 EESC04H3": "met",
    "EESB03H3": "unmet"
   }
  },
@@ -1395,6 +1452,14 @@
   }
  },
  {
+  "course": "FREC11H3",
+  "text": "[[FREB01H3 and FREB02H3] or equivalent]] and FREB11H3",
+  "cases": {
+   "FREB01H3 FREB02H3 FREB11H3": "met",
+   "FREB01H3 FREB02H3": "unmet"
+  }
+ },
+ {
   "course": "FREC83H3",
   "text": "[FREB01H3 and FREB02H3] or equivalent, and one of FREB22H3, FREB27H3 and FREB28H3 or equivalent.",
   "cases": {
@@ -1407,6 +1472,13 @@
   "cases": {
    "FREC02H3 FREC10H3": "met",
    "FREC02H3 FREB01H3": "unmet"
+  }
+ },
+ {
+  "course": "FSC340H5",
+  "text": "<p>It is <em><strong>highly recommended</strong></em> that students complete FSC341H5 prior to enrolment in this course.</p>",
+  "cases": {
+   "FSC341H5": "met"
   }
  },
  {
@@ -1483,6 +1555,7 @@
   "course": "HIS388H1",
   "text": "<p>EUR200Y1 or one course in HIS/ FRE</p>",
   "cases": {
+   "HIS101Y1": "met",
    "EUR200Y1": "met"
   }
  },
@@ -1578,6 +1651,13 @@
   "cases": {
    "CSC207H1 STA257H1": "met",
    "CSC108H1 MAT137Y1": "unmet"
+  }
+ },
+ {
+  "course": "HPS497H1",
+  "text": "Two HPS courses",
+  "cases": {
+   "HPS100H1 HPS200H1": "met"
   }
  },
  {
@@ -1892,9 +1972,18 @@
   }
  },
  {
+  "course": "LIN495Y5",
+  "text": "One half course at the 300 level in LIN.",
+  "cases": {
+   "LIN310H5": "met",
+   "LIN228H5": "unmet"
+  }
+ },
+ {
   "course": "LINC29H3",
   "text": "<p>[LINB29H3 or STAB22H3 or STAB23H3 or PSYB06H3 or (PSYB07H3)] and an additional 1.0 FCE at the B-level or above in Linguistics or Psycholinguistics</p>",
   "cases": {
+   "PSYB07H3 LINB06H3 LINB09H3": "met",
    "PSYB07H3": "unmet"
   }
  },
@@ -1960,6 +2049,13 @@
   }
  },
  {
+  "course": "MAT405H5",
+  "text": "<p>MAT257Y5 or [(MAT224H5 or MAT240H5) and MAT236H5 and at least 0.5 additional credit of MAT at the 300+ level with a mark of at least 65%]</p>",
+  "cases": {
+   "MAT224H5 MAT236H5 MAT301H5:80": "met"
+  }
+ },
+ {
   "course": "MAT475H1",
   "text": "<p>MAT224H1/ MAT247H1, (MAT235H1, MAT236H1)/ MAT235Y1/ MAT237Y1/ MAT257Y1, and at least 1.0 credit at the 300+ level in APM/MAT</p>",
   "cases": {
@@ -1990,8 +2086,37 @@
   }
  },
  {
+  "course": "MATC32H3",
+  "text": "[MATB24H3 or CSCB36H3] and at least one other B-level course in Mathematics or Computer Science",
+  "cases": {
+   "MATB24H3 MATB41H3": "met",
+   "MATB24H3": "unmet"
+  }
+ },
+ {
   "course": "MATD92H3",
   "text": "[1.5 credits at the C-level in MAT courses] and [permission of the Supervisor of Studies] and [a CGPA of at least 3.0 or enrolment in a Mathematics Subject POSt]",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MATD95H3",
+  "text": "[1.5 credits at the C-level in MAT courses] and permission of the Supervisor of Studies] and [a CPGA of at least 3.0 or enrolment in a Mathematics Subject POSt]",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSB20H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies and [MDSA10H3 or (MDSA01H3)] and MDSA11H3 or [Enrolment in the Minor Program in Media Studies and MDSA11H3 and [MDSA13H3 or (MDSA02H3)] ]</p>",
+  "cases": {
+   "MDSA10H3 MDSA13H3": "unmet"
+  }
+ },
+ {
+  "course": "MDSB31H3",
+  "text": "<p>Enrolment in the Major program in Media and Communication Studies and [MDSA10H3 or (MDSA01H3)] and MDSA11H3 and [MDSA13H3 or (MDSA02H3)]] </p>",
   "cases": {
    "": "unmet"
   }
@@ -2014,6 +2139,13 @@
  {
   "course": "MDSC20H3",
   "text": "<p>Enrollment in the Major program in Media and Communication Studies, and 3.0 credits at MDS B-level </p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC22H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies and 3.0 credits at the MDS B-level] or [Enrolment in the Minor program in Media Studies and 2.0 credits at the MDS B-level</p>",
   "cases": {
    "": "unmet"
   }
@@ -2066,6 +2198,13 @@
   "text": "<p>[2.0 credits at the B-level in MDS courses] or [4.5 credits from the Major (Joint) program in New Media Studies Group I and Group II courses]</p>",
   "cases": {
    "MDSB10H3 MDSB11H3 MDSB12H3 MDSB20H3": "met"
+  }
+ },
+ {
+  "course": "MDSC37H3",
+  "text": "<p>[(MDSA01H3)/MDSA10H3 and (MDSB05H3)/MDSB32H3] or [JOUA01H3 and JOUA02H3]] or [4.5 credits from the Major (Joint) program in New Media Studies Group I and Group II courses]</p>",
+  "cases": {
+   "JOUA01H3 JOUA02H3": "met"
   }
  },
  {
@@ -2402,6 +2541,13 @@
   }
  },
  {
+  "course": "PHL233H1",
+  "text": "1.0 credit in Mathematics, Physics, Chemistry, Engineering, or Computer Science",
+  "cases": {
+   "CSC108H1 CSC148H1": "met"
+  }
+ },
+ {
   "course": "PHL301H1",
   "text": "PHL200Y1, 7.5 courses (in any field) with at least 1.5 in philosophy",
   "cases": {
@@ -2481,6 +2627,13 @@
   }
  },
  {
+  "course": "PHL345H1",
+  "text": "<p>PHL245H1/ (MAT158H1, MAT159H1)/ MAT157Y1  and a full course in PHL/CSC/MAT</p>",
+  "cases": {
+   "PHL245H1 PHL100Y1": "met"
+  }
+ },
+ {
   "course": "PHL345H5",
   "text": "PHL245H5 and 1.0 credits on PHL",
   "cases": {
@@ -2520,6 +2673,14 @@
   }
  },
  {
+  "course": "PHL356H1",
+  "text": "One full course in MAT/PHY; two full courses are recommended.",
+  "cases": {
+   "MAT137Y1": "met",
+   "ANT100Y1": "unmet"
+  }
+ },
+ {
   "course": "PHL368H5",
   "text": "<p>PHL265H5 or PHL275H5 and 1.0 PHL credits</p>",
   "cases": {
@@ -2530,6 +2691,7 @@
   "course": "PHL406H1",
   "text": "<p>4.0 credits in Philosophy including (one of PHL245H1/ (MAT158H1, MAT159H1)/ MAT157Y1) and (PHL232H1/PHL233H1/PHL240H1)</p>",
   "cases": {
+   "PHL245H1 PHL232H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1": "met",
    "ANT100Y1": "unmet"
   }
  },
@@ -2537,7 +2699,15 @@
   "course": "PHL408H1",
   "text": "4.0 credits in philosophy",
   "cases": {
+   "PHL275H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1": "met",
    "ANT100Y1": "unmet"
+  }
+ },
+ {
+  "course": "PHL447H1",
+  "text": "<p>PHL245H1/ (MAT158H1, MAT159H1)/ MAT157Y1; one of PHL246H1/PHL345H1/PHL347H1/PHL445H1/MAT309H1; 4.0 credits in philosophy</p>",
+  "cases": {
+   "PHL245H1 PHL246H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1": "met"
   }
  },
  {
@@ -2576,6 +2746,13 @@
   }
  },
  {
+  "course": "PHY254H1",
+  "text": "<p>PHY131H1/ PHY151H1, PHY132H1/ PHY152H1, (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1)/ MAT137Y1)/ (MAT158H1, MAT159H1)/ MAT157Y1</p>",
+  "cases": {
+   "PHY151H1 PHY152H1 MAT137Y1": "met"
+  }
+ },
+ {
   "course": "PHY256H1",
   "text": "<p>MAT235H1/ MAT235Y1/ MAT237Y1/ MAT257Y1, (MAT223H1/ MAT240H1 recommended)</p>",
   "cases": {
@@ -2596,6 +2773,13 @@
   "text": "<p><strong>(PHY136H5 and PHY137H5) or (PHY146H5 and PHY147H5) and 1.0 credit from any 200-level courses from PHY, ERS, AST, GGR, or ENV </strong></p>",
   "cases": {
    "PHY136H5 PHY137H5 PHY241H5 PHY242H5": "met"
+  }
+ },
+ {
+  "course": "PHY407H1",
+  "text": "<p>Any 300/ 400-level lecture course in Physics (PHY/ JPE)</p>",
+  "cases": {
+   "PHY250H1": "unmet"
   }
  },
  {
@@ -2784,6 +2968,13 @@
   }
  },
  {
+  "course": "POLD54H3",
+  "text": "<p>[(POLB50Y3) or [POLB56H3 and POLB57H3]] and [1.5 credits at the C-level in Political Science (POL and PPG courses)]</p>",
+  "cases": {
+   "POLB50Y3 POLC32H3 POLC36H3 PPGC67H3": "met"
+  }
+ },
+ {
   "course": "POLD75H3",
   "text": "0.5 credit from: [POLB72H3, POLC70H3, POLC71H3 or POLC73H3]",
   "cases": {
@@ -2805,6 +2996,13 @@
   "cases": {
    "POLB80H3 POLB81H3 POLC32H3 POLC36H3 POLC39H3": "met",
    "POLB80H3 POLB81H3": "unmet"
+  }
+ },
+ {
+  "course": "POLD89H3",
+  "text": "[[POLB80H3 and POLB81H3] or ESTB01H3]] and [2.0 credits at the C-level in any courses]",
+  "cases": {
+   "": "unmet"
   }
  },
  {
@@ -2929,6 +3127,20 @@
   "text": "<p>BIO130H1; CHM136H1/CHM151Y1; and 1.0 credit from any of the following: MAT135H1, MAT136H1, MAT137Y1, MAT157Y1, PHY131H1, PHY132H1, PHY151H1, PHY152H1</p>",
   "cases": {
    "BIO130H1 CHM136H1 MAT137Y1": "met"
+  }
+ },
+ {
+  "course": "PSL305H1",
+  "text": "BCH210H1, PSL300H1, PSL301H1, MAT100-series",
+  "cases": {
+   "BCH210H1 PSL300H1 PSL301H1 MAT137Y1": "met"
+  }
+ },
+ {
+  "course": "PSL372H1",
+  "text": "BIO230H1/(BIO240H1, BIO241H1)/BIO255H1, BCH210H1/BCH242Y1, MAT100-series/PHY100-series, PSL300H1, PSL301H",
+  "cases": {
+   "BIO240H1 BIO241H1 BCH242Y1 PSL300H1 PSL301H1 PHY131H1": "met"
   }
  },
  {
@@ -3137,6 +3349,7 @@
   "course": "PSY480H5",
   "text": "PSY280H5 and 1.0 300 level credit in Psychology",
   "cases": {
+   "PSY280H5 PSY320H5 PSY321H5": "met",
    "PSY280H5": "unmet"
   }
  },
@@ -3548,6 +3761,13 @@
   }
  },
  {
+  "course": "SOCB05H3",
+  "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] and enrolment in a Sociology program] or [any 4.0 credits and enrolment in the Minor Critical Migration Studies] or [any 4.0 credits and enrolment in the Major Program in Public Law]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
   "course": "SOCB29H3",
   "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] or enrolment in the Social Data Science minor</p>",
   "cases": {
@@ -3773,6 +3993,29 @@
   }
  },
  {
+  "course": "STA490Y1",
+  "text": "<p>STA355H1; one additional 400-level STA course</p>",
+  "cases": {
+   "STA355H1 STA447H1": "met",
+   "STA355H1": "unmet"
+  }
+ },
+ {
+  "course": "STA496H1",
+  "text": "At least 1.0 STA credit at the 300+ level with a minimum grade of 80% in each course",
+  "cases": {
+   "STA302H1:85 STA303H1:85": "met",
+   "STA302H1:60 STA303H1:60": "unmet"
+  }
+ },
+ {
+  "course": "TRN410H1",
+  "text": "POL208Y1 or HIS344H1 are recommended as preparation or taken concurrently.",
+  "cases": {
+   "POL208Y1": "met"
+  }
+ },
+ {
   "course": "URB437Y1",
   "text": "URB235H1, URB236H1. Priority is given to students enrolled in the Urban Studies Minor, Major, or Specialist Programs. However, consideration may be given to students with suitable course background as determined by the Program Director.",
   "cases": {
@@ -3956,6 +4199,7 @@
   "course": "VPHC75H3",
   "text": "<p>VPHB39H3 and [an additional 1.0 credit at the B-level in Art History, Studio Art or Arts Management courses]</p>",
   "cases": {
+   "VPHB39H3 VPSB56H3 VPHB63H3": "met",
    "VPHB39H3": "unmet"
   }
  },
