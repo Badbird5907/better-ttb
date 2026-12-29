@@ -135,8 +135,10 @@ describe("2026–27 Engineering calendar", () => {
       expect(rules(id)).toMatch(/APS490Y1.*Biomedical Engineering minor/);
       expect(manual(id)).toContain("600 hours");
       expect(program(id).courseCodes).toContain("ECE344H1");
-      // The capstone and a free ECE elective. Two kernel courses don't settle breadth or depth.
-      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(2);
+      // Only the capstone is complete. Both kernels count toward other requirements.
+      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1")).toMatchObject({
+        metClauses: 1, earnedCredits: 2,
+      });
       expect(progress(id, "ECE191H1", "ECE201H1").earnedCredits).toBe(0.3);
     },
   );

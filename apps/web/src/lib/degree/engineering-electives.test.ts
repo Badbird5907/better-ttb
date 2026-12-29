@@ -63,6 +63,19 @@ describe("AEESCBASEA — any 400 or 500 level technical course offered in Engine
 });
 
 describe("One free elective may be an ECE course or a non-technical (CS/HSS) course", () => {
+  it.each([
+    ["AECPEBASC", "ECE334H1"],
+    ["AEELEBASC", "ECE314H1"],
+  ])("%s keeps the kernel course for breadth and uses the fifth CS/HSS course", (id, kernel) => {
+    const result = plan(id, [...tagged, kernel], ["6.6"]);
+    expect(result.earnedCredits).toBe(3);
+    expect(result.clauses["6.1"]!.matchedCourses).toEqual([kernel]);
+    expect(result.clauses["6.5"]).toMatchObject({
+      status: "met", earnedCredits: 0.5, matchedCourses: ["JRE300H1"],
+    });
+    expect(result.clauses["6.6"]!.matchedCourses).toHaveLength(4);
+  });
+
   it.each(["AECPEBASC", "AEELEBASC"])("%s reserves four separate courses even with a saved check", (id) => {
     const done = plan(id, tagged, ["6.6"]);
     expect(done.clauses["6.5"]).toMatchObject({ status: "met", earnedCredits: 0.5, manual: false });

@@ -1,4 +1,10 @@
-import type { Course, DegreeProgram, ProgramClause, SectionCode } from "@better-ttb/shared";
+import {
+  parseEngineeringTables,
+  type Course,
+  type DegreeProgram,
+  type ProgramClause,
+  type SectionCode,
+} from "@better-ttb/shared";
 
 import type { PinnedCourse } from "@/stores/plan";
 
@@ -22,34 +28,10 @@ export function curriculumYears(program: DegreeProgram): number[] {
   return [...new Set(curriculum(program).flatMap((section) => section.years))].sort((a, b) => a - b);
 }
 
-function plain(html: string) {
-  return html.replace(/<[^>]+>|&nbsp;|[\u200b\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-}
-
 // The structured clauses decide what's required. The source tables preserve
 // the session and weight columns, and elective catalogues omitted from the clauses.
 export function calendarTables(program: DegreeProgram) {
-  const html = program.completion?.rawHtml ?? "";
-  let end = 0;
-  return [...html.matchAll(/<table\b[^>]*>(.*?)<\/table>/gis)].map((table) => {
-    const before = plain(html.slice(end, table.index));
-    end = table.index! + table[0].length;
-    const [header, ...rows] = [...table[0].matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gis)].map((row) => {
-      const cells = [...row[0].matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gis)].map((cell) =>
-        plain(cell[0]),
-      );
-      const name = cells[0] ?? "";
-      const weight = cells[5] ?? "";
-      return {
-        name,
-        session: cells[1] ?? "",
-        code: name.match(/^\*?\s*([A-Z]{3,4}\d{2,3}[HY]\d)/)?.[1],
-        former: [...name.matchAll(/formerly ([A-Z]{3,4}\d{2,3}[HY]\d)/gi)].map((match) => match[1]!),
-        credits: /^\d+(?:\.\d+)?$/.test(weight) ? Number(weight) : null,
-      };
-    });
-    return { before, label: header?.name ?? "", rows };
-  });
+  return parseEngineeringTables(program.completion?.rawHtml ?? "");
 }
 
 function courseTerms(program: DegreeProgram, year: number) {

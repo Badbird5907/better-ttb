@@ -1,4 +1,5 @@
 export * from "./catalog-api";
+export { parseEngineeringTables } from "./engineering-tables";
 export * from "./linkage";
 export * from "./locations";
 export * from "./programs";

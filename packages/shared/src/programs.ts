@@ -8230,6 +8230,7 @@ export function evaluateProgram(
   const checkKeys = programCheckKeys(program);
   const entries: Entry[] = [];
   let curriculum: Entry | undefined;
+  let freeElective: Entry | undefined;
   let exclusive: readonly string[] = [];
   const coverage: Entry[] = [];
   let totalClauses = 0;
@@ -8302,6 +8303,12 @@ export function evaluateProgram(
         entry.cap = credits;
       }
       if (entry.req !== original) entry.adjusted = true;
+      // Reserve kernel and technical courses first. The free elective can
+      // use a spare ECE course or, failing that, a fifth CS/HSS course.
+      if (key === completion.engineeringElectives?.free) {
+        freeElective = entry;
+        return;
+      }
       (hasCoverage(req) ? coverage : entries).push(entry);
       if (req.kind === "oneOf" && /^Old curriculum: .*New curriculum:/i.test(clause.text)) {
         curriculum = entry;
@@ -8324,9 +8331,13 @@ export function evaluateProgram(
   /** Courses two clauses require are credited to the first one. */
   const credited = new Set<string>();
 
+  if (freeElective) entries.push(freeElective);
   for (const entry of entries) {
+    const available = entry === freeElective
+      ? Object.keys(completed).filter((code) => !credited.has(code)).sort()
+      : claims.get(entry)!.claimed;
     const { claimed, earned, status } = claimMatches(
-      entry.req, new Set(claims.get(entry)!.claimed), completed, entry.upper ?? entry.cap, assignments,
+      entry.req, new Set(available), completed, entry.upper ?? entry.cap, assignments,
     );
     const shared = entry.sharedCourse;
     // Both halves of a split year course earn credit. Record its code
