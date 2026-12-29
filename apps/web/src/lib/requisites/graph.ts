@@ -10,7 +10,7 @@ import {
   type ReqNode,
 } from "./ast";
 import { accepts, matchCredits, type CreditWeights } from "./credits";
-import { isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
+import { inExclusionPool, isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
 import { parseRequisite } from "./parse";
 
 export type EdgeKind = "prereq" | "coreq" | "recprep";
@@ -152,6 +152,12 @@ export function buildRequisiteGraph(
     return node;
   };
 
+  const resolveStem = (stem: string) => {
+    const matches = [...offeringsByCode.keys()].filter((key) => key.slice(0, -2) === stem);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+
+  const independentStudies = new Map<string, string[]>();
   // First pass: create in-catalog nodes with parsed requisites.
   for (const [code, offerings] of offeringsByCode) {
     const preferred = pickPreferredOffering(offerings);
@@ -169,7 +175,15 @@ export function buildRequisiteGraph(
       coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
       recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };
-    node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name });
+    node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name, resolveStem });
+    for (const { studyCap } of node.exclusions) {
+      if (!studyCap) continue;
+      // Share the list only among same-campus courses that print this subject's cap.
+      const key = `${courseSubject(code)}:${code.at(-1)}:${studyCap.maximum}`;
+      studyCap.courses = independentStudies.get(key) ?? [];
+      studyCap.courses.push(code);
+      independentStudies.set(key, studyCap.courses);
+    }
   }
 
   // Second pass: build edges (so out-of-catalog placeholders can be created
@@ -233,13 +247,51 @@ export function descendants(
  */
 export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlySet<string>): boolean {
   return (
-    exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken)) ||
-    [...taken].some((earlier) => rulesOutLater(graph, earlier, code))
+    exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken, creditWeights(graph))) ||
+    [...taken].some((earlier) => rulesOutLater(graph, earlier, code, taken))
   );
 }
 
-function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string): boolean {
-  return lists(graph, earlier, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string, taken: ReadonlySet<string>): boolean {
+  return exclusionsOf(graph, earlier).some((exclusion) => {
+    if (exclusion.order) return false;
+    const { rule } = exclusion;
+    if (rule.type === "course") {
+      // The other calendar entry may expressly allow both credits in this order.
+      return isWrittenAs(rule.code, code) &&
+        !exclusionsOf(graph, code).some(({ prior }) => prior === earlier) &&
+        !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+    }
+    return isGroupNode(rule) && completesGroup(graph, exclusion, earlier, code, taken);
+  });
+}
+
+/** An existing conflict can't rule out an unrelated suggestion. */
+function completesGroup(
+  graph: RequisiteGraph,
+  exclusion: Exclusion,
+  host: string,
+  code: string,
+  taken: ReadonlySet<string>,
+): boolean {
+  if (exclusion.pool) {
+    if (!inExclusionPool(exclusion.pool, code)) return false;
+  } else if (!collectCourseCodes(exclusion.rule).some((name) => isWrittenAs(name, code))) return false;
+  const others = new Set(taken);
+  others.delete(host);
+  const weights = creditWeights(graph);
+  if (isExcludedBy(exclusion, others, weights)) return false;
+  others.add(code);
+  return isExcludedBy(exclusion, others, weights);
+}
+
+/** A prior-only exception still rules out the opposite order and overlap. */
+function conflictsWithPlan(graph: RequisiteGraph, host: string, other: string, overlap: boolean): boolean {
+  return exclusionsOf(graph, host).some(({ prior, concurrent }) => {
+    if (prior === other) return true;
+    if (!overlap || !concurrent) return false;
+    return concurrent.codes?.includes(other) || (concurrent.subject && courseSubject(other) === concurrent.subject);
+  });
 }
 
 /** Full-year offerings overlap both halves of the academic year. */
@@ -262,43 +314,49 @@ export function isRuledOutForSection(
   const through = new Set(counted);
 
   for (const [other, section] of planned) {
-    if (endsBefore(section, sectionCode)) continue;
-    earlier.delete(other);
+    const before = endsBefore(section, sectionCode);
     const later = endsBefore(sectionCode, section);
+    const overlap = !before && !later;
+    if (!before && conflictsWithPlan(graph, code, other, overlap)) return true;
+    if (!later && conflictsWithPlan(graph, other, code, overlap)) return true;
+    if (before) continue;
+    earlier.delete(other);
     if (later) {
       through.delete(other);
-      if (rulesOutLater(graph, code, other)) return true;
+      if (rulesOutLater(graph, code, other, counted)) return true;
     }
 
     for (const exclusion of exclusionsOf(graph, other)) {
       const { order, rule, pool } = exclusion;
       if (order === "before" && !later) continue;
-      if (pool && accepts(pool, code)) return true;
+      if (pool && !exclusion.threshold && inExclusionPool(pool, code)) return true;
       if (rule.type === "course" && isWrittenAs(rule.code, code)) return true;
-      if (!isGroupNode(rule) || !collectCourseCodes(rule).some((name) => isWrittenAs(name, code))) continue;
-
-      // Only a newly completed group is a conflict. Use the pin's own
-      // timeline, including the other half of a pair already on the plan.
+      if (!isGroupNode(rule) && !exclusion.threshold) continue;
+      // An ordered group uses the pin's own timeline. An unordered group
+      // can span both terms, even when the pin is in the fall.
       const eligible = new Set(counted);
-      eligible.delete(other);
-      for (const [peer, term] of planned) {
-        if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
+      if (order || exclusion.threshold) {
+        for (const [peer, term] of planned) {
+          if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
+        }
       }
-      if (isExcludedBy(exclusion, eligible)) continue;
-      eligible.add(code);
-      if (isExcludedBy(exclusion, eligible)) return true;
+      if (completesGroup(graph, exclusion, other, code, eligible)) return true;
     }
   }
 
-  return isRuledOut(graph, code, earlier) ||
-    exclusionsOf(graph, code).some((rule) => rule.order !== "before" && isExcludedBy(rule, through));
+  return [...earlier].some((other) => rulesOutLater(graph, other, code, counted)) ||
+    exclusionsOf(graph, code).some((exclusion) => {
+      const eligible = exclusion.order === "before" ? earlier
+        : exclusion.studyCap || (!exclusion.order && isGroupNode(exclusion.rule)) ? counted : through;
+      return isExcludedBy(exclusion, eligible, creditWeights(graph));
+    });
 }
 
 function exclusionsOf(graph: RequisiteGraph, code: string): Exclusion[] {
   return graph.nodes.get(code)?.exclusions ?? [];
 }
 
-/** Also true for half of a pair: BCH242Y1 covers both of "BCH210H1 and BCH311H1". */
+/** A reference for tracing prerequisite sequences, even within a group. */
 function lists(graph: RequisiteGraph, code: string, other: string): boolean {
   return exclusionsOf(graph, code).some(
     ({ rule, order }) => !order && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),

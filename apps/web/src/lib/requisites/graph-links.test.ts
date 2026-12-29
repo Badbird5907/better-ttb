@@ -264,8 +264,8 @@ describe("isRuledOut", () => {
     expect(ruledOut(courses, "BCH242Y1", "BCH210H1", "BCH311H1")).toBe(true);
     expect(ruledOut(courses, "BCH242Y1", "CHM361H5")).toBe(false);
     expect(ruledOut(courses, "BCH242Y1", "CHMB62H3")).toBe(true);
-    // The full course covers each half.
-    expect(ruledOut(courses, "BCH311H1", "BCH242Y1")).toBe(true);
+    expect(ruledOut(courses, "BCH311H1", "BCH242Y1")).toBe(false);
+    expect(ruledOut(courses, "BCH311H1", "BCH242Y1", "BCH210H1")).toBe(true);
   });
 
   it("counts a credit amount across its list", () => {

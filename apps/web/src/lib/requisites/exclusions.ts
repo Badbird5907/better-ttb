@@ -1,5 +1,8 @@
+import { courseLevel, courseSubject } from "@better-ttb/shared";
+
 import type { ReqNode } from "./ast";
-import { accepts, matchCoursePool, type CreditPool } from "./credits";
+import { CODE, CODE_LIST } from "./codes";
+import { accepts, creditsFor, matchCoursePool, type CreditPool, type CreditWeights } from "./credits";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
 import { NO_REQUIREMENT, NOTE_TO_END, splitSentences, talksAboutCourses } from "./statements";
@@ -18,9 +21,17 @@ export interface Exclusion {
    */
   rule: ReqNode;
   /** The courses that wording such as "Any PHY course" covers. */
-  pool?: CreditPool;
+  pool?: CreditPool & { campuses?: string[] };
+  /** A subject credit threshold, inclusive unless the text says "more than". */
+  threshold?: { credits: number; strict: boolean };
   /** Set when only this order counts. Taking it later is fine. */
   order?: "before" | "before or with";
+  /** The wording stays visible. Only planned sections establish overlap. */
+  concurrent?: { codes?: string[]; subject?: string };
+  /** Only courses publishing the same limit belong to this cap. */
+  studyCap?: { host: string; maximum: number; courses: string[] };
+  /** To receive credit for both, this course must precede the host. */
+  prior?: string;
   /** What the calendar adds to the code without limiting it, such as its title. */
   note?: string;
 }
@@ -29,10 +40,12 @@ export interface Exclusion {
 export interface ExclusionContext {
   code?: string | undefined;
   name?: string | undefined;
+  /** A numeric stem such as JGA305 needs a unique timetable match. */
+  resolveStem?: (stem: string) => string | undefined;
 }
 
-// "VIS306H" leaves out the campus digit, and "VPHA46" the "H3".
-const WRITTEN_CODE = "(?:[A-Z]{3,4}\\d{2,3}[HY]\\d?|[A-Z]{3}[A-D]\\d{2})(?![A-Za-z0-9])";
+// "VIS306H" leaves out the campus digit, "VPHA46" and "JGA305" the whole suffix.
+const WRITTEN_CODE = "(?:[A-Z]{3,4}\\d{2,4}[HY]\\d?|[A-Z]{3}(?:[A-D]\\d{2}|\\d{3}))(?![A-Za-z0-9])";
 const COURSE = new RegExp(`^${WRITTEN_CODE}`);
 const ONLY_A_COURSE = new RegExp(`^${WRITTEN_CODE}$`);
 
@@ -43,6 +56,15 @@ const NOT_AFTER =
   /^(?:(this\s+course|[A-Z]{3,4}\d{2,3}[HY]\d?)\s+)?(?:may|can)\s*not\s+be\s+taken\s+(?:(?:with|concurrently)[\s-]+or\s+)?after\b[\s-]*(?:or\s+(?:concurrently\s+with|at\s+the\s+same\s+time\s+as)[\s:-]*)?/i;
 const TAKEN_FIRST =
   /^\s*\(?\s*(?:if\s+)?taken\s+(?:previously|concurrently)(?:\s+or\s+(?:previously|concurrently))?\s*\)?/i;
+
+const THESE_COURSES = new RegExp(`^These courses cannot be taken previously or concurrently with (${CODE})$`, "i");
+const PRIOR = new RegExp(`must (?:successfully )?complete (${CODE}) prior to enrolling in (${CODE})`, "i");
+const SAME_SESSION = new RegExp(`^(${CODE_LIST}) \\(taken in the same session\\)$`, "i");
+const NOT_CONCURRENT = new RegExp(`^(?:may|can) ?not be taken concurrently with (${CODE_LIST})$`, "i");
+const CONCURRENT_SUBJECT =
+  /^Students may not have concurrent enrolment in (?:this course and in )?any other internship, research, or ([A-Z]{3}) course$/;
+const STUDY_CAP = /^Students may take a maximum of (\d+\.\d+) credits? of ([A-Z]{3}) independent studies$/;
+const NOT_TOGETHER = new RegExp(`^students are not allowed to take (${CODE}) and (${CODE}) concurrently$`, "i");
 
 // "or equivalent" keeps its "or", so that it reads well on its own.
 const JOIN = /^\s*(?:[,/&+]\s*)?(?:(?:and\/or|and|or(?!\s+(?:equivalent|higher)\b))\b\s*)?/i;
@@ -62,10 +84,17 @@ export function parseExclusions(html: string | null | undefined, course: Exclusi
       // "FSL200+ level courses"
       .replace(/\b([A-Z]{3})(?=\d00\+)/g, "$1 ")
       .replace(FORMERLY, "/ $1");
-    return [
-      ...splitSentences(rules).flatMap(splitParts).flatMap((part) => readPart(part, course)),
-      ...(note ? [wording(note[2]!)] : []),
-    ];
+    const parts = splitSentences(rules).flatMap(splitParts);
+    const parsed = parts.flatMap((part, index) => {
+      const limit = parts[index + 1]?.match(THESE_COURSES);
+      const entries = readPart(part, course);
+      if (limit && isWrittenAs(limit[1]!, course.code)) {
+        for (const entry of entries) if (entry.rule.type !== "text") entry.order = "before or with";
+      }
+      return entries;
+    });
+    if (note) parsed.push(wording(note[2]!));
+    return parsed;
   });
 
   const seen = new Set<string>();
@@ -97,6 +126,26 @@ function readPart(part: string, course: ExclusionContext): Exclusion[] {
   const text = separateFullYear(part.replace(LEAD_IN, ""));
   if (!/[a-z0-9]/i.test(text) || NO_REQUIREMENT.test(text)) return [];
 
+  const cap = text.match(STUDY_CAP);
+  if (cap && course.code && cap[2] === courseSubject(course.code)) {
+    return [{ ...wording(text), studyCap: { host: course.code, maximum: Number(cap[1]), courses: [] } }];
+  }
+
+  const prior = text.match(PRIOR);
+  if (prior && isWrittenAs(prior[2]!, course.code)) return [{ ...wording(text), prior: prior[1]! }];
+
+  const concurrent = text.match(SAME_SESSION) ?? text.match(NOT_CONCURRENT);
+  if (concurrent) {
+    const codes = concurrent[1]!.match(new RegExp(CODE, "g"))!;
+    return [{ ...wording(text), concurrent: { codes } }];
+  }
+  const subject = text.match(CONCURRENT_SUBJECT)?.[1];
+  if (subject) return [{ ...wording(text), concurrent: { subject } }];
+  const pair = text.match(NOT_TOGETHER)?.slice(1);
+  if (pair && course.code && pair.includes(course.code)) {
+    return [{ ...wording(text), concurrent: { codes: pair.filter((code) => code !== course.code) } }];
+  }
+
   const notAfter = text.match(NOT_AFTER);
   const isAboutThisCourse = !notAfter?.[1] || /^this/i.test(notAfter[1]) || isWrittenAs(notAfter[1], course.code);
   if (notAfter && isAboutThisCourse) {
@@ -122,7 +171,7 @@ interface Item {
 
 /** Reads "A, B/ C (Topic: ...) offered in Fall 2024, native speakers". */
 function readList(text: string, course: ExclusionContext): Exclusion[] {
-  const items = findItems(text);
+  const items = findItems(text, course);
   const result: Exclusion[] = [];
   let open: Item[] = [];
 
@@ -169,9 +218,9 @@ function readList(text: string, course: ExclusionContext): Exclusion[] {
     // courses only help to describe something else.
     const introduces = next && !JOIN_AT_END.test(gap);
     if (introduces && !/\bincluding$/i.test(prose)) {
-      return [...result, ...readProse(text.slice(from + separator.length))];
+      return [...result, ...readProse(text.slice(from + separator.length), course, result)];
     }
-    result.push(...readProse(prose));
+    result.push(...readProse(prose, course, result));
   }
 
   close();
@@ -179,7 +228,7 @@ function readList(text: string, course: ExclusionContext): Exclusion[] {
 }
 
 /** Finds the courses, and the brackets that hold only courses. */
-function findItems(text: string): Item[] {
+function findItems(text: string, course: ExclusionContext): Item[] {
   const items: Item[] = [];
   let i = 0;
 
@@ -190,7 +239,7 @@ function findItems(text: string): Item[] {
       : /[A-Za-z0-9]/.test(text[i - 1] ?? "")
         ? 0
         : (text.slice(i).match(COURSE)?.[0].length ?? 0);
-    const rule = length > 0 ? readGroup(text.slice(i, i + length)) : null;
+    const rule = length > 0 ? readGroup(text.slice(i, i + length), course) : null;
     if (rule) {
       const join = text.slice(items.at(-1)?.end ?? i, i);
       items.push({ rule, start: i, end: i + length, join: join.trim().toLowerCase() });
@@ -213,7 +262,7 @@ function bracketLength(text: string): number {
 }
 
 /** Reads "(A, B)" and "(A and B)" as both, and "/" or "or" inside them as a choice. */
-function readGroup(text: string): ReqNode | null {
+function readGroup(text: string, course: ExclusionContext): ReqNode | null {
   const body = text.replace(/^[([]\s*/, "").replace(/\s*[)\]]$/, "");
   // "[1.0 credit from (STA218H5 or MGT218H5) or STA220H5]" is one list
   const amount = body.match(/^\d\.\d credits? from\b/)?.[0];
@@ -221,7 +270,14 @@ function readGroup(text: string): ReqNode | null {
 
   const needs = body.split(/\s*[,+]\s*|\s+and\s+/).map((need) => need.split(/\s*\/\s*|\s+or\s+/));
   if (!needs.flat().every((code) => ONLY_A_COURSE.test(code))) return null;
-  return group("and", needs.map((codes) => group("or", codes.map((code) => ({ type: "course", code })))));
+  const readCode = (code: string): ReqNode => {
+    if (course.resolveStem && /^[A-Z]{3}\d{3}$/.test(code)) {
+      const match = course.resolveStem(code);
+      return match ? { type: "course", code: match } : { type: "text", text: code };
+    }
+    return { type: "course", code };
+  };
+  return group("and", needs.map((codes) => group("or", codes.map(readCode))));
 }
 
 function group(type: "and" | "or", children: ReqNode[]): ReqNode {
@@ -283,8 +339,68 @@ function noteOn(prose: string, courseName = ""): string | null {
 
 const lettersOf = (text: string) => text.toLowerCase().replace(/[^a-z]/g, "");
 
+const COMBINATION = new RegExp(`^(?:a combination of )?any (two|three) of:? *(${CODE_LIST})$`, "i");
+const PAIRED_LEVELS = /^All ([A-D])-level\/([1-4]00)-level and ([A-D])-level\/([1-4]00)-level ([A-Z]{3}) courses(?: or equivalents)? except (.+)$/;
+// CHI is a dedicated Chinese prefix. EAS and LGG also cover other languages.
+// A narrower "Chinese language courses" condition needs more than a prefix.
+const CHINESE_COURSES = /^All ([A-Z]{3}(?:(?:, | and |\/)[A-Z]{3})*) Chinese courses except (.+)$/;
+const AT_LEAST = /^(\d+\.\d+) ([A-Z]{3}) credits? or greater$/;
+const MORE_THAN = /^more than (\d+\.\d+) ([A-Z]{3}) courses?$/;
+const HIGHER = /^or higher level ([A-Z]{3}) course(?:,|$)/;
+
+/** Paired UTSC and numeric levels cover both numbering systems. Read every exception or none of the rule. */
+function pairedLevels(text: string): CreditPool | null {
+  const match = text.match(PAIRED_LEVELS);
+  if (!match) return null;
+  const [, first, low, second, high, subject, exceptions] = match;
+  const levels = [Number(low), Number(high)];
+  const letterLevel = (letter: string) => ("ABCD".indexOf(letter) + 1) * 100;
+  if (letterLevel(first!) !== levels[0] || letterLevel(second!) !== levels[1]) return null;
+  const excludes = exceptions!.split(/,\s*(?:and )?| and /);
+  if (!excludes.every((code) => ONLY_A_COURSE.test(code))) return null;
+  return { subjects: [subject!], levels, excludes };
+}
+
 /** Whole subjects, and wording that stays as written. */
-function readProse(prose: string): Exclusion[] {
+function readProse(prose: string, course: ExclusionContext, listed: readonly Exclusion[]): Exclusion[] {
+  const combination = prose.match(COMBINATION);
+  if (combination) {
+    const codes = new Set(combination[2]!.match(new RegExp(CODE, "g")));
+    const children = [...codes].map((code): ReqNode => ({ type: "course", code }));
+    return [{ rule: { type: "nOf", n: combination[1]!.toLowerCase() === "two" ? 2 : 3, children } }];
+  }
+
+  const paired = pairedLevels(prose);
+  if (paired) return [{ ...wording(prose), pool: paired }];
+
+  const chinese = prose.match(CHINESE_COURSES);
+  if (chinese && /\bCHI\b/.test(chinese[1]!)) {
+    const excludes = chinese[2]!.split(/ or |, /).map((item) => item.replace(/^\((.+)\)$/, "$1"));
+    if (excludes.every((code) => ONLY_A_COURSE.test(code))) {
+      return [{ ...wording(prose), pool: { subjects: ["CHI"], excludes } }];
+    }
+  }
+
+  const amount = prose.match(AT_LEAST) ?? prose.match(MORE_THAN);
+  if (amount && course.code) {
+    const pool = { subjects: [amount[2]!], campuses: [course.code.at(-1)!] };
+    const threshold = { credits: Number(amount[1]), strict: MORE_THAN.test(prose) };
+    return [{ ...wording(prose), pool, threshold }];
+  }
+
+  const higher = prose.match(HIGHER);
+  if (higher && course.code && higher[1] === courseSubject(course.code)) {
+    const level = courseLevel(course.code);
+    const campuses = course.code.endsWith("3") ? ["3"] : ["1", "5"];
+    const sameLevel = listed.some(({ rule }) =>
+      rule.type === "course" && courseSubject(rule.code) === higher[1] &&
+      courseLevel(rule.code) === level && campuses.includes(rule.code.at(-1)!),
+    );
+    if (level && level < 1000 && sameLevel) {
+      return [{ ...wording(prose), pool: { subjects: [higher[1]!], minLevel: level + 100, campuses } }];
+    }
+  }
+
   const result: Exclusion[] = [];
   let rest = prose;
 
@@ -307,12 +423,40 @@ export function isWrittenAs(written: string, code: string | undefined): boolean 
 }
 
 function waysToWrite(code: string): string[] {
+  // Graduate numbers count only as printed, even when they end in H or Y.
+  if (/\d{4}[HY]/.test(code)) return [code];
   return [code, code.slice(0, -1), code.slice(0, -2)];
 }
 
+export function inExclusionPool(pool: NonNullable<Exclusion["pool"]>, code: string): boolean {
+  if (/\d{4}[HY]/.test(code) || (pool.campuses && !pool.campuses.includes(code.at(-1)!))) return false;
+  return accepts(pool, code) && !pool.excludes?.some((except) => isWrittenAs(except, code));
+}
+
 /** Whether `taken` includes everything the exclusion names. */
-export function isExcludedBy({ rule, pool }: Exclusion, taken: ReadonlySet<string>): boolean {
-  if (pool) return [...taken].some((code) => accepts(pool, code));
+export function isExcludedBy(
+  { rule, pool, threshold, studyCap }: Exclusion,
+  taken: ReadonlySet<string>,
+  weights?: CreditWeights,
+): boolean {
+  if (studyCap) {
+    const counted = studyCap.courses.filter((code) => code === studyCap.host || taken.has(code));
+    return creditsFor(counted, weights) > studyCap.maximum;
+  }
+  if (pool) {
+    const matches = (code: string) => inExclusionPool(pool, code);
+    if (!threshold) return [...taken].some(matches);
+    const credits = creditsFor([...taken].filter(matches), weights);
+    return threshold.strict ? credits > threshold.credits : credits >= threshold.credits;
+  }
+  if (rule.type === "text") return false;
+  if (rule.type === "course") {
+    if (taken.has(rule.code)) return true;
+    if (!/\d[HY]\d$/.test(rule.code)) {
+      for (const code of taken) if (isWrittenAs(rule.code, code)) return true;
+    }
+    return false;
+  }
   const names = [...taken].flatMap(waysToWrite);
-  return evaluateReq(rule, Object.fromEntries(names.map((name) => [name, null]))) === "met";
+  return evaluateReq(rule, Object.fromEntries(names.map((name) => [name, null])), weights) === "met";
 }
