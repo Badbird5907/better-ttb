@@ -2212,18 +2212,18 @@ function namesSubject(pool: PoolSpec): boolean {
   return pool.subject !== undefined || pool.subjects !== undefined;
 }
 
-/** Whether any course at all is known to count towards a requirement. */
-function takesCourses(req: ProgramReq): boolean {
+/** Whether any course at all is known to give credit towards a requirement. */
+function givesCredit(req: ProgramReq): boolean {
   switch (req.kind) {
     case "course":
-      return true;
+      return courseCreditWeight(req.code) !== 0;
     case "pool":
       return namesSubject(req);
     case "allOf":
     case "oneOf":
-      return req.items.some(takesCourses);
+      return req.items.some(givesCredit);
     case "chooseCredits":
-      return req.from.some(takesCourses);
+      return req.from.some(givesCredit);
     case "coverage":
     case "text":
       return false;
@@ -2241,7 +2241,7 @@ function isOpenEnded(req: ProgramReq): boolean {
     case "oneOf":
       return req.items.some(isOpenEnded);
     case "chooseCredits":
-      return req.from.some(isOpenEnded) || !takesCourses(req);
+      return req.from.some(isOpenEnded) || !givesCredit(req);
     default:
       return false;
   }

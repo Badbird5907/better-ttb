@@ -744,6 +744,20 @@ describe("calendar wording, from the page to the result", () => {
     if (enough) expect(resultOf(subject, "", enough).status).toBe("met");
   });
 
+  it("leaves a description of co-op work terms to the student (SCMAJ0215C)", () => {
+    const workTerms = calendar(
+      "<p>To be eligible for their first work term, students must be enrolled in the program, have completed at least " +
+        "7.0 credits, and maintain a CGPA of 2.50 or higher. Co-op Preparation Courses: COPB50H3, COPB54H3/ (COPB51H3)</p>",
+    );
+    for (const codes of ["", "COPB50H3=0 COPB51H3=0", "COPB50H3 COPB54H3"]) {
+      expect(resultOf(workTerms, "first work term", codes)).toMatchObject({ status: "unknown", earnedCredits: 0 });
+    }
+    // A row that is only the course can be checked.
+    const course = calendar("<ol><li>COPB50H3</li></ol>");
+    expect(resultOf(course, "COPB50H3", "").status).toBe("unmet");
+    expect(resultOf(course, "COPB50H3", "COPB50H3=0").status).toBe("met");
+  });
+
   it("takes a 0.0-credit course for no credit (SCMAJ0215, SCSPE1166T)", () => {
     const biology = calendar(
       "<p><strong>5. 2.5 Credits of Biology Core Courses</strong><br />BIOB10H3 Cell Biology<br />" +
