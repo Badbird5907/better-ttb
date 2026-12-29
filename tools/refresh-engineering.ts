@@ -297,8 +297,11 @@ function conditional(row: Row, rule: string) {
   // the course alone doesn't settle it.
   if (/^Students who completed year \d prior to/i.test(rule))
     return clause(full, row.credits, { kind: "allOf", items: [course(code), text] });
-  // Most alternatives start from another named course.
-  const other = codes(rule).find((c) => c !== code);
+  // Most alternatives start from another course. Not every page gives the code
+  // of the half-year thesis, which differs from the full-year one in its letter.
+  const other =
+    codes(rule).find((c) => c !== code) ??
+    (/half-year thesis/i.test(rule) ? code.replace(/Y(?=\d$)/, "H") : undefined);
   return clause(full, row.credits, {
     kind: "oneOf",
     items: [course(code), other ? { kind: "allOf", items: [course(other), text] } : text],
@@ -353,25 +356,47 @@ function electiveLists(tables: Table[]): Electives {
   return lists;
 }
 
+const electiveCounts = (name: string) => [...name.matchAll(/\((\d)\)/g)].map((m) => Number(m[1]));
+
+/** A number of ECE electives, and a number that may come from either list. */
+function eceElectives(ece: number, either: number, lists: Electives) {
+  const names = new Set(lists.ece.map((r) => r.code));
+  const others = lists.technical.filter((r) => !names.has(r.code));
+  return pick([...lists.ece, ...others], (ece + either) * 0.5, atMost(either * 0.5, others));
+}
+
+/**
+ * "Two (2) ECE Electives and Two (2) ECE or Technical Electives and one of:
+ * BME498Y1, ESC472H1", where the full-year capstone leaves one elective fewer.
+ * The capstone decides how many electives there are, so judge them together.
+ */
+function capstoneWithElectives({ name, credits }: Row, note: string, capstones: Row[], lists: Electives) {
+  const annual = note.match(/take ([A-Z]{3}\d{3}Y\d)Y? will take only one \(1\) ECE or Technical Elective\.$/)?.[1];
+  const [ece, either] = electiveCounts(name);
+  if (!capstones.some((r) => r.code === annual) || !ece || either !== 2) throw new Error(`Review ${note}`);
+  const items = capstones.map(
+    ({ code }): ProgramReq => ({
+      kind: "allOf",
+      items: [course(code!), eceElectives(ece, code === annual ? 1 : either, lists)],
+    }),
+  );
+  return listed(`${name}, and one of: ${list(capstones)}. ${note}`, credits! + 0.5, { kind: "oneOf", items });
+}
+
 /** A row such as "Three (3) Technical Electives", with the list it draws from. */
 function electiveRow({ name, credits }: Row, lists: Electives, condition?: string) {
-  const counts = [...name.matchAll(/\((\d)\)/g)].map((m) => Number(m[1]));
+  const counts = electiveCounts(name);
   // Physics prints 2.00 for three electives. The count agrees with the total it states.
   const total = counts.length ? counts.reduce((sum, n) => sum + n) * 0.5 : credits;
   const text = condition ? `${name}. ${condition}` : name;
   let rows: Row[] = [];
-  let limit: Limit | undefined;
-  if (/ECE or Technical/i.test(name)) {
-    const ece = new Set(lists.ece.map((r) => r.code));
-    rows = [...lists.ece, ...lists.technical];
-    limit = atMost(counts.at(-1)! * 0.5, lists.technical.filter((r) => !ece.has(r.code)));
-  } else if (/\bGroups? [AB]\b/.test(name)) {
+  if (/\bGroups? [AB]\b/.test(name)) {
     rows = [...name.matchAll(/\b[AB]\b/g)].flatMap(([group]) => lists.groups[group] ?? []);
   } else if (/technical elective/i.test(name) && !/\bCS\b/.test(name)) {
     rows = lists.technical;
   }
   if (!rows.length || total === null) return manual(text, total);
-  return listed(text, total, pick(rows, total > 0.5 ? total : null, limit), condition && limit ? text : name);
+  return listed(text, total, pick(rows, total > 0.5 ? total : null), name);
 }
 
 const isMixed = (c: ProgramClause) => c.text === "CS/HSS or Technical Elective";
@@ -454,6 +479,7 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
     const old = id === "AEMECBASC" && label.startsWith("Year 4");
     const clauses: ProgramClause[] = [];
     let complete = true;
+    let capstone: { row: Row; note: string } | undefined;
     const rows = table.rows.filter((row) => !/^Core Required Courses?:?$/i.test(row.name));
     for (const { heading, rows: block } of groups(
       rows,
@@ -464,7 +490,12 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
       if (heading && !/^Complementary Studies Elective/i.test(heading)) {
         // Stream and technical lists can span sessions. Where the prose gives
         // one combined target, never charge each term's options separately.
-        if (/^(?:and |at least )?(?:one|two) of:$/i.test(heading) && block.every((r) => r.code)) {
+        if (capstone && /^and one of:$/i.test(heading)) {
+          const elective = capstoneWithElectives(capstone.row, capstone.note, block, lists);
+          clauses.push(elective);
+          electives.add(elective);
+          capstone = undefined;
+        } else if (/^(?:and |at least )?(?:one|two) of:$/i.test(heading) && block.every((r) => r.code)) {
           const options = block.flatMap((r) => [r, ...rowsFor(codes(alternatives(r.code!)).slice(1), tables)]);
           const text =
             heading.replace(/^and one/, "One") +
@@ -509,13 +540,18 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
             complete = false;
             continue;
           }
-          // These notes change the number of courses in the row or the
-          // sessions they may be taken in. Keep them with the actual target.
-          const adjustment = /ECE Electives and/i.test(name)
-            ? prose.find((p) => /^Students who choose to take BME498Y1/i.test(p))
-            : /Group A Electives/i.test(name)
-              ? prose.find((p) => /^Students who take 2 Group A electives/i.test(p))
-              : undefined;
+          const capstoneNote =
+            /ECE Electives and/i.test(name) && prose.find((p) => /^Students who choose to take BME498Y1/i.test(p));
+          if (capstoneNote) {
+            conditions.add(capstoneNote);
+            capstone = { row, note: capstoneNote };
+            continue;
+          }
+          // This note changes the sessions the courses in the row may be
+          // taken in. Keep it with the actual target.
+          const adjustment = /Group A Electives/i.test(name)
+            ? prose.find((p) => /^Students who take 2 Group A electives/i.test(p))
+            : undefined;
           const elective = electiveRow(row, lists, adjustment);
           clauses.push(elective);
           if (elective.req?.kind !== "text") electives.add(elective);
@@ -542,6 +578,7 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
         }
       }
     }
+    if (capstone) throw new Error(`Review ${id} capstone: ${capstone.note}`);
     if (clauses.length) {
       const terms = section(old ? label + " (old curriculum)" : label, clauses);
       // Without its electives a term would seem to need less than it does.
@@ -611,12 +648,43 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
   if (rules.length) sections.push(section("Additional requirements and notes", rules));
   for (const row of splitMixedRows(sections, prose, lists.technical))
     if (row.req?.kind !== "text") electives.add(row);
+  pairForThesis(sections, electives, lists.technical);
   reserveCore(sections, electives);
   // Group membership is needed to see which lists the ECE breadth and depth
   // rules draw from.
   const options = id === "AEMECBASC" ? mechanicalOptions(lists.technical) : eceOptions(tables);
   if (options.length) sections.push(section("Years 3 and 4 · Course options", options));
   return sections;
+}
+
+/**
+ * Materials asks for its electives in rows of 0.5 credit and lists a full-year
+ * thesis worth 1.0 among them. Other pages spell out what that means: "6
+ * Technical Electives (or 4 Technical Electives and CHE499Y1: Thesis)". So let
+ * the thesis fill two rows, and offer only half courses in the rest.
+ */
+function pairForThesis(sections: ProgramReqSection[], electives: Set<ProgramClause>, technical: Row[]) {
+  const thesis = distinct(technical).filter((r) => r.credits === 1);
+  const isSingle = (c: ProgramClause) =>
+    electives.has(c) && c.credits === 0.5 && thesis.some((r) => reqCodes(c.req!).includes(r.code!));
+  const pair = sections
+    .map((s) => s.clauses.filter((c) => isSingle(c) && !isMixed(c)))
+    .find((rows) => rows.length === 2);
+  if (!pair) {
+    if (sections.some((s) => s.clauses.some(isSingle))) throw new Error(`Review ${list(thesis)}`);
+    return;
+  }
+  const name = `Two Technical Electives, or ${list(thesis)} in place of both`;
+  const both = listed(name, 1, pick(technical, 1));
+  electives.add(both);
+  const taken = new Set(thesis.map((r) => r.code!));
+  for (const s of sections)
+    s.clauses = s.clauses.flatMap((c) => {
+      if (c === pair[0]) return [both];
+      if (c === pair[1]) return [];
+      if (isSingle(c)) c.req = without(c.req!, taken);
+      return [c];
+    });
 }
 
 interface TermChoice {

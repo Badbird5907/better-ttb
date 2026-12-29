@@ -95,7 +95,9 @@ describe("2026–27 Engineering calendar", () => {
       expect(p.completion?.sections.length).toBeGreaterThan(0);
       for (const c of clauses(p.id)) {
         expect(c.text).not.toMatch(/<\/?\w|&(?:amp|nbsp);|^notes?:$/i);
-        expect(c.courses.every((code) => p.courseCodes.includes(code))).toBe(true);
+        // One page asks for "a half-year thesis" and names only the full-year one.
+        const unnamed = p.id === "AEESCBASER" ? ["ESC499H1"] : [];
+        expect(c.courses.filter((code) => ![...p.courseCodes, ...unnamed].includes(code))).toEqual([]);
       }
     }
     expect(counts).toEqual({ engineering: 10, major: 9, minor: 11, certificate: 17 });

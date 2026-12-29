@@ -116,11 +116,43 @@ describe("Engineering course options", () => {
     expect(check("AEMINBIO", "At least one of: BME440H1", ["PHL281H1", "PHL281Y1"]).earnedCredits).toBe(0.5);
   });
 
-  it("checks a choice that mixes full-year and half-year courses", () => {
-    // AEESCBASER Year 4: "and one of: BME498Y1 (1.00), ESC472H1 (0.50)"
-    for (const code of ["BME498Y1", "ESC472H1"])
-      expect(check("AEESCBASER", "One of: BME498Y1", [code]).status).toBe("met");
-    expect(check("AEESCBASER", "One of: BME498Y1", ["BME499Y1"]).status).toBe("unmet");
+  it("asks for one elective fewer beside a full-year capstone", () => {
+    // AEESCBASER Year 4: "Two (2) ECE Electives and Two (2) ECE or Technical Electives … and one of:
+    // BME498Y1 (1.00), ESC472H1 (0.50)"; "Students who choose to take BME498Y1Y will take only one
+    // (1) ECE or Technical Elective."
+    const judge = (...courses: string[]) => check("AEESCBASER", "Two (2) ECE Electives", courses);
+    const ece = ["ECE427H1", "ECE435H1", "ECE417H1"];
+    expect(judge("BME498Y1", ...ece)).toMatchObject({ status: "met", earnedCredits: 2.5 });
+    expect(judge("BME498Y1", ...ece.slice(1)).status).toBe("partial");
+    expect(judge("ESC472H1", ...ece)).toMatchObject({ status: "partial", earnedCredits: 2 });
+    expect(judge("ESC472H1", ...ece, "AER507H1").status).toBe("met");
+    // Two must be ECE electives either way.
+    expect(judge("BME498Y1", ece[0]!, "AER507H1", "APS360H1").status).toBe("partial");
+    expect(judge("ESC472H1", ece[0]!, "AER507H1", "APS360H1", "MAT301H1").status).toBe("partial");
+    // Either capstone counts before any elective does, and the electives before either capstone.
+    expect(judge("BME498Y1")).toMatchObject({ status: "partial", earnedCredits: 1 });
+    expect(judge("ESC472H1")).toMatchObject({ status: "partial", earnedCredits: 0.5 });
+    expect(judge(...ece)).toMatchObject({ status: "partial", earnedCredits: 1.5 });
+  });
+
+  it("gives a full-year thesis the place of two electives", () => {
+    // AEMMSBASC prints five elective rows at 0.50 and lists "MSE491Y1: Research Thesis" at 1.00.
+    const id = "AEMMSBASC";
+    const rows = (...courses: string[]) => {
+      const { sections } = program(id).completion!;
+      const { clauses } = progress(id, ["MSE401H1", ...courses]);
+      return sections.flatMap((s, i) =>
+        s.clauses.flatMap((c, k) =>
+          !c.advisory && /Technical Elective/.test(c.text) && c.req?.kind !== "text" ? clauses[`${i}.${k}`]!.status : [],
+        ),
+      );
+    };
+    // The four rows of electives, and "at least two of which must be from the 400-/500- level".
+    const all = ["met", "met", "met", "met", "met"];
+    expect(rows("MSE491Y1", "BME331H1", "CHE353H1", "CHE354H1")).toEqual(all);
+    expect(rows("MSE438H1", "MSE459H1", "BME331H1", "CHE353H1", "CHE354H1")).toEqual(all);
+    expect(rows("MSE491Y1", "BME331H1", "CHE353H1")).toEqual(["met", "met", "met", "unmet", "met"]);
+    expect(rows("MSE438H1", "BME331H1", "CHE353H1", "CHE354H1", "MSE343H1").at(-1)).toBe("partial");
   });
 
   it.each([
@@ -174,6 +206,9 @@ describe("Engineering course options", () => {
     expect(clause("AEESCBASEF", "ESC499Y1: Thesis. Students may take a half-year").credits).toBe(1);
     expect(check("AEESCBASEF", "ESC499Y1", ["ESC499Y1"]).status).toBe("met");
     expect(check("AEESCBASEF", "ESC499Y1", ["ESC499H1"]).status).toBe("partial");
+    // AEESCBASER: "students may substitute with a half-year thesis and an ECE or Technical Elective"
+    expect(check("AEESCBASER", "ESC499Y1", ["ESC499H1"])).toMatchObject({ status: "partial", earnedCredits: 0.5 });
+    expect(check("AEESCBASER", "ESC499Y1", ["ECE427H1"]).status).toBe("unmet");
     // AEMINBME: "BME205H1 can replace CHE353H1" for some transfer students only.
     expect(check("AEMINBME", "CHE353H1 - ", ["CHE353H1"]).status).toBe("met");
     expect(check("AEMINBME", "CHE353H1 - ", ["BME205H1"]).status).toBe("partial");
