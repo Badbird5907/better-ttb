@@ -177,6 +177,12 @@ export function courseLevel(code: string): number | null {
   return null;
 }
 
+/** Place in the subject's numbering, e.g. "SOC317H1" -> 317, "FREB17H3" -> 217. */
+function courseNumber(code: string): number | null {
+  const level = courseLevel(code);
+  return level === null ? null : level + Number(code.match(/\d{2}(?=[HY])/)?.[0]);
+}
+
 /**
  * Post codes look like `ASMAJ1689`, sometimes with a stream letter suffix
  * (`ASMAJ1445C`) and occasionally an internal space (`AS CHRM`). Codes without
@@ -596,6 +602,8 @@ interface PoolSpec {
   minLevel?: number;
   levels?: number[];
   excludes?: string[];
+  /** "SOC317H1 – SOC354H1": first and last course of a numbered run. */
+  between?: [string, string];
   description: string;
 }
 
@@ -771,10 +779,47 @@ function matchPool(rest: string): { len: number; pool: PoolSpec } | null {
   };
 }
 
+const COURSE_RANGE_RE = new RegExp(`^(${COURSE_CODE_SOURCE})\\s*[-–—]\\s*(${COURSE_CODE_SOURCE})`);
+
+/** `1.0 SOC credit from 300-level "Program-Only" courses (SOC317H1 – SOC354H1; ...)`. */
+const PROGRAM_ONLY_RE = new RegExp(
+  `^(\\d+(?:\\.\\d+)?) (?:[A-Z]{3} )?credits? from (?:[1-9]00-level )?[^()\\d]*\\bcourses ` +
+    `\\( ?(${COURSE_RANGE_RE.source.slice(1)}) ?(?:; ?offerings will vary[^()]*)?\\)\\.?$`,
+  "i",
+);
+
+/** A run of consecutive courses, "FREB01H3-FREB84H3, except FREB17H3". */
+function matchCourseRange(rest: string): { len: number; pool: PoolSpec } | null {
+  const match = rest.match(COURSE_RANGE_RE);
+  if (!match) return null;
+  const [run, first, last] = match as unknown as [string, string, string];
+  const subject = courseSubject(first);
+  const start = courseNumber(first);
+  const end = courseNumber(last);
+  if (
+    subject === null || subject !== courseSubject(last) || first.slice(-1) !== last.slice(-1) ||
+    start === null || end === null || start >= end
+  ) return null;
+
+  const comma = rest.slice(run.length).match(/^\s*,?/)![0].length;
+  const excludes = matchExclusions(rest.slice(run.length + comma));
+  const len = excludes ? run.length + comma + excludes.len : run.length;
+  return {
+    len,
+    pool: {
+      credits: null,
+      subject,
+      between: [first, last],
+      ...(excludes?.codes.length ? { excludes: excludes.codes } : {}),
+      description: rest.slice(0, len).replace(/\s+/g, " ").trim(),
+    },
+  };
+}
+
 /** Parse a complete subject/level qualifier. A prefix match could silently
  * discard conditions such as a required grade or department approval. */
 export function parseCoursePool(qualifier: string): Extract<ProgramReq, { kind: "pool" }> | null {
-  const match = matchPool(qualifier);
+  const match = matchCourseRange(qualifier) ?? matchPool(qualifier);
   if (!match || match.len !== qualifier.length) return null;
   return { kind: "pool", ...match.pool };
 }
@@ -847,6 +892,14 @@ function tokenize(text: string): Token[] {
     }
 
     const rest = text.slice(i);
+
+    const range = matchCourseRange(rest);
+    if (range) {
+      flush();
+      tokens.push({ k: "pool", pool: range.pool });
+      i += range.len;
+      continue;
+    }
 
     const course = rest.match(new RegExp(`^${COURSE_CODE_SOURCE}`));
     if (course) {
@@ -2126,6 +2179,13 @@ function poolAccepts(pool: PoolSpec, code: string): boolean {
 
   if (pool.subject !== undefined && courseSubject(code) !== pool.subject) {
     return false;
+  }
+
+  if (pool.between) {
+    const [first, last] = pool.between;
+    const number = courseNumber(code) ?? 0;
+    if (code.slice(-1) !== first.slice(-1)) return false;
+    if (number < courseNumber(first)! || number > courseNumber(last)!) return false;
   }
 
   const level = courseLevel(code);
