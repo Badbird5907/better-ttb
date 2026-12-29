@@ -58,3 +58,98 @@ describe("amounts qualified by the surrounding words", () => {
     expect(evaluate(core + " PSYB30H3 PSYB40H3").metClauses).toBe(0);
   });
 });
+
+describe("level minimums over the courses already counted", () => {
+  it.each([
+    ["ASMAJ1689", "(8.0 credits, including at least one 0.5 credit at the 400-level)"],
+    ["ASMAJ1689 in 2019-20", "(8.0 full course equivalents [FCEs], including at least 0.5 FCE at the 400-level)"],
+    ["ASMAJ2524 in 2024-25", "(7 full courses or their equivalent, including at least one half-course equivalent at the 400 level)"],
+  ])("appends the dropped or advisory total's minimum last (%s)", (_, total) => {
+    const { sections, evaluate } = page(total, "First Year: CSC108H1", "Higher Years: 0.5 credit from CSC301H1, CSC413H1");
+    const last = sections.length - 1;
+    expect(sections[last - 1]?.label).toBe("Higher Years");
+    expect(sections[last]?.clauses).toMatchObject([{ credits: null, req: { kind: "coverage", levels: [400], credits: 0.5 } }]);
+    expect(evaluate("CSC108H1 CSC301H1 HIS401H1").clauses[`${last}.0`]?.status).toBe("unmet");
+    expect(evaluate("CSC108H1 CSC413H1")).toMatchObject({ metClauses: 3, earnedCredits: 1 });
+  });
+
+  it("does not show completion with four lower-year credits (ASMIN0482)", () => {
+    const { evaluate } = page("(4.0 credits, including 1.0 credit at the 300+ level)",
+      "BIO120H1, BIO130H1, PSL201Y1", "2.0 credits from: BIO251H1, BIO270H1, BIO271H1, PSL280H1, CSB325H1, CSB343H1");
+    const core = "BIO120H1 BIO130H1 PSL201Y1 BIO251H1 BIO270H1";
+    const short = evaluate(core + " BIO271H1 PSL280H1");
+    expect(short).toMatchObject({ metClauses: 2, totalClauses: 3, earnedCredits: 4 });
+    expect(short.percent).toBeLessThan(100);
+    expect(evaluate(core + " CSB325H1 CSB343H1")).toMatchObject({ metClauses: 3, percent: 100, earnedCredits: 4 });
+  });
+
+  it("reads full-course amounts before old series and FCE units (ASMIN0482 in 2019-20)", () => {
+    const { evaluate } = page("(4 full courses or their equivalent; one 300+ level FCE must be included in the program)",
+      "1 FCE from: BIO251H1, BIO270H1, CSB325H1, CSB343H1");
+    expect(evaluate("BIO251H1 CSB325H1").metClauses).toBe(1);
+    expect(evaluate("CSB325H1 CSB343H1").metClauses).toBe(2);
+  });
+
+  it("checks both parts of a subject-qualified minimum (ASMAJ0571)", () => {
+    const { evaluate } = page("(7.0 credits, including 3.0 credits at the 300+ level including at least 0.5 WGS credits at the 400 level)",
+      "WGS300Y1, WGS301Y1, WGS302H1, WGS401H1/HIS401H1");
+    expect(evaluate("WGS300Y1 WGS301Y1 WGS302H1 HIS401H1").metClauses).toBe(1);
+    expect(evaluate("WGS300Y1 WGS301Y1 WGS302H1 WGS401H1").metClauses).toBe(2);
+  });
+
+  it("ignores the cap when finding the minimum (ASMIN0532)", () => {
+    const { sections } = page("(4.0 credits, no more than 1.0 credit at the 100-level, and at least 1.0 credit at 300+ level)",
+      "1.0 credit from BIO301H1, BIO302H1");
+    expect(sections.at(-1)?.clauses[0]?.req).toMatchObject({ kind: "coverage", minLevel: 300, credits: 1 });
+  });
+
+  it("does not repeat a counted minimum or change its key (ASMAJ0115)", () => {
+    const { evaluate, sections } = page("(7.0 credits, including at least 2.0 credits at the 300+ level)",
+      "INS300Y1, INS303H1, INS460H1/INS304H1",
+      "Of the courses chosen, at least 2.0 credits must be at the 300+ level, of which a 0.5 credit must be at the 400-level.");
+    expect(sections).toHaveLength(1);
+    expect(evaluate("INS300Y1 INS303H1 INS304H1").clauses["0.1"]?.status).toBe("partial");
+    expect(evaluate("INS300Y1 INS303H1 INS460H1")).toMatchObject({ metClauses: 2, earnedCredits: 2 });
+  });
+
+  it("checks a note without converting adjacent advice into a rule (ASFOC1667A)", () => {
+    const { evaluate } = page("GGR205H1/GGR305H1, GGR306H1", "Note: At least 1.0 credit must be 300/400-level courses.",
+      "Note: One 0.5 credit course at the 300- or 400-level not listed above may count.");
+    expect(evaluate("GGR205H1 GGR306H1")).toMatchObject({ totalClauses: 2, metClauses: 1 });
+    expect(evaluate("GGR305H1 GGR306H1")).toMatchObject({ totalClauses: 2, metClauses: 2 });
+  });
+
+  it("restricts a numbered cross-reference to just the named rules (ASSPE0115)", () => {
+    const { evaluate } = page("1. INS460H1", "5. INS300Y1, INS310Y1", "6. INS402H1/INS205H1",
+      "For numbers 5 and 6 above, 2.0 credits must be at the 300-level and a 0.5 credit must be at the 400-level.");
+    expect(evaluate("INS460H1 INS300Y1 INS310Y1 INS205H1").metClauses).toBe(3);
+    expect(evaluate("INS460H1 INS300Y1 INS310Y1 INS402H1").metClauses).toBe(4);
+  });
+
+  it("keeps a fourth-year minimum off the preceding list (ASSPE0482)", () => {
+    const { evaluate } = page("1 credit from the following list: JPM300H1, PCL302H1, BME498Y1 Fourth Year: (at least 2.0 credits at 400-level)",
+      "1. PSL498Y1/PSL497H1", "2. PSL404H1, PSL420H1");
+    expect(evaluate("BME498Y1 PSL497H1 PSL404H1 PSL420H1")).toMatchObject({ totalClauses: 4, metClauses: 3 });
+    expect(evaluate("JPM300H1 PCL302H1 PSL498Y1 PSL404H1 PSL420H1").metClauses).toBe(4);
+  });
+
+  it.each([
+    ["ERSPE1384", "14.5 credits are required, of which at least 1.0 must be at the 400 level.", 14.5],
+    ["ERMAJ1034", "8.0 credits are required including at least 4.0 at the 300/400 level.", 8],
+    ["ASMAJ1231", "7.0 credits, of which at least 2.0 credits must be at the 300+ level", 7],
+  ])("reads the total without taking courses from the list (%s)", (_, total, credits) => {
+    const { evaluate } = page(total, "1.0 credit from ECO433H5, ECO435H5, ECO302H5");
+    expect(evaluate("ECO433H5 ECO435H5")).toMatchObject({
+      totalCredits: credits, earnedCredits: 1, clauses: { "0.1": { status: "met", earnedCredits: 1 } },
+    });
+    expect(evaluate("ECO433H5 ECO302H5").metClauses).toBe(1);
+  });
+
+  it.each([
+    ["SCCER1050", "Students must complete a minimum of 2.0 credits as follows:", 2],
+    ["SCCER1020", "Certificate Requirements Students must complete a minimum of 1.5 credits as follows:", 1.5],
+  ])("treats the certificate total as a heading (%s)", (_, total, credits) => {
+    const { evaluate } = page(total, "1. ESTB03H3/VPHB69H3");
+    expect(evaluate("ESTB03H3", ["0.0"])).toMatchObject({ totalCredits: credits, totalClauses: 1, earnedCredits: 0.5 });
+  });
+});
