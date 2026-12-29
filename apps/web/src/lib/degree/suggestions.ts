@@ -412,7 +412,7 @@ function advice(
   const { prereq, coreq } = eligibility;
   if (!needsCheck(prereq.status) && !needsCheck(coreq.status)) return null;
 
-  const rules = prereq.status === "grade-pending" || coreq.status === "missing"
+  const rules = needsCheck(prereq.status) || coreq.status === "missing"
     ? courseRequirements(course, graph)
     : null;
   const checks: string[] = [];
@@ -425,7 +425,9 @@ function advice(
     );
     checks.push(pending && pending.type === "course"
       ? `Needs ${pending.minGrade}% in ${pending.code}`
-      : "Check its prerequisites");
+      : root?.type === "credits" && root.raw.length <= 70 && !root.besides
+        ? `Prerequisite: ${root.raw}`
+        : "Check its prerequisites");
   }
   if (needsCheck(coreq.status)) checks.push(coreqCheck(rules?.coreq.root ?? null, coreq));
   return checks.join(" · ");

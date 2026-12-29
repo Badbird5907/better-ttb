@@ -376,7 +376,7 @@ it("CSC300H1 stays in suggestions with a check for a possible transfer", () => {
   const program = { id: "P", name: "Major", completion: parseCompletionRequirements("<p>1. CSC300H1</p>") } as DegreeProgram;
   const pick = (codes: string) => suggestCourses({
     graph: buildRequisiteGraph(courses), programs: [{ program, overrides: new Set() }],
-    target: planningTerms("fall")[0], completed: transcript(codes), pinned: [],
+    target: planningTerms("fall")[0], completed: transcript(codes), pinned: [], historyComplete: true, permissions: new Set(),
     breadthIndex: buildBreadthIndex(courses), breadthAssignments: {}, count: 1,
   })[0];
   expect(pick("CSC108H5")?.check).toContain("0.5 credit in CSC");

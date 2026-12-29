@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { sectionLabel } from "@/components/degree/path-utils";
+import { SECTION_LABELS } from "@/components/course/rule-view";
 import { checkPlan } from "@/lib/plan-check";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { eligibilityLabel, useEligibilityContext } from "@/lib/requisites/use-eligibility";
@@ -52,11 +52,11 @@ export function PlanRequirements({
             <li key={pinnedKey(pin)} className="space-y-1 py-2 last:pb-0">
               {course ? (
                 <button type="button" className={courseLink} onClick={() => onOpenCourse(courseKey(course))}>
-                  {course.code} · {sectionLabel(course.sectionCode)}
+                  {course.code} · {SECTION_LABELS[course.sectionCode]}
                 </button>
               ) : (
                 <span className="font-medium text-foreground">
-                  {pin.courseCode} · {sectionLabel(pin.sectionCode)}
+                  {pin.courseCode} · {SECTION_LABELS[pin.sectionCode]}
                 </span>
               )}
               {issues.length === 0 && <span className="ml-2">{eligibilityLabel(status)}</span>}
@@ -78,7 +78,7 @@ export function PlanRequirements({
                           className={courseLink}
                           onClick={() => onOpenCourse(courseKey(option))}
                         >
-                          {option.code} · {sectionLabel(option.sectionCode)}
+                          {option.code} · {SECTION_LABELS[option.sectionCode]}
                         </button>
                       ))}
                     </div>
