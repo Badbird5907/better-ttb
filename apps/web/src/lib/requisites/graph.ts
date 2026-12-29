@@ -1,5 +1,7 @@
 import { courseSubject, type Course, type SectionCode } from "@better-ttb/shared";
 
+import { getCourseBreadthCodes } from "@/lib/search";
+
 import {
   collectCourseCodes,
   isCourseNode,
@@ -47,7 +49,37 @@ export interface TraversalOptions {
 
 /** What each course is worth in the timetable, for `evaluateReq`. */
 export function creditWeights(graph: RequisiteGraph): CreditWeights {
-  return { get: (code) => graph.nodes.get(code)?.offerings[0]?.maxCredit };
+  return {
+    get: (code) => graph.nodes.get(code)?.offerings[0]?.maxCredit,
+    matchesCategory(code, categories) {
+      const offerings = graph.nodes.get(code)?.offerings;
+      if (!offerings?.length) return undefined;
+      const answers = offerings.map((course) => matchesCategory(course, categories));
+      return answers.every((answer) => answer === answers[0]) ? answers[0] : undefined;
+    },
+  };
+}
+
+/** A code alone cannot settle a split category or a change between offerings. */
+function matchesCategory(course: Course, categories: readonly string[]): boolean | undefined {
+  if (categories.includes("SSc")) {
+    const distribution = course.cmCourseInfo?.distributionRequirements ?? [];
+    if (course.code.endsWith("5") && distribution.length) {
+      if (distribution.includes("Social Science")) return true;
+      if (distribution.some((name) => ["Humanities", "Science", "None"].includes(name))) return false;
+    }
+    for (const { org, breadthTypes } of course.breadths ?? []) {
+      if (!org || typeof org !== "object" || !("code" in org) || org.code !== "ERIN" || !Array.isArray(breadthTypes)) continue;
+      const codes = breadthTypes.map((type) => type?.code);
+      if (codes.includes("SSc")) return true;
+      if (codes.includes("Hum") || codes.includes("Sci")) return false;
+    }
+    return undefined;
+  }
+  const listed = getCourseBreadthCodes(course);
+  if (!listed.length) return undefined;
+  if (listed.every((category) => categories.includes(category))) return true;
+  return listed.some((category) => categories.includes(category)) ? undefined : false;
 }
 
 const ALL_KINDS: EdgeKind[] = ["prereq", "coreq", "recprep"];

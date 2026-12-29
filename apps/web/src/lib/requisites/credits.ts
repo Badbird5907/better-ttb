@@ -11,7 +11,11 @@ import { CODE, CODE_LIST } from "./codes";
  */
 
 /** Published credit values. Codes without one count by their H or Y. */
-export type CreditWeights = Pick<ReadonlyMap<string, number>, "get">;
+export interface CreditWeights {
+  get(code: string): number | undefined;
+  /** Absent for a transcript without the timetable. */
+  matchesCategory?(code: string, categories: readonly string[]): boolean | undefined;
+}
 
 /** The courses an amount can come from. No limits means any course. */
 export interface CreditPool {
@@ -29,6 +33,8 @@ export interface CreditAmount {
   minGrade?: number;
   /** Count courses individually, regardless of their credit weight. */
   countCourses?: boolean;
+  /** Arts & Science breadth or UTM distribution, as published for a course. */
+  categories?: string[];
   /** A field such as Engineering has no single subject prefix. */
   openSubjects?: boolean;
   /** Set for "no more than 9.0 credits". */
@@ -285,6 +291,22 @@ function finishAmount(text: string, amount: CreditAmount): void {
   }
 }
 
+const BREADTH = /^(?:combination of courses carrying a )?(?:breadth requirement(?: \(BR\))?(?: category of)? |BR\s*=\s*)[1-5](?:(?:\s*\/\s*| or )(?:BR\s*=\s*)?[1-5])*\b/i;
+
+/** "1.0 SSc credit", "300 level (SSc)", "in BR=1/ BR=2". */
+function readCategories(text: string, amount: CreditAmount): number {
+  if (amount.categories) return 0;
+  const distribution = text.match(/^(?:SSc\b|\(SSc\))/i);
+  if (distribution) {
+    amount.categories = ["SSc"];
+    return distribution[0].length;
+  }
+  const breadth = text.match(BREADTH);
+  if (!breadth) return 0;
+  amount.categories = breadth[0].match(/[1-5]/g)!.map((number) => `BR=${number}`);
+  return breadth[0].length;
+}
+
 /** Moves past the unit, reading what stands before it: "2.0 other 300-level HIS credits". */
 function readUnit(text: string, amount: CreditAmount, unit: RegExp): boolean {
   for (let unknown = 0; ; ) {
@@ -296,6 +318,11 @@ function readUnit(text: string, amount: CreditAmount, unit: RegExp): boolean {
     }
 
     const space = rest.match(/^\s*/)![0].length;
+    const category = readCategories(rest.slice(space), amount);
+    if (category) {
+      amount.length += space + category;
+      continue;
+    }
     const additional = rest.match(ADDITIONAL_WORD);
     const known =
       additional?.[0].length ?? rest.match(PLAIN_WORD)?.[0].length ?? readPool(rest.slice(space), amount.pool, space);
@@ -326,7 +353,7 @@ function readQualifier(text: string, amount: CreditAmount): number {
 
   const link = rest.match(LINK)![0];
   const next = rest.slice(link.length);
-  const fields = readFields(next, amount);
+  const fields = readCategories(next, amount) || readFields(next, amount);
   const read = fields ? link.length + fields : readPool(next, amount.pool, link.length);
   const length = read || (FILLER.test(next) ? link.length + next.match(FILLER)![0].length : 0);
   if (length > 0 && ADDITIONAL.test(link)) amount.additional = true;
@@ -572,7 +599,7 @@ function readRule(raw: string): CreditRule | null {
 
 export function canEvaluateCredits(node: CreditsNode): boolean {
   const rule = creditRule(node.raw);
-  if (!rule?.complete || rule.amounts.some((amount) => amount.openSubjects)) return false;
+  if (!rule?.complete || rule.amounts.some((amount) => amount.openSubjects || amount.categories)) return false;
   return !rule.amounts[0]!.additional || node.besides !== undefined;
 }
 
@@ -682,14 +709,16 @@ export function creditProgress(
   let met = rule.complete;
   let earned = 0;
   for (const amount of rule.amounts) {
-    const { credits, max = Infinity, pool, minGrade } = amount;
+    const { credits, max = Infinity, pool, minGrade, categories } = amount;
     const { subjects, ...otherLimits } = pool;
     const possiblePool = amount.openSubjects ? otherLimits : pool;
+    const category = (code: string) => categories ? weights?.matchesCategory?.(code, categories) : true;
     possible = possible.filter((code) =>
-      accepts(possiblePool, code) && (minGrade === undefined || grades[code] == null || grades[code] >= minGrade),
+      accepts(possiblePool, code) && category(code) !== false &&
+      (minGrade === undefined || grades[code] == null || grades[code] >= minGrade),
     );
     certain = certain.filter((code) =>
-      accepts(pool, code) && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
+      accepts(pool, code) && category(code) === true && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
     );
     const tally = (codes: string[]) => {
       const available = countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));

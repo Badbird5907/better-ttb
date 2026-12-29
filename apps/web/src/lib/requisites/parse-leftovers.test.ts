@@ -1,6 +1,8 @@
+import type { Course } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
 import type { RequisiteKind } from "./ast";
+import { buildRequisiteGraph, creditWeights } from "./graph";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
 
@@ -170,5 +172,59 @@ describe("recommended preparation", () => {
     expect(status(text, "", "recprep")).toBe(absent);
     expect(parseRequisite(text, { kind: "prereq" }).root).toBeNull();
     expect(parseRequisite(text, { kind: "coreq" }).root).toBeNull();
+  });
+});
+
+describe("credit categories from the timetable", () => {
+  function course(code: string, category: string) {
+    return {
+      code,
+      maxCredit: code.includes("Y1") ? 1 : 0.5,
+      sectionCode: "F",
+      breadths: [],
+      cmCourseInfo: {
+        distributionRequirements: [category],
+        breadthRequirements: [category],
+      },
+    } as unknown as Course;
+  }
+  const graph = buildRequisiteGraph([
+    course("SOC100H5", "Social Science"),
+    course("SOC109H5", "Social Science"),
+    course("SOC205H5", "Social Science"),
+    course("SOC221H5", "Social Science"),
+    course("SOC310H5", "Social Science"),
+    course("PHL245H5", "Humanities"),
+    course("PHL100Y1", "Thought, Belief and Behaviour (2)"),
+    course("PHY131H1", "The Physical and Mathematical Universes (5)"),
+    course("STA220H1", "The Physical and Mathematical Universes (5)"),
+    course("ENG140Y1", "Creative and Cultural Representations (1)"),
+    course("HIS300H1", "Category (1)"),
+    course("HIS300H1", "Category (3)"),
+  ]);
+
+  it.each([
+    ["SOC212H5, SOC217H5, SOC228H5 and SOC302H5", "1.0 SSC credit", "SOC100H5 SOC109H5", "SOC100H5 PHL245H5"],
+    ["SOC304H5 and SOC373H5", "SOC100H5 and 1.0 SSc credit at the 200 level", "SOC100H5 SOC205H5 SOC221H5", "SOC100H5 SOC205H5 PHL245H5"],
+    ["SOC415H5 and SOC431H5", "1.0 SSC credit, including 0.5 credit at the 300-level", "SOC100H5 SOC310H5", "SOC100H5 SOC109H5"],
+    ["SOC438H5 and SOC442H5", "0.5 SOC credit at the 300 level (SSc)", "SOC310H5", "SOC221H5"],
+    ["HPS321H1", "0.5 credit in BR=1/ BR=2", "PHL100Y1", "STA220H1"],
+    ["JSN242H1", "2.0 credits in BR= 1/ BR= 2", "PHL100Y1 ENG140Y1", "ENG140Y1 PHY131H1 STA220H1"],
+    ["CRE247H1", "Any 1.0 credit combination of courses carrying a breadth requirement (BR) category of 4 or 5.",
+      "PHY131H1 STA220H1", "PHL100Y1"],
+  ])("uses published categories for %s only when available", (_course, text, enough, short) => {
+    const check = (codes: string) => {
+      const completed = Object.fromEntries(codes.split(" ").map((code) => [code, null]));
+      return evaluateReq(parseRequisite(text).root, completed, creditWeights(graph));
+    };
+    expect(check(enough)).toBe("met");
+    expect(check(short)).toBe("unmet");
+    expect(status(text, enough)).toBe("unknown");
+  });
+
+  it("leaves HPS321H1 open when the same code changes category between offerings", () => {
+    const rule = parseRequisite("0.5 credit in BR=1/ BR=2").root;
+    expect(evaluateReq(rule, { HIS300H1: null }, creditWeights(graph))).toBe("unknown");
+    expect(evaluateReq(rule, { STA220H1: null }, creditWeights(graph))).toBe("unmet");
   });
 });
