@@ -113,7 +113,7 @@ describe("a number of courses to pick from a list", () => {
     // ASMAJ2660: nothing shows where each option ends.
     const options = "One of the following three options (1.0 credit): POL214Y1 1.0 credit from POL201H1 , POL223H1 . POL218H1 and POL219H1";
     expect(statusOf(options, "POL201H1")).toBe("unknown");
-    expect(clauseOf(options).req.kind).toBe("text");
+    expect(clauseOf(options).req?.kind).toBe("text");
   });
 });
 
@@ -134,5 +134,110 @@ describe("ways to meet a rule that hold several courses", () => {
   it("keeps a plain list of courses compulsory", () => {
     expect(statusOf("BCH210H1 , BIO230H1 , BIO260H1 / HMB265H1", "BCH210H1 HMB265H1")).toBe("partial");
     expect(statusOf("LIN232H1 and LIN241H1 or LIN341H1", "LIN241H1")).toBe("partial");
+  });
+});
+
+describe("an amount that says what the courses beside it are worth", () => {
+  it.each([
+    ["ERMAJ2431", "Core courses (1.5 credits): MGT262H5 and MGT270H5 and MGT492H5", "MGT262H5 MGT270H5 MGT492H5", 1.5],
+    ["ASMIN1552", "ENV221H1 , ENV222H1 / GGR223H1 (1.0 credit)", "ENV221H1 GGR223H1", 1],
+    ["ASMAJ0135", "AMS200H1 , AMS201H1 , AMS300H1 (total of 1.5 credit).", "AMS200H1 AMS201H1 AMS300H1", 1.5],
+    ["ASSPE1253", "3rd and 4th year required courses (2.0 credits): ESS312H1 , ESS363H1 , ESS410H1 , ESS461H1",
+      "ESS312H1 ESS363H1 ESS410H1 ESS461H1", 2],
+    ["SCSPE0455", "Writing Requirement (0.5 credit)* 0.5 credit from the following: ANTA01H3 , CLAA06H3 , ENGA10H3", "ENGA10H3", 0.5],
+  ])("is not a second rule in %s", (_program, text, codes, credits) => {
+    expect(clauseOf(text).credits).toBe(credits);
+    expect(statusOf(text, codes)).toBe("met");
+    const allButOne = codes.split(" ").slice(1).join(" ") || "PSY100H1";
+    expect(statusOf(text, allButOne)).not.toBe("met");
+  });
+
+  it.each([
+    ["ASMIN1552", "Any two of: GGR332H1 / ENV462H1 , GGR314H1 , GGR347H1 , GGR348H1 (1.0 credit)", "GGR314H1 GGR347H1"],
+    ["ASMAJ1667", "Physical Geography Course : Any course (0.5 credit) not used to satisfy first year course requirement from JEG100H1 , GGR101H1 , GGR203H1", "GGR203H1"],
+    ["SCMAJCIT", "Core courses (1.0 credit from among the following): CITB01H3 , CITB03H3 , CITB04H3", "CITB03H3 CITB04H3"],
+    ["ASMIN1390 in 2024-25", "B. biological diversity (no more than 0.5 credit): EEB263H1, EEB266H1, EEB267H1, EEB268H1", "EEB266H1"],
+  ])("is how much to pick when the words say so in %s", (_program, text, codes) => {
+    expect(statusOf(text, codes)).toBe("met");
+  });
+
+  it("does not hide what the bracket asks for besides the total", () => {
+    // ASSPE2364 in 2020-21: the condition covers the whole program.
+    const firstYear = "(12.0 credits including at least 1.0 credit at the 400-level) First Year (1.0 credit): BIO120H1; BIO130H1";
+    expect(statusOf(firstYear, "BIO120H1 BIO130H1")).not.toBe("met");
+    // ASMIN1124 in 2024-25
+    const hungarian = "(1.0 credit, including at least 0.5 credit at the 300+ level) 1.0 credit from: HUN100Y1, HUN335H1, HUN345H1";
+    expect(statusOf(hungarian, "HUN100Y1")).not.toBe("met");
+    expect(statusOf(hungarian, "HUN335H1 HUN345H1")).toBe("met");
+  });
+
+  it("stays a rule when the courses fall short of it or it covers other rules", () => {
+    // ASMAJ2015, ASMAJ1058: the total also counts the courses of the rules above.
+    const total = "Additional POL/ JPA/ JPF courses to a total of 7.0 credits.";
+    expect(clauseOf(total).req).toEqual({ kind: "text", text: total });
+    // SCMAJ2015: a second course is missing from the text.
+    expect(statusOf("Research Methods (1.0 credit): POLC78H3", "POLC78H3")).not.toBe("met");
+    // ASMAJ1667: the list is in another rule.
+    expect(statusOf("Applications : Any 7 courses (3.5 credits) from Group E", "GGR300H1")).not.toBe("met");
+  });
+});
+
+describe("a list whose amount comes with a condition", () => {
+  it.each([
+    ["ASFOC0652A", "1.0 credit from the following list, including at least 0.5 credit at the 300+ level. HIS101Y1 , HIS262H1 , HIS310H1 , HIS311H1",
+      "HIS262H1 HIS310H1", "HIS101Y1"],
+    ["ASMAJ1944", "1.5 credits, including at least a 0.5 credit at the PHY 400-level, from APM346H1 / MAT334H1 / PHY 300-level courses/ PHY 400-level courses. A maximum of a 0.5 credit from APM346H1 / MAT334H1 may be used to fulfil this requirement",
+      "APM346H1 PHY350H1 PHY456H1", "APM346H1 MAT334H1 PHY456H1"],
+    ["ASSPE1762 in 2025-26", "1.0 credit including at least 0.5 credit in BCH from: BCH422H1, BCB420H1, CHM447H1", "BCH422H1 CHM447H1", "BCB420H1 CHM447H1"],
+    ["ERMIN0305", "1.5 credits from the following (limited to 0.5 credits from ERS or CSC courses): CSC311H5 or CSC343H5 or ERS304H5 or GGR311H5 or GGR321H5",
+      "CSC311H5 GGR311H5 GGR321H5", "CSC311H5 CSC343H5 GGR311H5"],
+    ["SCSPE1172", "1.0 credit from the following: PSYD17H3 , PSYD50H3 , NROD98Y3 *Note: only 0.5 credit of NROD98Y3 can be counted towards the Capstone course requirement",
+      "PSYD17H3 NROD98Y3", "NROD98Y3"],
+    ["ASFOC1689U", "1.0 credit including: Up to 0.5 credit from CSC301H1 , CSC302H1 , and CSC343H1 (if not taken in list 3) Up to 1.0 credit from CSC404H1 , CSC413H1",
+      "CSC301H1 CSC404H1", "CSC301H1 CSC302H1"],
+  ])("offers the whole list and still checks the condition in %s", (_program, text, enough, short) => {
+    expect(statusOf(text, enough)).toBe("met");
+    expect(statusOf(text, short)).not.toBe("met");
+  });
+
+  it("counts one course towards the condition and the amount (ASSPE2573, ASMAJ1003)", () => {
+    const pharmacology = "1.5 credits at least 1.0 credits from PCL courses: JPM300H1 / PCL345H1 / PCL386H1 / PCL389H1 / CHM310H1";
+    expect(clauseOf(pharmacology).credits).toBe(1.5);
+    expect(statusOf(pharmacology, "PCL345H1 PCL386H1 CHM310H1")).toBe("met");
+    expect(statusOf(pharmacology, "PCL345H1 JPM300H1 CHM310H1")).not.toBe("met");
+    const capped = "1.0 credit from: BCH422H1 , BCH426H1 , CSB299Y1 , CSB327H1 , CSB330H1 . No more than 0.5 credit in BCH can be used towards this requirement.";
+    expect(statusOf(capped, "BCH422H1 CSB327H1")).toBe("met");
+    expect(statusOf(capped, "BCH422H1 BCH426H1")).not.toBe("met");
+  });
+
+  it("lets a person check what the words leave open", () => {
+    // ERSPE0137, ERSPE1883
+    const oneOnly = "1.0 credit from the following: ANT204H5 or ECO302H5 or ECO303H5 (only one ECO course from the list may be taken)";
+    expect(statusOf(oneOnly, "ECO302H5 ECO303H5")).not.toBe("met");
+    // ASMIN1254
+    const mixed = "Additional 1.0 credit, of which a maximum 0.5 credit may be environmental courses offered by other units. The remainder must be selected from the following: ENV261H1 / ENV360H1 , ENV281H1 , ENV282H1";
+    expect(statusOf(mixed, "ENV281H1 ENV282H1")).toBe("met");
+    expect(statusOf(mixed, "ENV281H1")).not.toBe("met");
+    expect(JSON.stringify(clauseOf(mixed).req)).toContain("maximum 0.5 credit");
+  });
+});
+
+describe("an amount from each of several lists", () => {
+  const politics = "Politics & Policy JSU237H1 , SDS345H1 Formations & Practices JSR312H1 , SDS377H1 Media & Aesthetics CIN336H1 , SDS470H1";
+
+  it("needs every list when each of them counts (ASMAJ1240)", () => {
+    const text = `Thematic Clusters (1.5 credits): 0.5 credit from each of the three Thematic Clusters. ${politics}`;
+    expect(statusOf(text, "SDS345H1 JSR312H1 CIN336H1")).toBe("met");
+    expect(statusOf(text, "JSU237H1 SDS345H1 JSR312H1")).not.toBe("met");
+    expect(clauseOf(text).credits).toBe(1.5);
+  });
+
+  it("needs only as many lists as the rule says (ERMAJ2015, ASSPE1006)", () => {
+    const fields = "0.5 credit each (totaling 1.0 credit) from two of the following three fields: Comparative Politics - POL203Y5 or POL218H5 International Relations - POL209H5 or POL210H5 Public Policy - POL316Y5 or POL317H5";
+    expect(statusOf(fields, "POL209H5 POL317H5")).toBe("met");
+    expect(statusOf(fields, "POL209H5 POL210H5")).not.toBe("met");
+    const categories = "1.0 to 1.5 credits in at least two of the three following categories: (1) one field course (0.5 credit) from EEB401H1 , EEB403H1 ; (2) one seminar (0.5 credit) from EEB491H1 , EEB495H1 ; and/or (3) one independent research course (0.5 credit) from EEB497H1 / (1.0 credit) from EEB498Y1";
+    expect(statusOf(categories, "EEB495H1 EEB498Y1")).toBe("met");
+    expect(statusOf(categories, "EEB401H1 EEB403H1")).not.toBe("met");
   });
 });
