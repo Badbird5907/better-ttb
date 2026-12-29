@@ -6989,6 +6989,8 @@ interface Entry {
   coverageOf?: string[];
   req: ProgramReq;
   cap: number | null;
+  /** A longer combination may satisfy a stated range for the same credit. */
+  upper?: number;
   explicit: boolean;
   /** Whether courses alone can settle it. */
   checkable: boolean;
@@ -7281,6 +7283,13 @@ function allocateCourses(
       const trial = claimFrom(entry, [...original.claimed.filter((c) => c !== code), ...spare]);
       if (trial.earned >= choice.earned && isBetter(trial, choice)) choice = trial;
     }
+    // Prefer the shorter combination when both are possible. A longer
+    // alternative alone is sufficient if every part fits the printed range.
+    if (choice.status !== "met" && entry.upper) {
+      const available = new Set([...original.claimed, ...spare]);
+      const longer = claimMatches(entry.req, available, completed, entry.upper);
+      if (longer.status === "met" && longer.earned <= entry.upper) choice = longer;
+    }
     best.set(entry, choice);
     for (const code of choice.claimed) free.delete(code);
   }
@@ -7348,7 +7357,7 @@ function improveCoverage(
           if (!before.claimed.includes(remove)) continue;
           const available = new Set([...before.claimed, ...options]);
           available.delete(remove);
-          const next = claimMatches(entry.req, available, completed, entry.cap);
+          const next = claimMatches(entry.req, available, completed, entry.upper ?? entry.cap);
           if (rankOf(next) < rankOf(before) || next.earned < before.earned) continue;
           claims.set(entry, next);
           const trial = owners();
@@ -7443,12 +7452,17 @@ export function evaluateProgram(
         return;
       }
 
+      const range = req.kind === "allOf" &&
+        clause.text.match(/^(\d+(?:\.\d+)?)\s*(?:to|[-–—])\s*(\d+(?:\.\d+)?) credits? from /i);
+      const upper = range && Number(range[1]) === clause.credits && namesCourses(req)
+        ? Number(range[2]) : undefined;
       (hasCoverage(req) ? coverage : entries).push({
         key,
         overrideKey,
         ...(clause.coverageOf && { coverageOf: clause.coverageOf }),
         req,
         cap: clause.credits,
+        ...(upper && { upper }),
         explicit: !reqHasPool(req),
         checkable: isCheckable(req, clause.credits),
       });
@@ -7468,7 +7482,7 @@ export function evaluateProgram(
 
   for (const entry of entries) {
     const { claimed, earned, status } = claimMatches(
-      entry.req, new Set(claims.get(entry)!.claimed), completed, entry.cap, assignments,
+      entry.req, new Set(claims.get(entry)!.claimed), completed, entry.upper ?? entry.cap, assignments,
     );
     const repeated = claimed.filter((code) => credited.has(code));
     const matchedCourses = claimed.filter((code) => !credited.has(code));
