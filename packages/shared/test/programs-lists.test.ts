@@ -379,3 +379,154 @@ describe("courses that are required although a rule before them mentions a list"
     expect(last.req).not.toBeNull();
   });
 });
+
+/** The status of the first rule of a page whose lists come below it. */
+const firstStatus = (page: string, codes: string) => progressIn(programOf(page), codes)["0.0"]!.status;
+
+describe("a rule that names lists printed elsewhere", () => {
+  const groups = `Group A: Methods HST209H1 , HST250H1 , HST330H1 , HST440H1
+    Group B: Cases JGE321H1 , JGE331H1 , ENV222H1 , ENV461H1
+    Group C
+    GGR203H1 , GGR314H1 , GGR413H1 , GGR416H1`;
+
+  it.each([
+    ["ASMIN0115", "1.0 additional credit from Group A below (note: some of these courses have prerequisites)", "HST209H1 HST440H1", "HST209H1 JGE321H1"],
+    ["ASSPE1707", "1.0 credit from Groups A or B", "HST209H1 JGE321H1", "HST209H1 GGR203H1"],
+    ["ASMIN1141", "An additional 1.0 credit from Groups A, B, C", "ENV461H1 GGR203H1", "GGR203H1"],
+    ["ASMIN1939 in 2020-21", "1.0 credit from Groups A-C.", "JGE321H1 GGR203H1", "JGE321H1"],
+    ["ASMIN1555", "0.5 credit from courses in Group A or B**", "JGE331H1", "GGR416H1"],
+    ["ASMAJ2112", "1.0 additional credits from Group C, or Group A", "HST209H1 GGR203H1", "HST209H1 ENV461H1"],
+    ["ASMAJ0115", "One 0.5 credit from Group A or one 0.5 credit from Group B below (note: some of these courses have prerequisites)", "ENV222H1", "GGR203H1"],
+    ["ASMIN1141", "1.5 additional credits in any area from Group A, or 1.0 credit from Groups B, C", "ENV222H1 GGR203H1", "HST209H1 HST250H1"],
+  ])("offers their courses (%s)", (_program, text, enough, tooFew) => {
+    const page = `1. ${text}\n${groups}`;
+    expect(firstStatus(page, enough)).toBe("met");
+    expect(firstStatus(page, tooFew)).not.toBe("met");
+  });
+
+  it.each([
+    ["ASMAJ1510", "0.5 credit at the 400-level from Group A", "HST440H1", "HST330H1"],
+    ["ASMAJ1667", "Any course (0.5 credit) from 400-level courses from Group C.", "GGR413H1", "GGR314H1"],
+    ["ASSPE1545", "1.0 credit from Group A (including at least 0.5 credit at the 300+ level).", "HST209H1 HST330H1", "HST209H1 HST250H1"],
+    ["ERSPE1160", "0.5 credits at 300-level from Group C", "GGR314H1", "GGR413H1"],
+    ["ERMAJ0727", "0.5 credit from Group A or B or C (below) at the 300-/400-level", "GGR314H1", "GGR203H1"],
+  ])("keeps the level it asks for (%s)", (_program, text, right, wrong) => {
+    const page = `1. ${text}\n${groups}`;
+    expect(firstStatus(page, right)).toBe("met");
+    expect(firstStatus(page, wrong)).not.toBe("met");
+  });
+
+  it("needs its amount from each list when it says so (ASSPE0908)", () => {
+    const page = `1. At least 0.5 credit from each of Groups A, B, and C (see below for definitions).\n${groups}`;
+    expect(clausesOf(page)[0]!.credits).toBe(1.5);
+    expect(firstStatus(page, "HST209H1 JGE321H1 GGR203H1")).toBe("met");
+    expect(firstStatus(page, "HST209H1 HST250H1 GGR203H1")).not.toBe("met");
+  });
+
+  it.each([
+    ["ASMIN1252", "Applications : Any 3 courses (1.5 credits) from Group A; up to 0.5 credit can be from Group B."],
+    ["ASMIN1667", "Any 3 courses (1.5 credits) from Group A. One course (0.5 credit) can be from Group B."],
+    ["ASMAJ1076", "1.5 credits from among the courses in Group A, and B, with no more than 0.5 credit from Group B."],
+    ["ASMIN0797", "1.5 credits from Groups A through B, of which only a maximum 0.5 credit can be from Group B: Cases"],
+  ])("counts only so much of a list with a limit (%s)", (_program, text) => {
+    const page = `1. ${text}\n${groups}`;
+    expect(clausesOf(page)[0]!.credits).toBe(1.5);
+    expect(firstStatus(page, "HST209H1 HST250H1 JGE321H1")).toBe("met");
+    expect(firstStatus(page, "HST209H1 JGE321H1 JGE331H1")).not.toBe("met");
+  });
+
+  it("counts a course from part of a list once (ASSPE2112 in 2023-24)", () => {
+    const page = `1. 1.0 credit from Group C, including at least one 0.5 credit course from Subgroup C(i)
+      Group C: ANT253H1 , ANT327H1 , ANT340H1 , ANT425H1
+      Subgroup C(i): ANT327H1 , ANT340H1`;
+    expect(clausesOf(page)[0]!.credits).toBe(1);
+    expect(firstStatus(page, "ANT253H1 ANT327H1")).toBe("met");
+    expect(firstStatus(page, "ANT253H1 ANT425H1")).not.toBe("met");
+  });
+
+  it("knows the group another rule spells out (ASMIN1545)", () => {
+    const page = `1. 1.0 credit from the Core Group or Group A:
+      2. 0.5 credit from the Core Group: CAR215H1 , CAR220H1 , CAR221H1
+      Group A - Courses on Caribbean Studies: CRI493H1 , HIS221H1 , HIS222H1 , HIS291H1`;
+    expect(firstStatus(page, "CAR220H1 HIS221H1")).toBe("met");
+    expect(firstStatus(page, "CAR220H1 HIS101Y1")).not.toBe("met");
+  });
+
+  it("reads the options it gives before the lists (ASSPE1252, ASMAJ0797)", () => {
+    const page = `1. Either GGR491Y1 or one of GGR416H1 , GGR492H1 and one additional 0.5 credit 400 level course from Group A (1.0 credit).
+      2. CIN230H1 (a Breadth Category 3 course) or CIN240H1 ; and at least 0.5 credit from Groups A through B\n${groups}`;
+    expect(firstStatus(page, "GGR491Y1")).toBe("met");
+    expect(firstStatus(page, "GGR416H1 HST440H1")).toBe("met");
+    expect(firstStatus(page, "GGR416H1 HST209H1")).not.toBe("met");
+    expect(progressIn(programOf(page), "CIN240H1 JGE321H1")["0.1"]!.status).toBe("met");
+  });
+});
+
+describe("a rule that points at the lists below it", () => {
+  it.each([
+    ["ERMAJ1407", `1. 1.0 credits from the list of electives below; 0.5 credits must be at the 300+level
+      Please note: Students may enrol in DTS301H5 and DTS401H5 more than once.
+      Electives: Anthropology: ANT209H5 , ANT350H5 Cinema Studies: CIN303H5 , CIN204H5`, "ANT209H5 CIN303H5", "ANT209H5 CIN204H5"],
+    ["ASMIN1337", `1. 1.0 credit from the groups listed below.
+      Group A: PHL235H1 , PHL338H1 , PHL236H1 , PHL347H1
+      Group B: RLG200H1 , RLG211H1 , RLG212H1 , RLG213H1`, "PHL235H1 RLG213H1", "PHL235H1"],
+    ["ASMIN0135", `1. 1.0 credit from AMS courses (excluding AMS200H1 ) or from the eligible courses listed below.
+      Eligible courses: ENG250H1 , HIS271Y1 , HIS316H1 , MUS306H1`, "AMS300H1 MUS306H1", "AMS200H1 MUS306H1"],
+  ])("offers their courses (%s)", (_program, page, enough, tooFew) => {
+    expect(firstStatus(page, enough)).toBe("met");
+    expect(firstStatus(page, tooFew)).not.toBe("met");
+  });
+
+  it("offers the lettered lists under it (ASMIN1255)", () => {
+    const completion = parseCompletionRequirements(`<p>1. 1.0 credit from one or more of the groups below:</p>
+      <ol style="list-style-type: upper-alpha;"><li>Ethics/ Culture: ENV333H1, PHL273H1</li><li>Policy/ Politics: ENV350H1, POL384H1</li></ol>`);
+    expect(progressIn(completion, "ENV333H1 POL384H1")["0.0"]!.status).toBe("met");
+    expect(progressIn(completion, "ENV333H1")["0.0"]!.status).toBe("partial");
+  });
+});
+
+describe("a rule about lists that courses alone cannot settle", () => {
+  const all = "HST209H1 HST250H1 HST330H1 HST440H1 JGE321H1 JGE331H1 ENV222H1 ENV461H1 GGR203H1 GGR314H1 GGR413H1 GGR416H1";
+  const groups = `Group A: Methods HST209H1 , HST250H1 , HST330H1 , HST440H1
+    Group B: Cases JGE321H1 , JGE331H1 , ENV222H1 , ENV461H1
+    Group C: Places GGR203H1 , GGR314H1 , GGR413H1 , GGR416H1`;
+
+  it.each([
+    ["ASMIN1407", "2.0 credits from Group A and B courses, with at least 1.0 credit from each group."],
+    ["ASMAJ1141", "3.5 credits from Groups A, B, C (including one or more credits from at least two of the three groups)"],
+    ["ASMAJ2207", "2.5 credits in at least two of the following groups, including at least 0.5 credit at the 300-level or above"],
+    ["ASMAJ1252", "Any 3 courses (1.5 credits) from Group A; up to 1.0 credit can be from Group B; up to 0.5 credit can be from Group C."],
+    ["ASSPE0826", "Additional credits (excluding those already counted) from Groups A, B or C for a total of 2.0 credits"],
+    ["ASMAJ0463", "1.0 credits from any of the courses below, of which 0.5 credits must have the CHC/JCA/JCR designator."],
+    ["a group that is not on the page", "1.0 credit from Group A or Group D"],
+  ])("is left to the student (%s)", (_program, text) => {
+    expect(["unknown", "partial"]).toContain(firstStatus(`1. ${text}\n${groups}`, all));
+  });
+
+  it("does not open a list that needs permission (ASMAJ1618)", () => {
+    const page = `1. 1.0 credit from Group D
+      Group D (Further Courses) AFR351Y1 , INS201Y1 , TRN320H1 , and with permission of the director: TRN300H1`;
+    expect(firstStatus(page, "TRN300H1 TRN320H1")).toBe("unknown");
+    expect(clausesOf(page)[1]).toMatchObject({ advisory: true, req: null });
+  });
+
+  it("does not guess between two groups of one name", () => {
+    const page = `1. 0.5 credit from Group A
+      Group A: Methods HST209H1 , HST250H1 , HST330H1 , HST440H1
+      Group A: Cases JGE321H1 , JGE331H1 , ENV222H1 , ENV461H1`;
+    expect(firstStatus(page, "HST209H1 JGE321H1")).toBe("unknown");
+  });
+});
+
+describe("a remark in brackets between two options", () => {
+  it("does not end the choice (ASMAJ0797, ASMAJ1400 in 2018-19)", () => {
+    expect(statusOf("CIN230H1 (a Breadth Category 3 course) or CIN240H1", "CIN230H1")).toBe("met");
+    expect(statusOf("GER150H1 (to be taken within the first two years of studies) or GER310H1", "GER310H1")).toBe("met");
+    expect(statusOf("ECO101H1 & ECO102H1 (with a combined average of at least 67%) or ECO105Y1", "ECO105Y1")).toBe("met");
+  });
+
+  it("still shows the condition of the option it is about", () => {
+    expect(statusOf("GER150H1 (to be taken within the first two years of studies) or GER310H1", "GER150H1")).not.toBe("met");
+    expect(statusOf("ECO101H1 & ECO102H1 (with a combined average of at least 67%) or ECO105Y1", "ECO101H1 ECO102H1")).not.toBe("met");
+  });
+});

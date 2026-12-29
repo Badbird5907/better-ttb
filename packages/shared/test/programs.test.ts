@@ -1266,7 +1266,7 @@ describe("current calendar requirements and reference lists", () => {
     expect(clausesOf(program.completion!)[4]).toMatchObject({ advisory: true, req: null });
   });
 
-  it("unions repeated group headings and keeps qualified references out of unrestricted choices", () => {
+  it("unions repeated group headings and keeps the level minimum of a group reference", () => {
     const clauses = clausesOf(parseCompletionRequirements(
       "<p>1. 1.0 credit from: Group A</p>" +
       "<p>2. 2.0 credits from Group B (including at least 1.0 credit at the 300+ level)</p>" +
@@ -1276,7 +1276,8 @@ describe("current calendar requirements and reference lists", () => {
     ));
     expect(clauses[0]!.courses).toEqual(["ANT210H1", "ANT215H1", "CHM317H1"]);
     expect(evaluateRequirement(clauses[0]!.req!, ["ANT210H1", "CHM317H1"])).toBe("met");
-    expect(clauses[1]!.courses).toEqual([]);
+    expect(clauses[1]!.req).toMatchObject({ credits: 2, minimums: [{ level: 300, credits: 1 }] });
+    expect(clauses[1]!.courses).toEqual(["ANT320H1", "ANT321H1"]);
     expect(clauses.slice(2).every((c) => c.advisory)).toBe(true);
   });
 

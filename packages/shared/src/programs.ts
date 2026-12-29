@@ -586,9 +586,10 @@ const PAIR_OR_YEAR_RE =
  * "Computer Programming: CSC108H1, CSC148H1/ CSC110Y1". */
 const FIRST_YEAR_PAIR_RE =
   /(?<=^|[:;]|\bfrom)\s*(([A-Z]{3})1\d\dH\d)\s*,\s*(\2(1\d\d)H\d)\s*\/\s*(\2(?!\4)1\d\dY\d)\s*(?=;|$)/g;
-/** "ECO101H1 and ECO102H1 or ECO105Y1", "SLA107Y1/ SLA117H1 and SLA118H1". */
+/** "ECO101H1 and ECO102H1 or ECO105Y1", "SLA107Y1/ SLA117H1 and SLA118H1",
+ * "ECO101H1 & ECO102H1 (with an average of 67%) or ECO105Y1". */
 const HALVES_OR_YEAR_RE =
-  /\b(([A-Z]{3})1\d{2}H\d)\s+(?:and|&)\s+(\2\d{3}H\d)\s*(\/|\bor\b)\s*(?=\2\d{3}Y\d)/g;
+  /\b(([A-Z]{3})1\d{2}H\d)\s+(?:and|&)\s+(\2\d{3}H\d(?:\s*\([^()A-Z]*\))?)\s*(\/|\bor\b)\s*(?=\2\d{3}Y\d)/g;
 const YEAR_OR_HALVES_RE =
   /\b(([A-Z]{3})\d{3}Y\d\s*(?:\/|\bor\b)(?:\s*\2\d{3}[HY]\d\s*(?:\/|\bor\b))*)\s*(\2\d{3}H\d)\s+(?:and|&)\s+(\2\d{3}H\d)/g;
 
@@ -1750,6 +1751,7 @@ class ReqParser {
     const parts: ProgramReq[] = [this.parsePrimary(optionMode)];
 
     for (;;) {
+      if (!optionMode) parts.push(this.takeOptionRemark(parts.pop()!));
       const token = this.peek();
       if (token?.k === "op" && token.v === "/") {
         this.next();
@@ -1779,6 +1781,19 @@ class ReqParser {
       }
     }
     return combine("oneOf", parts);
+  }
+
+  /** "CIN230H1 (a Breadth Category 3 course) or 0.5 credit from ...": the remark
+   * is about the first option, and does not end the choice. */
+  private takeOptionRemark(option: ProgramReq): ProgramReq {
+    if (option.kind !== "course" || this.peek()?.k !== "lparen") return option;
+    const close = this.closeOf(this.pos);
+    const after = this.tokens[close + 1];
+    const inside = this.tokens.slice(this.pos + 1, close);
+    if (after?.k !== "op" || after.v !== "/" || !inside.every((token) => token.k === "text")) return option;
+    const text = this.quote(this.pos + 1, close);
+    this.pos = close + 1;
+    return /^an? .*\bcourse$/.test(text) ? option : combine("allOf", [option, { kind: "text", text }]);
   }
 
   private parsePrimary(optionMode: boolean): ProgramReq {
@@ -1869,7 +1884,7 @@ class ReqParser {
     // "from any CIN courses, VCC205H5, VCC334H5", "from the following: Any CSC
     // course BCB410H1, BCB420H1" are lists too.
     const third = this.tokens[this.pos + 3];
-    const isCourseList = second?.k === "course" && third?.k === "op" && third.v === ",";
+    const isCourseList = token.k === "pool" && second?.k === "course" && third?.k === "op" && third.v === ",";
     const isListed = (listed && next?.k === "course") ||
       (next?.k === "op" && second?.k !== "credits" && (next.v === "/" || (listed && next.v !== "&") ||
         (next.v === "," && (second?.k === "pool" || isCourseList || (second?.k === "text" && /^or\b/i.test(second.text))))));
@@ -3133,14 +3148,17 @@ export function parseCompletionRequirements(
         : manual ? { kind: "text", text } : reparseClause(text);
 
       bulletCount = 0;
-      ensureSection().clauses.push({
+      const clause: ProgramClause = {
         index,
         text,
         req,
         credits: req && !manual ? creditsForClause(req, text) : null,
         courses,
         advisory,
-      });
+      };
+      // The items A, B, C under "1.5 credits from one or more of the groups below:".
+      if (block.list === "alpha" && courses.length) recordList(clause, reparseClause(text));
+      ensureSection().clauses.push(clause);
     }
   }
 
@@ -3196,6 +3214,7 @@ export function parseCompletionRequirements(
   }
   resolveReferences(clauses);
   markPrintedLists(sections);
+  linkCourseLists(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
@@ -3215,6 +3234,35 @@ function markAsReference(clause: ProgramClause): void {
   clause.credits = null;
   clause.req = null;
 }
+
+/** What a list printed for other rules offers. */
+interface CourseList {
+  codes: string[];
+  pools: Extract<ProgramReq, { kind: "pool" }>[];
+}
+const courseLists = new WeakMap<ProgramClause, CourseList>();
+
+/** Keeps the courses of a printed list for the rules that point at it.
+ * Conditional substitutions are not unrestricted options. */
+function recordList(clause: ProgramClause, req: ProgramReq | null): void {
+  const text = normalizeCreditUnits(clause.text);
+  if (/\b(?:permission|approval|excluding|except|only if)\b/i.test(text) || STATES_AMOUNT_RE.test(text)) return;
+  courseLists.set(clause, { codes: clause.courses, pools: req ? openPools(req) : [] });
+}
+
+function markAsList(clause: ProgramClause): void {
+  recordList(clause, clause.req);
+  markAsReference(clause);
+}
+
+function openPools(req: ProgramReq): CourseList["pools"] {
+  if (req.kind === "pool") return isPoolConstrained(req) ? [req] : [];
+  const parts = req.kind === "chooseCredits" ? req.from : "items" in req ? req.items : [];
+  return parts.flatMap(openPools);
+}
+
+/** "Group C: Environmental Policy (no more than 0.5 credit from Group C)". */
+const OWN_CAP_RE = /\(no more than [\d.]+ credits? from Group [A-Z]\)/i;
 
 /**
  * Calendar appendices define eligible courses, sometimes in the paragraph
@@ -3254,13 +3302,13 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
     // the lead-in itself states a credit requirement.
     const examples = /\b(?:courses include but are not limited to the following|remaining credits (?:selected )?from the .+ electives group\.?$)/i.test(heading.text);
     if (!examples && (heading.index !== null || (!key && !appendix) ||
-        ANY_CREDITS_RE.test(heading.text))) continue;
+        ANY_CREDITS_RE.test(normalizeCreditUnits(heading.text).replace(OWN_CAP_RE, "")))) continue;
     const list = heading.courses.length && !examples ? heading : clauses[i + 1];
     if (
       !list || list.index !== null || !list.courses.length ||
       (list !== heading && !/^\(?\s*[A-Z]{3,4}\d{2,3}[HY]\d/.test(list.text))
     ) continue;
-    markAsReference(list);
+    markAsList(list);
     const fixedElective = heading.text.match(
       /^other electives \((\d+(?:\.\d+)?) credits?\): remaining credits (?:selected )?from the .+ electives group\.?$/i,
     );
@@ -3282,9 +3330,6 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
   if (!lists.size) return;
   for (const clause of clauses) {
     if (clause.advisory) continue;
-    const group = clause.text.match(
-      /^(?:at least )?\d+(?:\.\d+)? (?:additional )?credits? from:? (?:the )?(group [a-z0-9]|core group)(?: or ([a-z]))?(?: below| \([a-z ,&-]+\))?\.?$/i,
-    );
     const cluster = clause.text.match(
       /^\d+(?:\.\d+)? credits? in PSY at the (300\/400|400)-level from Group 1 (?:in Cluster ([A-Z])|\(any (?:of Clusters A, B, and C|Cluster(?:, excluding [^()]+)?)\))$/i,
     );
@@ -3296,9 +3341,6 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
       const ids = cluster?.[2] ? [cluster[2]] : ["A", "B", "C"];
       for (const id of ids) keys.push("cluster " + id);
       if (combined) keys.push("group 2");
-    } else if (group) {
-      keys.push(group[1]!);
-      if (group[2]) keys.push("group " + group[2]);
     }
     if (!keys.length || keys.some((key) => !lists.has(key.toLowerCase()))) continue;
     const levels = cluster?.[1]?.split("/").map(Number);
@@ -3402,7 +3444,7 @@ function markPrintedLists(sections: ProgramReqSection[]): void {
       }
       if (!run.length) continue;
       const above = clauses.slice(0, start + i);
-      if (run.some((clause) => clause.courses.length >= 4) && isPointedAt(run, titles, above, clauses)) run.forEach(markAsReference);
+      if (run.some((clause) => clause.courses.length >= 4) && isPointedAt(run, titles, above, clauses)) run.forEach(markAsList);
       i = end - 1;
     }
   }
@@ -3430,6 +3472,299 @@ function isPointedAt(run: ProgramClause[], titles: string[], above: ProgramClaus
     return (isAbove && POINTS_BELOW_RE.test(text)) || (isNext && (pointsAtNext(clause) || /\bthe other group\b/i.test(text))) ||
       titles.some((title) => namesTitle(amounts.split(/\.\s/)[0]!, title));
   });
+}
+
+const GROUP_NOUN_SOURCE = "(?:[Ss]ub)?(?:[Gg]roup|[Ll]ist|[Cc]luster)s?";
+const GROUP_ID_SOURCE = "(?:[A-Z](?: ?\\([ivx]+\\))?|\\d[A-Z]?)(?![\\w.]\\w)(?!\\w)";
+const GROUP_JOIN_SOURCE =
+  "(?:\\s*,\\s*(?:(?:and/or|and|or)\\s+)?|\\s*/\\s*|\\s+(?:and/or|and|or|through|to|&)\\s+|\\s*[-–]\\s*)";
+/** "Group A", "Groups A, B, and/or C", "Clusters A-D", "Group C, or Subgroup C(i)". */
+const GROUP_NAME_SOURCE = `(?:(?:the )?[Cc]ore [Gg]roup\\b|${GROUP_NOUN_SOURCE}\\s+${GROUP_ID_SOURCE})`;
+const GROUPS_SOURCE = `(?:${GROUP_NAME_SOURCE}(?:${GROUP_JOIN_SOURCE}(?:${GROUP_NAME_SOURCE}|${GROUP_ID_SOURCE}))*)`;
+/** "courses in Group A below (note: ...)": the words around the names. */
+const GROUPS_TAIL_SOURCE = "(?:\\s+courses\\b)?(?:\\s+below\\b|\\s*\\((?:below|see [^()]*\\bbelow[^()]*)\\))*\\**";
+const GROUP_REFERENCE_RE = new RegExp(
+  "(?<!\\()\\b(?:from|in) (?:(?:among|any(?: combination)?|either|one or more|courses|listed|of|in|from|the) )*" +
+    `(${GROUPS_SOURCE})${GROUPS_TAIL_SOURCE}`,
+  "g",
+);
+/** "2.0 credits from the groups listed below", "... chosen from the following list". */
+const LISTS_BELOW_RE = new RegExp(
+  "\\bfrom (?:(?:any|one|one or more|any combination) of )?(?:the )?(?:" +
+    "following(?: (?:courses|electives|lists?|(?:course )?groups))?(?: (?:listed )?below)?|" +
+    "(?:(?:eligible|elective|other) )*(?:courses|electives|lists?|(?:course )?groups)(?: of (?:eligible )?(?:electives|courses))?(?: (?:found|given|listed))? below)" +
+    "(?: \\(students should check [^()]+\\))?" +
+    `(?=\\s*(?:\\)?$|[.,;]|(?:or|and|including|of which)\\b))(?!.*${COURSE_CODE_SOURCE})`,
+  "i",
+);
+/** Conditions on how the courses spread over the groups, and running totals.
+ * Nothing in a choice can hold them, so the student has to check the rule. */
+const SPREAD_OVER_GROUPS_RE = new RegExp(
+  "\\b(?:each|both|different|distinct|separate|either group|(?:from|in|of) (?:only |at least )?(?:one|two|three|four|five|six) (?:or more )?(?:of )?(?:the )?" +
+    "(?:[a-z]+ )*(?:areas|categories|clusters|groups|lists)|(?:one|two|three|four) of Groups)\\b|\\bto(?:taling)?(?: a)? total\\b|" +
+    "\\bfor a total\\b|\\b(?:must|should) be (?:chosen |taken )?from\\b",
+  "i",
+);
+/** "up to 1.0 credit can be from Group B", "with no more than 0.5 credit from Group C". */
+const GROUP_CAP_RE = new RegExp(
+  "[,;.]?\\s*(?:(?:and|but|only|with|of which)\\s+)*(?:[Uu]p to|(?:a )?maximum(?: of)?|no more than|at most)\\s*(?:an? )?([\\d.]+) credits?" +
+    `(?: (?:can|may) be(?: taken)?)? from (${GROUPS_SOURCE})${GROUPS_TAIL_SOURCE}`,
+  "g",
+);
+
+const GROUP_HEADING_RE = new RegExp(`^(${GROUPS_SOURCE})[-–—:(\\s]*`);
+const DEFINED_GROUP_RE = new RegExp(`^[^:;]*\\bfrom (${GROUP_NAME_SOURCE})\\s*:\\s*(?=${COURSE_CODE_SOURCE})`);
+
+/** "1.0 credit from the Core Group: CAR215H1, ..." tells a later rule what the
+ * Core Group is. */
+function definedGroup(clause: ProgramClause): string | null {
+  const [, name] = clause.advisory ? [] : clause.text.match(DEFINED_GROUP_RE) ?? [];
+  return name ? groupKeys(name)[0]! : null;
+}
+const TITLE_END_RE = new RegExp(`${COURSE_CODE_SOURCE}|[:()\\d]`);
+
+/** "Group C: Environmental Policy (no more than 0.5 credit from Group C)" and
+ * "Group D: AFR351Y1, ..., and with permission: TRN300H1" describe a group that
+ * a rule names, whatever else they say about it. */
+function markNamedGroups(clauses: ProgramClause[]): void {
+  const namedBy = new Map<string, ProgramClause[]>();
+  for (const clause of clauses) {
+    if (clause.advisory) continue;
+    for (const [, names] of clause.text.matchAll(GROUP_REFERENCE_RE)) {
+      for (const key of groupKeys(names!)) namedBy.set(key, [...(namedBy.get(key) ?? []), clause]);
+    }
+  }
+  for (const clause of clauses) {
+    const [, name] = clause.text.match(GROUP_HEADING_RE) ?? [];
+    if (!name || clause.advisory || clause.index !== null || RULE_WORDS_RE.test(clause.text)) continue;
+    if (namedBy.get(groupKeys(name)[0]!)?.some((rule) => rule !== clause)) markAsList(clause);
+  }
+}
+
+interface NamedList extends CourseList {
+  title: string;
+}
+
+/** "group a" is printed as "Group A". */
+function groupName(key: string): string {
+  const [noun = "", id = ""] = key.split(" ");
+  return `${noun[0]!.toUpperCase()}${noun.slice(1)} ${id === "group" ? "Group" : id[0]!.toUpperCase() + id.slice(1)}`;
+}
+
+/** "Groups A, C and E-G" are the groups A, C, E, F and G. */
+function groupKeys(names: string): string[] {
+  const keys: string[] = [];
+  let noun = "";
+  let isRange = false;
+  for (const [token] of names.matchAll(new RegExp(`[Cc]ore [Gg]roup|${GROUP_NOUN_SOURCE}(?=\\s)|${GROUP_ID_SOURCE}|\\b(?:through|to)\\b|[-–]`, "g"))) {
+    const word = token.toLowerCase().replace(/\s/g, "");
+    if (word === "coregroup") keys.push("core group");
+    else if (new RegExp(`^${GROUP_NOUN_SOURCE}$`).test(token)) noun = word.replace(/s$/, "");
+    else if (/^(?:through|to|[-–])$/.test(token)) isRange = true;
+    else {
+      const last = keys.at(-1)?.slice(-1).charCodeAt(0) ?? 0;
+      for (let id = last + 1; isRange && id < word.charCodeAt(0); id += 1) keys.push(`${noun} ${String.fromCharCode(id)}`);
+      isRange = false;
+      keys.push(`${noun} ${word}`);
+    }
+  }
+  return keys;
+}
+
+/** The lists under each "Group A" heading, or null when the group cannot be used:
+ * part of it is conditional, or the page has two lists of that name. */
+function namedLists(clauses: ProgramClause[]): Map<string, NamedList | null> {
+  const lists = new Map<string, NamedList | null>();
+  let current: NamedList | null = null;
+  let key = "";
+  // "Group B: A, B" ends with its paragraph, unless the next one goes on with a
+  // course. Below "Group B" on its own, each paragraph can have a title.
+  let isTitled = true;
+  for (const clause of clauses) {
+    const heading = clause.advisory ? clause.text.match(GROUP_HEADING_RE) : null;
+    if (heading) {
+      key = groupKeys(heading[1]!)[0]!;
+      const title = clause.text.slice(heading[0].length).split(TITLE_END_RE)[0]!.trim();
+      const known = lists.get(key);
+      // "Group A: Methods 1: Theory" and "Group A: Methods 2: Ceramics" are one group.
+      current = !lists.has(key) ? { title, codes: [], pools: [] } : known?.title === title ? known : null;
+      lists.set(key, current);
+      isTitled = true;
+    }
+    const defined = definedGroup(clause);
+    if (defined) lists.set(defined, { title: "", codes: clause.courses, pools: [] });
+    const list = courseLists.get(clause);
+    const hasTitle = clause.courses.length > 0 && !LIST_RE.test(clause.text);
+    if (hasTitle && !isTitled) current = null;
+    if (clause.courses.length) isTitled = hasTitle && !heading;
+    if (list) {
+      current?.codes.push(...list.codes);
+      current?.pools.push(...list.pools);
+    } else if (clause.courses.length) {
+      if (heading) lists.set(key, null);
+      current = null;
+    } else if (!clause.advisory) current = null;
+  }
+  return lists;
+}
+
+/** The lists printed below a rule, up to the next rule. */
+function listsBelow(clauses: ProgramClause[], rule: ProgramClause): NamedList | null {
+  const below: NamedList = { title: "", codes: [], pools: [] };
+  for (const clause of clauses.slice(clauses.indexOf(rule) + 1)) {
+    const list = courseLists.get(clause);
+    if (list && !ADVICE_RE.test(clause.text)) {
+      below.codes.push(...list.codes);
+      below.pools.push(...list.pools);
+    } else if (below.codes.length && !clause.advisory) break;
+    else if (clause.advisory && clause.courses.length && !/^(?:please )?notes?\b/i.test(clause.text)) return null;
+  }
+  return below.codes.length ? below : null;
+}
+
+/** Puts the sentence into the form the grammar reads, without the remarks that
+ * change nothing about which courses count. */
+function plainListRule(text: string): string {
+  return text
+    .replace(/\s*\bUp to (?:an? |one )?[\d.]+ credits? can be used from [A-Z]{3}\d{3}[HY]\d, based on [^.]*\bapproved by department\./g, "")
+    .replace(new RegExp(`\\s*\\bStudents must complete ${COURSE_CODE_SOURCE}(?: and ${COURSE_CODE_SOURCE})* before taking any [^.]*\\.?$`), "")
+    .replace(/\s*\bStudents who want to [^.]* should take .*$/, "")
+    .replace(/\s*\(excluding those already counted\)/g, "")
+    .replace(/\bany combination of courses listed in the (?:two|three|four) groups below\*?/g, "the groups below")
+    .replace(/\b(?:[Oo]ne|[Aa]n?) (?=(?:additional )?[\d.]+ (?:additional )?credits?\b)/g, "")
+    .replace(/\b(?:Any|One) (?:\d+ )?courses? \(([\d.]+) credits?\)/g, "$1 credits")
+    .replace(/([.;] )([\d.]+ credits? (?:can|may) be (?:taken )?from\b)/g, "$1Up to $2")
+    .replace(/\b(credits?) from (?:an? )?([1-4]00-level(?: or above)?) courses? (?:from|listed in|in) /g, "$1 at the $2 from ")
+    .replace(/\b(credits?) ([1-4]00)[- ]level courses? (?=(?:from|in) )/g, "$1 at the $2-level ")
+    .replace(/\b(credits?) in any area from\b/g, "$1 from")
+    .replace(/\bfrom: (?=Group\b)/g, "from ")
+    .replace(new RegExp(`(\\bfrom ${GROUPS_SOURCE}${GROUPS_TAIL_SOURCE}) at any level\\b`, "g"), "$1")
+    .replace(new RegExp(`(\\bfrom ${GROUPS_SOURCE}${GROUPS_TAIL_SOURCE}) (at the [1-4]00\\S*level)`, "g"), "$2 $1");
+}
+
+/**
+ * "2.0 credits from Groups A or B, including at least 1.0 credit at the 300+
+ * level", read with the courses of those groups in place of their names. Null
+ * if a name is unknown, or the rule asks for more than a choice can hold.
+ */
+function parseListRule(
+  text: string,
+  lists: ReadonlyMap<string, NamedList | null>,
+  before: ProgramReq | null = null,
+): ProgramReq | null {
+  let plain = plainListRule(text).replace(
+    new RegExp(`([\\d.]+ (?:additional )?credits?) from each of (${GROUPS_SOURCE})${GROUPS_TAIL_SOURCE}`, "g"),
+    (_, amount: string, names: string) => groupKeys(names).map((key) => `${amount} from ${groupName(key)}`).join("; "),
+  );
+  if (SPREAD_OVER_GROUPS_RE.test(plain)) return null;
+  const ways = /^[\d.]+ /.test(plain) ? plain.split(/,? (?:or|OR) (?=(?:additional )?[\d.]+ (?:additional )?credits?\b)/) : [];
+  if (ways.length > 1) {
+    const parts = ways.map((way) => parseListRule(way, lists));
+    return parts.every((part) => part !== null) ? combine("oneOf", parts as ProgramReq[]) : null;
+  }
+  const caps = [...plain.matchAll(GROUP_CAP_RE)];
+  if (caps.length > 1) return null;
+  const [cap, most, capped = ""] = caps[0] ?? [];
+  if (cap) plain = plain.replace(cap, "");
+  const excluded = /\s*\(excluding 100-level courses\)/g;
+  const isUpper = excluded.test(plain);
+  let isKnown = true;
+  let extra = cap ? groupKeys(capped) : [];
+  const used: NamedList[] = [];
+  const expanded = plain.replace(excluded, "").replace(GROUP_REFERENCE_RE, (_, names: string, at: number, whole: string) => {
+    const level = Number(whole.slice(0, at).match(/ at (?:the )?([1-4]00)[- ]level $/)?.[1]);
+    const keys = [...new Set([...groupKeys(names), ...extra])];
+    extra = [];
+    const found = keys.map((key) => lists.get(key));
+    if (found.some((list) => !list?.codes.length)) isKnown = false;
+    used.push(...found.flatMap((list) => list ?? []));
+    const codes = new Set(found.flatMap((list) => list?.codes ?? []));
+    const counts = (code: string): boolean => (level ? courseLevel(code) === level : !isUpper || courseLevel(code) !== 100);
+    return `from ${[...codes].filter(counts).join(", ")}`;
+  });
+  if (!isKnown || !used.length || new RegExp(GROUP_NAME_SOURCE).test(expanded)) return null;
+  const req = shareSubset(reparseClause(expanded));
+  const offered = new Set(used.flatMap((list) => list.codes));
+  if (!req || !isListRule(req, offered, text, before)) return null;
+  const choices = choicesIn(req);
+  // An open part of a list ("any other ANT courses") goes with all its courses.
+  for (const { codes, pools } of used) {
+    if (!pools.length) continue;
+    const choice = choices.find((item) => codes.every((code) => reqCodes(item).includes(code)));
+    if (!choice || isUpper) return null;
+    choice.from.push(...pools.map((pool) => ({ ...pool, credits: null })));
+  }
+  if (cap) {
+    const isCapped = (list: NamedList): boolean => groupKeys(capped).some((key) => lists.get(key) === list);
+    const free = new Set(used.filter((list) => !isCapped(list)).flatMap((list) => list.codes));
+    const courses = used.filter(isCapped).flatMap((list) => list.codes).filter((code) => !free.has(code));
+    const limited = choices.filter((item) => reqCodes(item).some((code) => courses.includes(code)));
+    if (limited.length !== 1 || limited[0]!.limit) return null;
+    limited[0]!.limit = { courses, credits: Number(most) };
+  }
+  return req;
+}
+
+/** "6.0 credits from Group C, including at least one 0.5 credit course from
+ * Subgroup C(i)": 0.5 credit from the subgroup and the other 5.5 from the group,
+ * because one course cannot count for two parts. */
+function shareSubset(req: ProgramReq | null): ProgramReq | null {
+  if (req?.kind !== "allOf") return req;
+  const [whole, part, ...others] = req.items.filter((item) => item.kind === "chooseCredits");
+  if (!whole || !part || !subsetParts.has(part)) return req;
+  const codes = reqCodes(whole);
+  if (others.length || whole.minimums || whole.limit || !reqCodes(part).every((code) => codes.includes(code))) return null;
+  const rest = { ...whole, credits: round2(whole.credits - part.credits) };
+  return combine("allOf", req.items.map((item) => (item === whole ? { ...part } : item === part ? rest : item)));
+}
+
+function choicesIn(req: ProgramReq): Extract<ProgramReq, { kind: "chooseCredits" }>[] {
+  if (req.kind === "chooseCredits") return [req];
+  return "items" in req ? req.items.flatMap(choicesIn) : [];
+}
+
+/** Whether completed courses alone can settle the rule. A label in front of it
+ * does not matter: "Applications: 2.5 credits from Group A". */
+function isSettled(req: ProgramReq, text: string): boolean {
+  if (req.kind === "text") return false;
+  if (req.kind === "pool") return isPoolConstrained(req);
+  if (req.kind === "chooseCredits") return req.from.length > 0 && req.from.every((item) => isSettled(item, text));
+  if (!("items" in req)) return true;
+  return req.items.every((item, i) => isSettled(item, text) ||
+    (i === 0 && req.kind === "allOf" && item.kind === "text" && [":", " ("].some((end) => text.startsWith(item.text + end))));
+}
+
+/** The choice from a list has to be complete, and so does all that follows it: a
+ * condition there ("of which 1.0 credit must ...") is about the list. What comes
+ * before it is a rule of its own, and stays as it was. */
+function isListRule(req: ProgramReq, offered: ReadonlySet<string>, text: string, before: ProgramReq | null): boolean {
+  if (req.kind !== "allOf" || before?.kind !== "allOf") return isSettled(req, text);
+  const start = req.items.findIndex((item, i) => JSON.stringify(item) !== JSON.stringify(before.items[i]));
+  return req.items.slice(start).every((item) => isSettled(item, text)) &&
+    choicesIn(req.items[start]!).some((choice) => reqCodes(choice).some((code) => offered.has(code)));
+}
+
+/** Gives rules such as "2.0 credits from Group A or B" and "1.5 credits from the
+ * list below" the courses of the lists they mean. */
+function linkCourseLists(clauses: ProgramClause[]): void {
+  markNamedGroups(clauses);
+  const lists = namedLists(clauses);
+  for (const clause of clauses) {
+    if (clause.advisory || !clause.req || isSettled(clause.req, clause.text) || definedGroup(clause)) continue;
+    let text = normalizeCreditUnits(clause.text).replace(/\s+(?=[,;:.)])|(?<=\()\s+/g, "").replace(/[\s:]+$/, "");
+    for (const [key, list] of lists) {
+      // "Group G: Cross-Listed", "Group 2 (Value Theory)".
+      const title = list?.title.replace(/ courses$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (title) text = text.replace(new RegExp(`\\b${groupName(key)}(?:: | \\(| - )${title}\\b\\)?`, "g"), groupName(key));
+    }
+    const below = LISTS_BELOW_RE.test(text) ? listsBelow(clauses, clause) : null;
+    if (below) text = text.replace(LISTS_BELOW_RE, "from List 0");
+    const req = parseListRule(text, new Map(lists).set("list 0", below), clause.req);
+    if (!req) continue;
+    clause.req = req;
+    clause.courses = [...new Set([...clause.courses, ...reqCodes(req)])];
+    clause.credits = creditsForClause(req, clause.text);
+  }
 }
 
 /** Link references only when they resolve to one unambiguous clause. */
