@@ -819,6 +819,7 @@ interface PoolSpec extends LevelInfo {
   subject?: string;
   subjects?: string[];
   excludes?: string[];
+  campus?: string;
   /** "SOC317H1 – SOC354H1": first and last course of a numbered run. */
   between?: [string, string];
   description: string;
@@ -3452,7 +3453,7 @@ function levelMinimums(text: string): Coverage[] {
     // Keep the inherited department visible even when the amount stands alone.
     const inherited = subject && !poolSubjects(pool).length ? subject : undefined;
     const description = raw.replace(/\bcredits?\b/i, (unit) =>
-      (inherited ? inherited + " " : "") + (credits <= 1 ? "credit" : unit));
+      (inherited ? inherited + " " : "") + (credits <= 1 && !text.includes(raw) ? "credit" : unit));
     rules.push({ ...(inherited ? { subject: inherited } : {}), ...pool, kind: "coverage", credits, description });
   }
   return rules;
@@ -4084,6 +4085,7 @@ export function parseCompletionRequirements(
     first.credits = first.req.kind === "text" ? null : totalCredits;
   }
   for (const section of sections) resolveCaps(section.clauses);
+  resolveCampusApproval(clauses);
   resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
@@ -4107,6 +4109,7 @@ export function parseCompletionRequirements(
   restoreWordedAmounts(clauses);
   resolveDistribution(clauses);
   checkProgramMinimums(sections, dropped);
+  resolveCognates(clauses, totalCredits);
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -4148,6 +4151,81 @@ function withLimit(req: ProgramReq | null, credits: number, courses: string[]): 
     from: [...choice.from, ...extra.map((code): ProgramReq => ({ kind: "course", code }))],
     limit: { credits, courses },
   };
+}
+
+/** A separate approval note reserves part of the choice for an optional
+ * substitution. The ordinary route still earns the whole amount locally. */
+function resolveCampusApproval(clauses: ProgramClause[]): void {
+  for (const [i, note] of clauses.entries()) {
+    const match = note.text.match(/^A maximum of ([\d.]+) credits? may be taken from (\w+) courses at St\. George and departmental approval is required\./i);
+    if (!match) continue;
+    const subject = match[2]!.slice(0, 3).toUpperCase();
+    const choice = clauses.slice(0, i).reverse().find((row) => row.req?.kind === "chooseCredits" &&
+      row.req.from.some((item) => item.kind === "pool" && item.subject === subject));
+    const req = choice?.req;
+    const most = Number(match[1]);
+    const local = req?.kind === "chooseCredits" && req.from.find((item) => item.kind === "pool" && item.subject === subject);
+    note.advisory = false;
+    note.credits = null;
+    note.req = { kind: "text", text: note.text };
+    const campus = choice?.courses[0]?.slice(-1);
+    if (!choice || req?.kind !== "chooseCredits" || !local || local.kind !== "pool" || req.minimums || req.credits <= most ||
+        !campus || campus === "1" || !choice.courses.every((code) => code.endsWith(campus))) continue;
+    for (const row of clauses) {
+      if (!row.req) continue;
+      for (const pool of openPools(row.req)) {
+        if (pool.subject === subject) pool.campus = campus;
+      }
+    }
+    // Preserve the existing named-course ceiling on both routes. The note
+    // needs confirmation only if the selected courses include a substitution.
+    const visit = { ...local, campus: "1", credits: most, description: match[0] };
+    choice.req = combine("oneOf", [
+      req, combine("allOf", [{ ...req, credits: round2(req.credits - most) }, visit]),
+    ]);
+    note.req = combine("oneOf", [
+      { ...visit, kind: "coverage", maximum: true, credits: 0, description: "No St. George substitution" },
+      note.req,
+    ]);
+  }
+}
+
+/** After the minimum from each group, electives can come from either group.
+ * Only the last part can include cognates or an approved substitute. */
+function resolveCognates(clauses: ProgramClause[], total: number | null): void {
+  const summary = clauses[0];
+  if (!total || !summary?.advisory || !/see list of Cognate Courses/i.test(summary.text)) return;
+  const cognates = clauses.find((row) => /^Up to [\d.]+ (?:credits?|FCEs?) from Cognate Courses:/i.test(row.text));
+  const cap = cognates && normalizeCreditUnits(cognates.text).match(MAX_CREDITS_RE);
+  if (!cognates?.courses.length || !cap) return;
+  const required = clauses.filter((row) => !row.advisory);
+  const groups = required.filter((row) => /^at least [\d.]+ (?:credits?|FCEs?) from group \w/i.test(row.text));
+  if (groups.length < 2 || required.some((row) => !row.credits)) return;
+  const most = Number(cap[1]);
+  const rest = round2(total - most - required.reduce((sum, row) => sum + row.credits!, 0));
+  if (rest < 0) return;
+  const course = (code: string): ProgramReq => ({ kind: "course", code });
+  const options = groups.flatMap((row) => {
+    // A following sentence can allow a particular course only with a grade.
+    const [list, condition] = row.text.split(/\. (?=Students who achieve at least )/);
+    const codes = row.courses.filter((code) => list!.includes(code));
+    if (condition && row.req?.kind === "chooseCredits") {
+      row.req.from = [...codes.map(course), { kind: "text", text: condition }];
+    }
+    return codes;
+  });
+  if (!options.length) return;
+  if (rest) {
+    summary.req = { kind: "chooseCredits", credits: rest, from: options.map(course) };
+    summary.credits = rest;
+    summary.advisory = false;
+  }
+  const from = [...options, ...cognates.courses].map(course);
+  const approval = cognates.text.match(/or another .+ approved by .+$/i);
+  if (approval) from.push({ kind: "text", text: approval[0] });
+  cognates.req = { kind: "chooseCredits", credits: most, from };
+  cognates.credits = most;
+  cognates.advisory = false;
 }
 
 /** A total followed by "at least ... from list 1" and "up to ... from list 2".
@@ -4210,6 +4288,12 @@ function resolveCaps(clauses: ProgramClause[]): void {
       const { from, credits } = previous.req;
       if (from.length === 1 && from[0]?.kind === "pool" && from[0].subject === lower[1] && credits > most) {
         previous.req.minimums = [...(previous.req.minimums ?? []), { level: 200, credits: round2(credits - most) }];
+        // Keep an existing manual eligibility check beside the restored FCE pool.
+        if (!clause.advisory && /\bFCEs?\b/i.test(clause.text) && /CR\/NCR/i.test(tail)) {
+          clause.req = { kind: "text", text: clause.text };
+          clause.credits = null;
+          continue;
+        }
       }
     }
     if (/^(?:-?|[a-z /-]+:|courses in other departments: students may take|students can count|students may take)$/i.test(prefix)) {
@@ -5817,6 +5901,7 @@ function isUtscCourse(code: string): boolean {
 
 function poolAccepts(pool: PoolSpec, code: string): boolean {
   if (pool.utscLevel && !isUtscCourse(code)) return false;
+  if (pool.campus && !code.endsWith(pool.campus)) return false;
   if (pool.subjects && !pool.subjects.includes(courseSubject(code) ?? "")) return false;
   if (pool.excludes?.includes(code)) return false;
 

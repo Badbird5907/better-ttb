@@ -74,6 +74,7 @@ describe("program totals and level checks", () => {
     expect(evaluate("ENG100H1 ENG102H1").earnedCredits).toBe(0);
     expect(evaluate("ENG110Y1 ENG140Y1 ENG302Y1").earnedCredits).toBe(2);
     expect(evaluate("ENG110Y1 ENG200Y1 ENG201Y1 ENG302Y1").earnedCredits).toBe(4);
+    expect(evaluate("ENG110Y1 ENG200Y1 ENG201Y1 ENG302Y1").clauses["0.1"]?.status).toBe("unknown");
   });
 
   it("shows units and inherited subjects (ASMIN0463 in 2020-21 and ASSPE0826)", () => {
@@ -144,5 +145,49 @@ describe("distributions within a credit total", () => {
     expect(evaluate(core + " CSC309H1 CSC420H1")).toMatchObject({ earnedCredits: 5.5, metClauses: 3 });
     expect(evaluate(core + " CSC309H1 CSC311H1").metClauses).toBe(2);
     expect(evaluate(core + " MAT367H1 CSC420H1").metClauses).toBe(2);
+  });
+});
+
+describe("optional substitutions", () => {
+  it("requires approval only for the capped St. George route, alongside the named list cap (ERMIN0797)", () => {
+    const { evaluate } = page("4.0 credits are required, including at least 1.0 credit at the 300 level or above.",
+      "First Year: CIN101H5 and a further 0.5 credit in CIN at the 200 level.",
+      "Higher Years: 3.0 credits from any remaining CIN courses at the 200 level or above, VCC205H5, VCC334H5.",
+      "Notes:", "1. A maximum of 1.0 credit may be taken from: DRE350H5, DRE352H5, FRE393H5.",
+      "3. A maximum of 0.5 credit may be taken from Cinema courses at St. George and departmental approval is required.");
+    const first = "CIN101H5 CIN201H5";
+    const core = first + " CIN301Y5 CIN312Y5";
+    expect(evaluate(first + " CIN301Y1 CIN312Y1 CIN320H1 CIN321H1", ["2.3"]).earnedCredits).toBe(1.5);
+    expect(evaluate(core + " DRE350H5 DRE352H5").percent).toBe(100);
+    expect(evaluate(first + " CIN301Y5 CIN320H5 DRE350H5 DRE352H5 FRE393H5").earnedCredits).toBe(3.5);
+    expect(evaluate(core + " CIN320H5 CIN321H1").clauses["2.3"]?.status).toBe("unknown");
+    expect(evaluate(core + " CIN320H5 CIN321H1", ["2.3"]).percent).toBe(100);
+    expect(evaluate(core + " CIN320H5 CIN321H5").percent).toBe(100);
+  });
+
+  it("fills remaining credits from either group with at most one approved cognate credit (ASMIN2750)", () => {
+    const { evaluate } = page("4.0 credits including at least 1.0 credit at the 300+ level, with a maximum of 1.0 credit at the 100-level. " +
+      "Up to 1.0 credit may be chosen from approved courses offered by other departments (see list of Cognate Courses).",
+      "1. CRE201H1", "2. At least 1.0 credit from Group A – Forms of Creativity: CRE210H1, CRE350Y1, CRE370H1.",
+      "3. At least 1.0 credit from Group B – Social Contexts and Interpretation: CRE209H1, CRE235H1, CRE247H1.",
+      "4. Up to 1.0 credit from Cognate Courses: SMC219Y1, SMC229H1, or another creativity-themed course approved by the program coordinator.");
+    const core = "CRE201H1 CRE350Y1 CRE209H1 CRE235H1";
+    expect(evaluate(core).earnedCredits).toBe(2.5);
+    expect(evaluate(core + " CRE370H1 CRE247H1 SMC229H1").percent).toBe(100);
+    expect(evaluate(core + " CRE370H1 CRE247H1 CRE210H1").percent).toBe(100);
+    expect(evaluate(core + " SMC219Y1 SMC229H1").earnedCredits).toBe(3.5);
+    expect(evaluate("CRE201H1 CRE350Y1 CRE370H1 CRE210H1 CRE209H1 SMC219Y1").percent).toBeLessThan(100);
+    expect(evaluate(core + " CRE370H1", ["0.4"]).earnedCredits).toBe(4);
+  });
+
+  it("keeps the grade condition on an archived group alternative (ASMIN2741 in 2020-21)", () => {
+    const { evaluate } = page("4.0 FCE including at least 1.0 FCE at the 300+level. Up to 1.0 FCE may be chosen " +
+      "from approved courses offered by other departments (see list of Cognate Courses).",
+      "1. At least 1.0 FCE from Group A – Creative Expression: VIC350Y1, VIC479Y1. Students who achieve at least 77% in the Vic One course VIC191Y1 may count that course toward the Minor and use it to fulfill this requirement.",
+      "2. At least 1.0 FCE from Group B – Social Contexts and Interpretation: VIC223Y1, VIC320Y1.",
+      "3. Up to 1.0 FCE from Cognate Courses: SMC219Y1, SMC229H1");
+    const core = "VIC223Y1 VIC350Y1 SMC219Y1";
+    expect(evaluate(core + " VIC191Y1").earnedCredits).toBe(3);
+    expect(evaluate(core + " VIC479Y1").percent).toBe(100);
   });
 });
