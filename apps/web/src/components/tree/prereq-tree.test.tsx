@@ -6,6 +6,7 @@ import { buildRequisiteGraph, type EdgeKind } from "@/lib/requisites/graph";
 import { buildFlowGraph } from "./PrereqGraph";
 import { RequisiteSummary } from "./requisite-summary";
 
+const context = { completed: {}, historyComplete: true, planned: [], permissions: new Set<string>() };
 const EVERY_KIND: EdgeKind[] = ["prereq", "coreq", "recprep"];
 
 function graphOf(prerequisites: Record<string, string>, recommendedPreparation: string | null = null) {
@@ -23,10 +24,24 @@ function graphOf(prerequisites: Record<string, string>, recommendedPreparation: 
 
 describe("buildFlowGraph", () => {
   const drawn = (code: string, prerequisite: string) => {
-    const { nodes, edges } = buildFlowGraph(graphOf({ [code]: prerequisite }), code, 1, EVERY_KIND, {});
+    const { nodes, edges } = buildFlowGraph(graphOf({ [code]: prerequisite }), code, 1, EVERY_KIND, context);
     const label = new Map(nodes.map(({ id, data }) => [id, data.kind === "course" ? data.code : data.kind === "req" ? data.text : data.label]));
     return edges.map((edge) => [label.get(edge.source), label.get(edge.target), edge.label]);
   };
+
+  it("checks the faculty route instead of accepting a different faculty's completed option", () => {
+    const graph = graphOf({
+      CSC309H1: "<p>CSC209H1/ CSC209H5</p><p><strong>Prerequisite for Faculty of Applied Science and Engineering students:</strong> ESC180H1/ ESC190H1</p>",
+    });
+    const draw = (faculty?: string) => buildFlowGraph(graph, "CSC309H1", 1, EVERY_KIND, {
+      ...context, completed: { ESC180H1: 75 }, faculty,
+    }).nodes;
+    const arts = draw("ARTSC");
+    expect(arts.some((node) => node.id === "c:ESC180H1")).toBe(false);
+    expect(arts.find((node) => node.type === "gate")?.data).toMatchObject({ satisfied: false });
+    expect(draw("APSC").find((node) => node.type === "gate")?.data).toMatchObject({ satisfied: true });
+    expect(draw().find((node) => node.type === "gate")?.data).toMatchObject({ label: "By faculty", satisfied: false });
+  });
 
   it("labels each course with the grade CSC207H1 asks for", () => {
     expect(drawn("CSC207H1", "60% or higher in CSC148H1/ 60% or higher in CSC111H1")).toEqual([
@@ -45,9 +60,22 @@ describe("buildFlowGraph", () => {
     expect(drawn("CSC236H1", "60% or higher in CSC111H1")).toEqual([["CSC111H1", "CSC236H1", "≥60%"]]);
   });
 
-  it("connects a course named in wording to the box with that wording", () => {
+  it("requires both the named course and the permission for a conditional alternative", () => {
     const wording = "CSB349H1 is acceptable with permission of the instructor";
-    expect(drawn("MGY470H1", `BCH311H1/ MGY311Y1 (Note: ${wording})`)).toContainEqual(["CSB349H1", wording, undefined]);
+    const edges = drawn("MGY470H1", `BCH311H1/ MGY311Y1 (Note: ${wording})`);
+    expect(edges).toContainEqual(["CSB349H1", "ALL", undefined]);
+    expect(edges).toContainEqual([wording, "ALL", undefined]);
+    expect(edges).toContainEqual(["ALL", "1 of", undefined]);
+  });
+
+  it("drops the fall link when a pinned winter section requires a different course", () => {
+    const courses = (["F", "S"] as const).map((sectionCode) => ({
+      code: "CSC309H1", sectionCode, cmCourseInfo: { prerequisitesText: sectionCode === "F" ? "CSC207H1" : "CSC209H1" },
+    } as Course));
+    const { nodes } = buildFlowGraph(buildRequisiteGraph(courses), "CSC309H1", 1, EVERY_KIND, {
+      ...context, planned: [{ courseCode: "CSC309H1", sectionCode: "S" }],
+    });
+    expect(nodes.map((node) => node.id)).toEqual(["c:CSC309H1", "c:CSC209H1"]);
   });
 });
 

@@ -48,6 +48,7 @@ export interface RequisiteGraph {
 export interface TraversalOptions {
   depth?: number;
   kinds?: EdgeKind[];
+  includeEdge?: (edge: ReqEdge) => boolean;
 }
 
 /** What each course is worth in the timetable, for `evaluateReq`. */
@@ -611,7 +612,7 @@ function traverse(
       const edges = map.get(code) ?? [];
 
       for (const edge of edges) {
-        if (!kinds.has(edge.kind)) {
+        if (!kinds.has(edge.kind) || (opts.includeEdge && !opts.includeEdge(edge))) {
           continue;
         }
 

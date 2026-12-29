@@ -78,7 +78,7 @@ function consensus(results: RuleResult[]): RuleResult {
 }
 
 /** Remove inapplicable alternatives before counting courses or reserving credits for sibling rules. */
-function forFaculty(node: ReqNode, faculty: string): ReqNode | null {
+export function forFaculty(node: ReqNode, faculty: string): ReqNode | null {
   if ((node.faculties && !node.faculties.includes(faculty)) || node.exceptFaculties?.includes(faculty)) return null;
   const applicable = (nodes: ReqNode[]) => nodes.map((child) => forFaculty(child, faculty)).filter((child) => child !== null);
   if (node.type === "text" && node.concurrentWith) {
