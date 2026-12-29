@@ -4019,6 +4019,16 @@ export function parseCompletionRequirements(
   resolveReferences(clauses);
   markPrintedLists(sections);
   linkCourseLists(clauses);
+  for (const clause of clauses) {
+    if (!clause.req) continue;
+    // A permission-only aside can also name members of a nearby open pool.
+    for (const choice of choicesIn(clause.req)) {
+      for (const item of choice.from) {
+        if (item.kind !== "text" || !/\bmay be considered\b.*\bapproval\b/i.test(item.text)) continue;
+        for (const pool of openPools(choice)) excludeFromRule(pool, new Set(extractCourseCodes(item.text)));
+      }
+    }
+  }
   for (const section of sections) resolveCaps(section.clauses);
   resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
@@ -4952,23 +4962,33 @@ function linkCourseLists(clauses: ProgramClause[]): void {
       if (title) text = text.replace(new RegExp(`\\b${groupName(key)}(?:: | \\(| - )${title}\\b\\)?`, "g"), groupName(key));
     }
     text = text.replace(/\bchosen from those listed below/i, "from the list below");
-    let below = LISTS_BELOW_RE.test(text) ? listsBelow(clauses, clause) : null;
+    const below = LISTS_BELOW_RE.test(text) ? listsBelow(clauses, clause) : null;
     if (below) text = text.replace(LISTS_BELOW_RE, "from List 0");
     const language = text.match(LANGUAGE_LIST_RE);
+    let languageRoute: ProgramReq | undefined;
     if (language) {
       const title = language[2]!;
       const matches = clauses.slice(i + 1).filter((item) => item.text.startsWith(title));
       const list = matches.length === 1 && courseLists.get(matches[0]!);
       const amount = language[1] ?? text.match(/^[\d.]+ credits?/)?.[0];
       if (!list || !amount) continue;
-      below = { title, ...list };
-      text = text.replace(LANGUAGE_LIST_RE, `, or ${amount} from List 0`);
+      // The appendix mixes languages even within one subject. Only a single
+      // listed course worth the whole amount proves the language requirement.
+      const codes = list.codes.filter((code) => (courseCreditWeight(code) ?? 0) >= parseFloat(amount));
+      languageRoute = {
+        kind: "chooseCredits", credits: parseFloat(amount),
+        from: [
+          ...codes.map((code): ProgramReq => ({ kind: "course", code })),
+          { kind: "pool", credits: null, description: language[0].slice(2) },
+        ],
+      };
+      text = text.slice(0, language.index);
     }
     const req = parseListRule(text, new Map(lists).set("list 0", below), clause.req);
     if (!req) continue;
-    clause.req = req;
-    clause.courses = [...new Set([...clause.courses, ...reqCodes(req)])];
-    clause.credits = creditsForClause(req, clause.text);
+    clause.req = languageRoute ? combine("oneOf", [req, languageRoute]) : req;
+    clause.courses = [...new Set([...clause.courses, ...reqCodes(clause.req)])];
+    clause.credits = creditsForClause(clause.req, clause.text);
   }
 }
 
@@ -5183,18 +5203,27 @@ const WORK_TERMS_RE = new RegExp(
 );
 
 function parseWorkTerms(text: string): ProgramReq | null {
+  const title = / [:–-] [A-Z][a-z]+ Co-op Work Term(?: \d+)?/g;
+  if (/^Students must complete: /.test(text) && text.match(title)) {
+    const codes = text.slice("Students must complete: ".length).replace(title, "").split(/[,\s]+/);
+    if (codes.every((code) => COURSE_CODE_ANCHORED.test(code))) {
+      return combine("allOf", codes.map((code) => ({ kind: "course", code })));
+    }
+  }
   const match = text.match(WORK_TERMS_RE);
   if (!match) return null;
   const [, fixed, number, list] = match;
   const count = NUMBER_WORDS.indexOf(number!) + 1;
-  const plain = list!
-    .replace(/ [:–-] [A-Z][a-z]+ Co-op Work Term(?: \d+)?/g, "")
-    .replace(/ \(in addition to the required [a-z]+ co-op work term listed above\)$/, "");
+  // A second attempt at a required placement cannot be proved by one code.
+  const options = list!.replace(title, "");
+  const repeat = options.match(/ \S+ \(in addition to the required [a-z]+ co-op work term listed above\)$/);
+  const plain = options.slice(0, repeat?.index);
   const codes = [...new Set(plain.split(/[,\s]+/))];
   if (!codes.every((code) => COURSE_CODE_ANCHORED.test(code))) return null;
   const choice = pickWholeOptions(codes.map((code) => ({ kind: "course", code })), count);
   if (!choice) return null;
-  return fixed ? combine("allOf", [{ kind: "course", code: fixed }, choice]) : choice;
+  const extra = repeat ? combine("oneOf", [choice, { kind: "text", text: repeat[0].trim() }]) : choice;
+  return fixed ? combine("allOf", [{ kind: "course", code: fixed }, extra]) : extra;
 }
 
 /** "2.5 credits from electives in ..., of which 1.5 must be completed
@@ -5459,6 +5488,16 @@ function reparseClause(text: string): ProgramReq | null {
   if (/\bis also strongly recommended [^.]+ and is required preparation for\b/i.test(text)) return { kind: "text", text };
   // A reference to another program's list does not enumerate the options.
   if (/\bcourses listed in requirement \d+ of the\b/i.test(text)) return { kind: "text", text };
+  if (/^Additional [a-z ]+ courses,? to a total of [\d.]+ credits?\b/i.test(text)) return { kind: "text", text };
+  // Keep the approved alternative together. Its codes and subjects are not
+  // options in the unconditional list before it.
+  const conditional = text.match(/,?\s+(or with permission of [^:]+: .+|or any [A-Z]{3} course with [^.]+ approved by .+|Note: [\d.]+ credits? from .+ based on suitability .+approval by .+)$/i);
+  if (conditional && /\bcredits? from\b/i.test(text.slice(0, conditional.index))) {
+    const free = reparseClause(text.slice(0, conditional.index));
+    if (free?.kind !== "chooseCredits" || !reqCodes(free).length) return { kind: "text", text };
+    free.from.push({ kind: "text", text: conditional[1]! });
+    return free;
+  }
   const worded = dropRecommended(normalizeCreditUnits(normalizeCourseCodes(text.trim())))
     // "2.0 credits ... at least 1.0 ... and no more than 0.5 credit can be
     // from IRE courses: ..." is a single list with two constraints.

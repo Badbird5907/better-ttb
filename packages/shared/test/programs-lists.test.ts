@@ -266,7 +266,7 @@ describe("an amount that every group of its list is needed for", () => {
   it.each([
     ["the list is longer (ASFOC1689F)", "1.0 credit from the following: CSC343H1 , CSC367H1 , CSC457H1 / CSC458H1", "CSC343H1 CSC367H1"],
     ["\"or\" joins its last course (ASFOC2270I)", "1.0 credit from JLP374H1 , JLP315H1 or JLP471H1", "JLP374H1 JLP315H1"],
-    ["a separator is missing (ASMAJ1469)", "1.0 credit from RLG209H1 / RLG309H1 or with permission of the Director: HIS304H1", "RLG209H1 HIS304H1"],
+    ["a separator is missing (ASMAJ1469)", "1.0 credit from RLG209H1 / RLG309H1 or with permission of the Director: HIS304H1", "RLG209H1 RLG309H1"],
   ])("leaves the student a choice when %s", (_reason, text, codes) => {
     expect(clauseOf(text).req).toMatchObject({ kind: "chooseCredits", credits: 1 });
     expect(statusOf(text, codes)).toBe("met");
