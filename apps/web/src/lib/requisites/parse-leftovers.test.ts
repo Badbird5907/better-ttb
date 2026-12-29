@@ -242,4 +242,14 @@ describe("conditions on a course option", () => {
     expect(result.ruleCodes).toEqual(["HMB201H1", "HMB301H1", "HMB360H1"]);
     expect(JSON.stringify(result.root)).toContain("complete 16 CS-Biotech online modules");
   });
+
+  it("keeps DRM300Y1's Group A fallback conditional on prior completion, unlike DRM302H1", () => {
+    const plain = "DRM220Y1 or any course from Group A";
+    const conditional = `${plain} if DRM220Y1 is complete`;
+    expect(status(conditional, "DRM220Y1", "coreq")).toBe("unknown");
+    expect(status(conditional, "", "coreq")).toBe("unknown");
+    expect(parseRequisite(conditional, { kind: "coreq" }).ruleCodes).toEqual(["DRM220Y1"]);
+    expect(status(plain, "DRM220Y1", "coreq")).toBe("met");
+    expect(status(plain, "", "coreq")).toBe("unknown");
+  });
 });

@@ -256,8 +256,13 @@ function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqN
   return { ...node, children };
 }
 
+// "A or another course if A is complete" needs the other course precisely
+// when A is already on the transcript. We cannot distinguish a concurrent A.
+const CONDITIONAL_FALLBACK = new RegExp(`^(${CODE}) or [^;]+ if \\1 (?:is (?:already )?complete|has been completed)\\.?$`, "i");
+
 /** Parses one rule. Text whose brackets do not match stays as written, after any opening total. */
 function parseRule(text: string): ReqNode {
+  if (CONDITIONAL_FALLBACK.test(text)) return { type: "text", text };
   const tokens = tokenize(regroupBrackets(text));
   if (bracketsBalanced(tokens)) return new Parser(tokens).parseSequence();
 
