@@ -100,6 +100,12 @@ export function calendarOmissions(
   const alternate = sectionsMeeting(selectedSections, weeksUnknown);
   const cutShort = sectionsMeeting(selectedSections, stopsAtReadingWeek);
   const notes: string[] = [];
+  for (const { course, section } of selectedSections) {
+    for (const meeting of section.meetingTimes) {
+      const date = meeting.alternateWeeks?.makeUpDate;
+      if (date) notes.push(`Check the course for the time of the omitted make-up class on ${date} (${course.code} ${section.name})`);
+    }
+  }
 
   if (manual.length > 0) {
     notes.push(`Manual dates unavailable. Check ACORN for omitted meetings: ${manual.join(", ")}`);

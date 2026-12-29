@@ -57,6 +57,10 @@ export function sectionNotes(section: Pick<Section, "notes">): Note[] {
  */
 export function applyAlternateWeekNotes(course: Course): Course {
   const rules = course.notes.flatMap((note) => weekRules(note.content));
+  const move = course.notes.find((note) => /make-up class/i.test(note.content));
+  const rescheduled = move && stripHtml(move.content).match(
+    /session scheduled for [^(]*\(\w+ ([a-z]+) (\d{1,2}), (\d{4})\) will be performed on the make-up class \(\w+ ([a-z]+ \d{1,2}, \d{4})\)/i,
+  );
   let changed = false;
   const sections = course.sections.map((section) => {
     const rule = ruleForSection(section, rules);
@@ -67,6 +71,19 @@ export function applyAlternateWeekNotes(course: Course): Course {
         rule && meeting.repetitionTime === "ONCE_A_WEEK"
           ? alternateWeeks(rule, meeting, course.faculty.code)
           : null;
+
+      // A Friday holiday changes only the lab that actually met that day.
+      // The note names the replacement date but does not confirm its hours.
+      if (weeks?.weeks && rescheduled) {
+        const [, month, day, year, makeUpDate] = rescheduled;
+        const date = Date.UTC(Number(year), MONTHS.indexOf(month!.slice(0, 3).toLowerCase()), Number(day));
+        const monday = isoDate(date - (meeting.start.day - 1) * DAY_MILLIS);
+        if (weeks.weeks.includes(monday)) {
+          weeks.weeks = weeks.weeks.filter((week) => week !== monday);
+          weeks.start = weeks.weeks[0] ?? null;
+          weeks.makeUpDate = makeUpDate!;
+        }
+      }
 
       if (JSON.stringify(weeks) === JSON.stringify(stored ?? null)) {
         return meeting;

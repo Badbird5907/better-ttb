@@ -138,6 +138,7 @@ const CHM136 = applyAlternateWeekNotes(
     [
       section("LEC0101", [meeting(1, 9, 10, WINTER_2027)]),
       section("PRA0201", [meeting(2, 14, 17, WINTER_2027)]),
+      section("PRA0501", [meeting(5, 14, 17, WINTER_2027)]),
       section("PRA0202", [meeting(2, 14, 17, WINTER_2027)]),
       section("TUT0101", [meeting(2, 17, 18, WINTER_2027)]),
     ],
@@ -264,6 +265,20 @@ describe("classes that meet in alternate weeks only according to the course note
       "PRA0302",
       "PRA2000",
     ]);
+  });
+
+  it("omits only the moved CHM136H1 Friday lab and flags its unconfirmed make-up time", () => {
+    const friday = exported(selected(CHM136, "PRA0501"));
+    expect(lines(friday, "RRULE:FREQ=WEEKLY")).toEqual([
+      "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=2",
+      "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=2",
+    ]);
+    expect(friday).toContain("DTSTART;TZID=America/Toronto:20270226T140000");
+    expect(friday).toContain("omitted make-up class on April 12");
+    expect(friday).toContain("CHM136H1 PRA0501");
+    const tuesday = exported(selected(CHM136, "PRA0201"));
+    expect(tuesday).toContain("RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3");
+    expect(tuesday).not.toContain("omitted make-up");
   });
 
   it("exports the listed weeks around reading week, not every week", () => {

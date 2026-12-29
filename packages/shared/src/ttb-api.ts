@@ -46,6 +46,8 @@ export interface AlternateWeeks {
   start: string | null;
   /** Monday of every week it meets, or null when the note leaves that open. */
   weeks: string[] | null;
+  /** The note moved one meeting to this date without specifying its time. */
+  makeUpDate?: string;
 }
 
 export interface MeetingTime {
