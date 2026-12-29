@@ -72,8 +72,8 @@ const NUMBER_LEVELS = new RegExp(
 );
 // UTSC letters: "the A- or B-level", "B-level or higher"
 const LETTER_LEVELS = new RegExp(`^[A-D](?:${LEVEL_JOIN}[A-D])*\\s*-?\\s*[Ll]evels?\\b${OR_HIGHER}`);
-// "VPSB-level" is B-level in VPS
-const SUBJECT_AND_LETTER = /^([A-Z]{3})([A-D])-?\s*[Ll]evel\b/;
+// "VPSB-level" is B-level in VPS, and "MDS B-level/JOU B-level" is one choice
+const SUBJECT_AND_LETTER = /^[A-Z]{3}\s?([A-D])-?\s*[Ll]evel\b(?:\s*\/\s*[A-Z]{3}\s?\1-?\s*[Ll]evel\b)*/;
 
 // These look like subjects but are not. "SSC" is the social science
 // distribution at UTM, and AMP is a slip for APM.
@@ -188,8 +188,8 @@ function readPool(text: string, pool: CreditPool, offset: number): number {
   const hasLevel = pool.levels !== undefined || pool.minLevel !== undefined;
   const combined = text.match(SUBJECT_AND_LETTER);
   if (combined && !hasLevel && !pool.subjects) {
-    pool.subjects = [combined[1]!];
-    pool.levels = [letterLevel(combined[2]!)];
+    pool.subjects = combined[0].match(/[A-Z]{3}/g)!;
+    pool.levels = [letterLevel(combined[1]!)];
     return offset + combined[0].length;
   }
 

@@ -77,6 +77,7 @@ describe("subjects and levels", () => {
     ["CSCD54H3", "1.0 credits at the B-level or higher in CSC courses", "CSCB07H3 CSCD01H3", "CSCA08H3 CSCD01H3"],
     ["VPSC95H3", "1.0 credits at VPSB-level", "VPSB56H3 VPSB58H3", "VPSB56H3 VPSC51H3"],
     ["MDSD01H3", "1.0 credits at MDS C-level", "MDSC01H3 MDSC02H3", "MDSC01H3 MDSB02H3"],
+    ["MDSC31H3", "3.0 credits at the MDS B-level/JOU B-level", "MDSB01Y3 MDSB02Y3 JOUB01Y3", "MDSB01Y3 MDSB02Y3 JOUA01Y3"],
     ["MUZC43H3", "1.0 credits at the B-level in MUZ/(VPM) courses", "MUZB80H3 VPMB88H3", "MUZB80H3 VPAB10H3"],
     // An A&S or UTM course counts at the same level as a UTSC one.
     ["PSYD20H3", "0.5 credit at the C-level in PSY courses", "PSY320H1", "PSY220H1"],
@@ -90,6 +91,14 @@ describe("subjects and levels", () => {
     check(raw, "LIN232H5", "LIN204H5 LIN208H5");
     // HIS332H1
     check("1.0 HIS credit excluding HIS262H1", "HIS101H1 HIS102H1", "HIS101H1 HIS262H1");
+  });
+
+  it("keeps the enrolment that goes with MDSC28H3's B-level credits", () => {
+    const raw =
+      "[3.0 credits at MDS B-level/JOU B-level and enrolment in Major program in Media and Communication Studies] " +
+      "or [2.0 credits at the MDS B-level and enrolment in the Minor program in Media Studies]";
+    expect(status(raw, "MDSB01Y3 MDSB02Y3 MDSB03Y3")).toBe("unknown");
+    expect(status(raw, "MDSB01Y3 JOUA01Y3 JOUA02Y3")).toBe("unmet");
   });
 
   it("does not check what a subject code cannot show", () => {
