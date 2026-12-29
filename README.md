@@ -67,7 +67,8 @@ Manual checks are saved by row, so `programs:refresh` compares the new catalogue
 To add the next Arts & Science calendar:
 
 1. Copy `apps/web/public/programs.json` to `apps/web/public/programs/2026-27.json`. Rebuilding that year from its PDF would move the rows that students have checked.
-2. Add the new year to the top of [`CALENDAR_YEARS`](apps/web/src/lib/degree/calendar-years.ts). Programs saved without a year stay on 2026–27.
-3. Run `pnpm programs:refresh`.
+2. Add the year to the top of [`CALENDAR_YEARS`](apps/web/src/lib/degree/calendar-years.ts). Programs saved without a year stay on 2026–27.
+3. Run `pnpm programs:refresh` and `pnpm programs:engineering`. Engineering programs are labelled with the newest year, so wait until both faculties have published it.
+4. Run `pnpm --filter @better-ttb/web test`. Update the tests that name the newest year or expect every past year to link to a PDF.
 
 The [catalog audit](docs/catalog-audit.md) covers known limitations. The [API notes](docs/api-notes.md) document data sources and refresh procedures.

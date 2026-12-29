@@ -5,6 +5,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { CURRENT_CALENDAR, programInYear } from "@/lib/degree/calendar";
 import { resetProgramCatalogCache } from "@/lib/degree/use-programs";
 import FirstVisitDialog from "./first-visit-dialog";
 
@@ -75,5 +76,5 @@ it("keeps the program type for Engineering and the code for Arts & Science", asy
   await click(document.querySelector<HTMLElement>('button[aria-label="Faculty"]')!);
   await faculty("ARTSC");
   await query("cs major");
-  expect(option("ASMAJ1689").textContent).toBe("Computer Science Major ASMAJ1689");
+  expect(option(programInYear("ASMAJ1689", CURRENT_CALENDAR)).textContent).toBe("Computer Science Major ASMAJ1689");
 });

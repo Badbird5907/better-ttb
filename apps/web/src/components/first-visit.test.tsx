@@ -4,6 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { CURRENT_CALENDAR, programInYear } from "@/lib/degree/calendar";
 import { resetProgramCatalogCache } from "@/lib/degree/use-programs";
 import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
 import { useCatalogStore } from "@/stores/catalog";
@@ -137,12 +138,13 @@ it("resets the program on faculty change and adds only the submitted choice", as
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "cs major");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await click('[role="option"][data-value="ASMAJ1689"]');
+  const major = `[data-value="${programInYear("ASMAJ1689", CURRENT_CALENDAR)}"]`;
+  await click(`[role="option"]${major}`);
   expect(submit().disabled).toBe(false);
   await click('button[aria-label="Faculty"]');
   await click('button[value="APSC"]');
   expect(submit()).toBeUndefined();
-  expect(document.querySelector('[data-value="ASMAJ1689"]')).toBeNull();
+  expect(document.querySelector(major)).toBeNull();
   await click('[role="option"][data-value="AEELEBASC"]');
   expect(useTermStore.getState().faculty).toBe("ARTSC");
   await React.act(() => submit().click());
