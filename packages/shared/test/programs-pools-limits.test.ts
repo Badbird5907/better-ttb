@@ -20,6 +20,14 @@ describe("subject and level qualifiers on a course list", () => {
     expect(progress(text, other).earnedCredits).toBe(0);
   });
 
+  it("restricts the D-level list and requires a marked course in SCSPEPMD", () => {
+    const text = "1.0 credit from the following D-level HLT courses, including at least one *research-based course: HLTD02H3 Health Research Seminar (*research-based course) HLTD71Y3 Directed Research in Health and Society (*research-based course) HLTD80H3 Critical Health Education HLTD81H3 Health Professions Education";
+    expect(progress(text, "HLTD02H3 HLTD80H3").status).toBe("met");
+    expect(progress(text, "HLTD71Y3").status).toBe("met");
+    expect(progress(text, "HLTD80H3 HLTD81H3").status).not.toBe("met");
+    expect(progress(text, "HLTD02H3 HLTD99H3").earnedCredits).toBe(0.5);
+  });
+
   it("keeps the open upper-year pool alongside the extra options in ASMAJ1165", () => {
     const text = "2.0 APM/MAT credits at the 300+ level including 0.5 credit at the 400-level: APM346H1 / any APM400-level course / HPS390H1 / any MAT 400-level course";
     expect(progress(text, "MAT301H1 MAT334H1 MAT337H1 APM462H1").status).toBe("met");

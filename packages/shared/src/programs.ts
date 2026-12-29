@@ -4296,6 +4296,23 @@ const SELECTIONS_RE = new RegExp(`^(${NUMBER_WORDS.join("|")}) of the following 
 /** Rules whose options are more than courses: whole selections, lettered
  * options, or an activity that no course code stands for. */
 function parsePickedOptions(text: string): ProgramReq | null {
+  // "from the following D-level HLT courses, including at least one
+  // *research-based course: ...". The marker follows each qualifying title.
+  const marked = text.match(
+    /^(\d+(?:\.\d+)?) credits? from the following (?:[^,:]+ courses, including|that includes) at least one (\*[^:]+): (.+)$/i,
+  );
+  if (marked) {
+    const [, credits, marker, list] = marked;
+    const codes = list!.match(COURSE_CODE_GLOBAL) ?? [];
+    const titles = list!.split(COURSE_CODE_GLOBAL).slice(1);
+    const from = codes.map((code): ProgramReq => ({ kind: "course", code }));
+    const tagged = from.filter((_, index) => titles[index]!.includes(`(${marker})`));
+    const subset: ProgramReq = tagged.length
+      ? combine("oneOf", tagged)
+      : { kind: "text", text: `including at least one ${marker}` };
+    markAsSubset(subset);
+    return combine("allOf", [{ kind: "chooseCredits", credits: Number(credits), from }, subset]);
+  }
   const other = text.match(OTHER_WAY_RE);
   const usual = other && COUNT_RE.test(other[1]!.replace(MET_BY_RE, "$3")) ? reparseClause(other[1]!) : null;
   if (other && usual && hasStructure(usual)) {
