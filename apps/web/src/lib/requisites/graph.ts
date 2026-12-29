@@ -186,10 +186,15 @@ export function buildRequisiteGraph(
       if (offering === preferred) node.exclusions = rules;
     }
     if (bySection.size > 1) {
-      const variants = [...bySection.values()];
-      const keys = variants.map((rules) => new Set(rules.map((rule) => JSON.stringify(rule))));
-      bySection.set(undefined, node.exclusions.filter((rule) => keys.every((set) => set.has(JSON.stringify(rule)))));
-      node.exclusionsBySection = bySection;
+      const keys = [...bySection.values()].map((rules) => new Set(rules.map((rule) => JSON.stringify(rule))));
+      const shared = node.exclusions.filter((rule) => {
+        const key = JSON.stringify(rule);
+        return keys.every((set) => set.has(key));
+      });
+      if (keys.some((set) => set.size !== shared.length)) {
+        bySection.set(undefined, shared);
+        node.exclusionsBySection = bySection;
+      }
     }
     for (const { studyCap } of [...bySection.values()].flat()) {
       if (!studyCap) continue;
@@ -280,15 +285,17 @@ function rulesOutLater(
   earlierSection?: SectionCode,
   section?: SectionCode,
 ): boolean {
-  return exclusionsOf(graph, earlier, earlierSection).some((exclusion) => {
+  const earlierRules = exclusionsOf(graph, earlier, earlierSection);
+  return earlierRules.some((exclusion) => {
     if (exclusion.barsLater === code) return true;
     if (exclusion.order) return false;
     const { rule } = exclusion;
     if (rule.type === "course") {
+      if (!isWrittenAs(rule.code, code)) return false;
       // The other calendar entry may expressly allow both credits in this order.
-      return isWrittenAs(rule.code, code) &&
-        !exclusionsOf(graph, code, section).some(({ prior }) => prior === earlier) &&
-        !comesAfter(graph, code, earlier, earlierSection) && !continuesSequence(graph, code, earlier, section);
+      const laterRules = exclusionsOf(graph, code, section);
+      return !laterRules.some(({ prior }) => prior === earlier) &&
+        !comesAfter(graph, code, earlier, earlierRules) && !continuesSequence(graph, code, earlier, laterRules);
     }
     return isGroupNode(rule) && completesGroup(graph, exclusion, earlier, code, taken);
   });
@@ -399,8 +406,8 @@ function exclusionsOf(graph: RequisiteGraph, code: string, section?: SectionCode
 }
 
 /** A reference for tracing prerequisite sequences, even within a group. */
-function lists(graph: RequisiteGraph, code: string, other: string, section?: SectionCode): boolean {
-  return exclusionsOf(graph, code, section).some(
+function lists(exclusions: readonly Exclusion[], other: string): boolean {
+  return exclusions.some(
     ({ rule, order }) => !order && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),
   );
 }
@@ -409,13 +416,19 @@ function lists(graph: RequisiteGraph, code: string, other: string, section?: Sec
  * Whether `code` asks for `earlier`, or for a course in between that `earlier`
  * lists as well. SPA101H1 lists every later course of its sequence.
  */
-function comesAfter(graph: RequisiteGraph, code: string, earlier: string, earlierSection?: SectionCode, seen = new Set<string>()): boolean {
+function comesAfter(
+  graph: RequisiteGraph,
+  code: string,
+  earlier: string,
+  earlierRules: readonly Exclusion[],
+  seen = new Set<string>(),
+): boolean {
   seen.add(code);
   const before = (graph.edgesTo.get(code) ?? []).filter((edge) => edge.kind === "prereq").map((edge) => edge.from);
   return (
     before.includes(earlier) ||
     before.some(
-      (step) => !seen.has(step) && lists(graph, earlier, step, earlierSection) && comesAfter(graph, step, earlier, earlierSection, seen),
+      (step) => !seen.has(step) && lists(earlierRules, step) && comesAfter(graph, step, earlier, earlierRules, seen),
     )
   );
 }
@@ -425,9 +438,9 @@ function comesAfter(graph: RequisiteGraph, code: string, earlier: string, earlie
  * or an intermediate course. Only infer that order on the same campus when
  * the later course has its own exclusion list that omits the earlier one.
  */
-function continuesSequence(graph: RequisiteGraph, code: string, earlier: string, section?: SectionCode): boolean {
-  if (code.at(-1) !== earlier.at(-1) || lists(graph, code, earlier, section)) return false;
-  if (!exclusionsOf(graph, code, section).some(({ rule }) => collectCourseCodes(rule).length > 0)) return false;
+function continuesSequence(graph: RequisiteGraph, code: string, earlier: string, rules: readonly Exclusion[]): boolean {
+  if (code.at(-1) !== earlier.at(-1) || lists(rules, earlier)) return false;
+  if (!rules.some(({ rule }) => collectCourseCodes(rule).length > 0)) return false;
   const prerequisite = (course: string) => graph.nodes.get(course)?.requisites.prereq?.root ?? null;
   const root = prerequisite(code);
   if (!root) return false;

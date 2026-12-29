@@ -21,7 +21,13 @@ export interface Exclusion {
    */
   rule: ReqNode;
   /** The courses that wording such as "Any PHY course" covers. */
-  pool?: CreditPool & { campuses?: string[]; campusLevels?: Record<string, number>; courses?: string[] };
+  pool?: CreditPool & {
+    campuses?: string[];
+    /** Minimum level in each numbering system named by the rule. */
+    campusLevels?: Record<string, number>;
+    /** Individually verified courses in addition to whole subjects. */
+    courses?: string[];
+  };
   /** A subject credit threshold, inclusive unless the text says "more than". */
   threshold?: { credits: number; strict: boolean };
   /** Set when only this order counts. Taking it later is fine. */
@@ -43,7 +49,7 @@ export interface ExclusionContext {
   code?: string | undefined;
   name?: string | undefined;
   catalogue?: ReadonlyMap<string, readonly Course[]>;
-  /** A numeric stem such as JGA305 needs a unique timetable match. */
+  /** An abbreviated code such as JGA305 needs a unique timetable match. */
   resolveStem?: (stem: string) => string | undefined;
 }
 
@@ -97,9 +103,9 @@ export function offeringExclusions(offering: Course, context: ExclusionContext):
       for (const text of splitSentences(line.replace(/(^|\. )\d+\. (?=[A-Z])/g, "$1"))) {
         if (EXCLUSION_HEADING.test(text)) source.push(text);
         const pair = (text.match(ONLY_ONE) ?? text.match(HALF_CREDIT))?.slice(1);
-        if (pair?.some((name) => isWrittenAs(name, offering.code))) {
-          const other = pair.find((name) => !isWrittenAs(name, offering.code));
-          if (other) source.push(context.resolveStem?.(other) ?? other);
+        if (pair) {
+          const codes = pair.map((name) => /[HY]\d$/.test(name) ? name : context.resolveStem?.(name));
+          if (codes.includes(offering.code)) source.push(codes.find((code) => code !== offering.code));
         }
         const barsLater = text.match(BARS_LATER)?.[1];
         if (barsLater) ordered.push({ ...wording(text), barsLater });
@@ -454,10 +460,11 @@ function readProse(prose: string, course: ExclusionContext, listed: readonly Exc
       // CHI includes literature and culture. Only the broader wording covers
       // the whole prefix. EAS names a language in its calendar subsection.
       const subjects = !language && /\bCHI\b/.test(prefixes!) ? ["CHI"] : [];
+      const minLevel = Number(minimum ?? 0);
       const courses = /\bEAS\b/.test(prefixes!) ? classifiedCourses(course, (_, sub, code) =>
-        courseSubject(code) === "EAS" && sub === "East Asian-Chinese" && (courseLevel(code) ?? 0) >= Number(minimum ?? 0),
+        courseSubject(code) === "EAS" && sub === "East Asian-Chinese" && (courseLevel(code) ?? 0) >= minLevel,
       ) : [];
-      return [{ ...wording(prose), pool: { subjects, courses, excludes } }];
+      return [{ ...wording(prose), pool: { subjects, courses, excludes, minLevel } }];
     }
   }
 
@@ -488,7 +495,8 @@ function readProse(prose: string, course: ExclusionContext, listed: readonly Exc
         campusLevels[campus] = Math.max(campusLevels[campus] ?? 0, level + 100);
       }
     }
-    if (Object.keys(campusLevels).length) {
+    const hostLevel = courseLevel(course.code);
+    if (hostLevel && Object.values(campusLevels).includes(hostLevel + 100)) {
       return [{ ...wording(prose), pool: { subjects: [higher[1]!], campusLevels } }];
     }
   }

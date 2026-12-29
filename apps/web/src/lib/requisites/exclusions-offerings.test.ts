@@ -41,6 +41,22 @@ describe("exclusions in offering notes", () => {
     expect(blocked("COPB33H3", "COPB31H3")).toBe(false);
   });
 
+  it("keeps ENGC28H3's exclusion separate from the neighbouring recommendation", () => {
+    const { blocked } = catalog(offering("ENGC28H3", {}, "S",
+      "Prerequisite: Any 6.0 credits<br>Exclusion: ENG300Y<br>Recommended Preparation: ENGA01H3 and ENGA02H3",
+    ));
+    expect(blocked("ENGC28H3", "ENG300Y1")).toBe(true);
+    expect(blocked("ENGC28H3", "ENGA01H3", "ENGA02H3")).toBe(false);
+  });
+
+  it("does not choose between multiple matches for an abbreviated note", () => {
+    const { blocked } = catalog(
+      offering("NROC60H3", { note: "Students may take only one of NROC60 or NROC63." }),
+      offering("NROC63H3"), offering("NROC63Y3"),
+    );
+    expect(blocked("NROC60H3", "NROC63Y3")).toBe(false);
+  });
+
   it.each([
     "3. Students may complete a maximum of 0.5 credits from [NROC60H3 or NROC63H3].",
     "Students may take only one of NROC60 or NROC63.",
@@ -136,6 +152,12 @@ describe("higher language exclusions", () => {
     );
     expect(blocked("ITA200Y5", "ITA350Y1")).toBe(true);
     expect(blocked("ITA200Y5", "ITA310H1", "ITA363H1", "ITA450Y1")).toBe(false);
+  });
+
+  it("does not infer a general higher-level rule from a lower-level example alone", () => {
+    const { blocked } = catalog(offering("FSL305H5", { exclusionsText: "FSL120H1 or higher level FSL course." }));
+    expect(blocked("FSL305H5", "FSL120H1")).toBe(true);
+    expect(blocked("FSL305H5", "FSL220H1")).toBe(false);
   });
 
   it("follows ARA212Y5's Arabic series only through documented prerequisites", () => {
