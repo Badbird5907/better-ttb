@@ -402,7 +402,6 @@ describe("Engineering electives", () => {
   it.each([
     ["AECIVBASC", "CS/HSS Elective"],
     ["AECIVBASC", "Free Elective"],
-    ["AEMECBASC", "Elective CS, Natural Science, or Technical Elective"],
     ["AECPEBASC", "COMPLEMENTARY STUDIES REQUIREMENT"],
     ["AECPEBASC", "PRACTICAL EXPERIENCE REQUIREMENT"],
   ])("leaves %s's %s to the student", (id, start) => {
@@ -446,7 +445,7 @@ describe("Engineering credit totals", () => {
     expect(clause("AELMEBASC", "Year 4: 1 Free Elective").credits).toBe(0.5);
   });
 
-  it("names every old Mechanical Year 4 row without counting any", () => {
+  it("keeps old Mechanical Year 4 rows as notes beside the cohort choice", () => {
     const notes = program("AEMECBASC")
       .completion!.sections.flatMap((s) => s.clauses)
       .filter((c) => c.text.startsWith("Old curriculum only: "));
@@ -454,7 +453,9 @@ describe("Engineering credit totals", () => {
     for (const name of ["MIE491Y1", "MIE422H1", "MIE404H1", "MIE442H1", "MIE515H1", "MIE439H1", "MIE458H1", "CS Elective"])
       expect(text).toContain(name);
     expect(notes.every((c) => c.advisory)).toBe(true);
-    expect(progress("AEMECBASC", ["MIE491Y1", "MIE422H1"]).earnedCredits).toBe(0);
+    expect(check("AEMECBASC", "Old curriculum:", ["MIE491Y1", "MIE422H1"])).toMatchObject({
+      status: "partial", earnedCredits: 1.5,
+    });
     // "at least one of the engineering design courses marked with an asterisk (*)"
     const design = clause("AEMECBASC", "Engineering design courses marked with an asterisk").courses;
     expect(design).toContain("MIE410H1");

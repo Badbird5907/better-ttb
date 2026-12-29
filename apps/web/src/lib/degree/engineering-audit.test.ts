@@ -224,3 +224,33 @@ describe("Engineering elective alternatives", () => {
     expect(plan(id, base).get(/^FREE/).status).not.toBe("met");
   });
 });
+
+describe("AEMECBASC fourth-year cohorts", () => {
+  const design = /^Engineering design courses marked with an asterisk/;
+  const other = /^Three other technical electives/;
+  const path = /^Old curriculum:/;
+  const four = "MIE410H1 MIE441H1 MIE402H1 MIE438H1";
+  const old = "MIE491Y1 MIE404H1 MIE515H1";
+  const requirements = (courses: string) => {
+    const done = plan("AEMECBASC", courses);
+    return [design, other, path].map((rule) => done.get(rule).status);
+  };
+
+  it("requires at least one starred design elective in either cohort", () => {
+    const ordinary = "MIE402H1 MIE438H1 MIE369H1 MIE469H1 MIE517H1";
+    for (const core of ["", old]) {
+      expect(plan("AEMECBASC", ordinary + " " + core).get(design).status).toBe("unmet");
+      expect(plan("AEMECBASC", four + " " + core).get(design).status).toBe("met");
+    }
+  });
+
+  it("checks five technical electives or four alongside the old capstone and two streams", () => {
+    const met = ["met", "met", "met"];
+    expect(requirements(four + " MIE369H1 MIE491Y1")).toEqual(met);
+    expect(requirements(four + " MIE491Y1")).not.toEqual(met);
+    expect(requirements(four + " " + old)).toEqual(met);
+    expect(requirements("MIE410H1 MIE441H1 MIE402H1 " + old)).not.toEqual(met);
+    expect(requirements(four + " MIE491Y1 MIE439H1 MIE458H1")).not.toEqual(met);
+    expect(plan("AEMECBASC", four + " " + old).get(/^Confirm your cohort/).status).toBe("unknown");
+  });
+});

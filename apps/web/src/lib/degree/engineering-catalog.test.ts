@@ -243,7 +243,7 @@ describe("2026–27 Engineering calendar", () => {
 
   it("keeps cohort and term exceptions with the requirements they modify", () => {
     expect(required("AEMECBASC")).not.toContain("MIE491Y1");
-    expect(progress("AEMECBASC", "MIE491Y1").earnedCredits).toBe(0);
+    expect(progress("AEMECBASC", "MIE491Y1")).toMatchObject({ metClauses: 0, earnedCredits: 1 });
     expect(manual("AEMECBASC")).toMatch(/2025-2026: MIE491Y1.*Bioengineering.*MIE439H1, MIE458H1/);
     const old = clauses("AEMECBASC").find((c) => c.text.startsWith("Old curriculum only"));
     expect(old?.advisory).toBe(true);

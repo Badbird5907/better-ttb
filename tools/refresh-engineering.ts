@@ -457,6 +457,8 @@ function curriculum(id: string, tables: Table[], prose: string[], technical: Row
   const counted = new Set<string>();
   const conditions = new Set<string>();
   const oldCurriculum: string[] = [];
+  const streams: Row[][] = [];
+  const oldCore: Row[] = [];
   const substitutes = new Map<string, string>();
   for (const line of prose) {
     const [a, b] = codes(line);
@@ -538,11 +540,11 @@ function curriculum(id: string, tables: Table[], prose: string[], technical: Row
             clauses.push(choice(heading + " " + list(block), block, count));
           }
         } else if (old && /^Stream Courses/i.test(heading)) {
-          const streams = groups(block, (r) => !r.code)
-            .map((g) => g.heading + " — " + list(g.rows))
-            .join(". ");
-          oldCurriculum.push(heading + " " + streams);
-          clauses.push(note("Old curriculum only: " + heading + " " + streams));
+          const choices = groups(block, (r) => !r.code);
+          streams.push(...choices.map((g) => g.rows));
+          const description = heading + " " + choices.map((g) => g.heading + " — " + list(g.rows)).join(". ");
+          oldCurriculum.push(description);
+          clauses.push(note("Old curriculum only: " + description));
         } else if (/^(?:technical electives|choose from|and one of)/i.test(heading)) {
           complete &&= old;
         } else {
@@ -557,6 +559,13 @@ function curriculum(id: string, tables: Table[], prose: string[], technical: Row
           if (old) {
             oldCurriculum.push(`${name} (${label.split(" · ")[1]})`);
             clauses.push(note("Old curriculum only: " + name));
+            continue;
+          }
+          // These two flexible slots belong to the combined Years 3 and 4
+          // targets below. They do not add another credit on top of them.
+          if (/^Elective CS, Natural Science, or Technical Elective/i.test(name)) {
+            clauses.push(note(name));
+            complete = false;
             continue;
           }
           // Mineral's note specifies five electives across both terms, not five
@@ -591,6 +600,7 @@ function curriculum(id: string, tables: Table[], prose: string[], technical: Row
         const rule = conditionalRule(row, prose);
         if (old) {
           // The published fourth-year table applies only to the old cohort.
+          oldCore.push(row);
           oldCurriculum.push(name);
           clauses.push(note("Old curriculum only: " + name));
         } else if (rule) {
@@ -642,10 +652,12 @@ function curriculum(id: string, tables: Table[], prose: string[], technical: Row
   }
   for (const line of prose) {
     if (id === "AEMECBASC" && /^For students who entered Year 3/.test(line)) {
-      // Keep the two cohorts together. Only one set of rules applies.
       const requirements = prose.slice(prose.indexOf(line));
+      rules.push(...cohortChoices(requirements, lists.technical, oldCore, streams));
+      // The transcript has neither the cohort nor the prior stream selections.
       requirements.splice(1, 0, oldCurriculum.join(". ") + ".");
-      rules.push(manual(requirements.join(" ")));
+      rules.push(manual("Confirm your cohort, earlier streams and CS/NS electives. " +
+        [...new Set(requirements.filter((r) => !/marked with an asterisk/i.test(r)))].join(" ")));
       break;
     }
     if (
@@ -713,7 +725,7 @@ function curriculum(id: string, tables: Table[], prose: string[], technical: Row
   reserveCore(sections, electives);
   // Group membership is needed to see which lists the ECE breadth and depth
   // rules draw from.
-  const options = id === "AEMECBASC" ? mechanicalOptions(lists.technical) : eceOptions(tables);
+  const options = oldCore.length ? [note("Technical electives: " + list(distinct(lists.technical)))] : eceOptions(tables);
   if (options.length) sections.push(section("Years 3 and 4 · Course options", options));
   return sections;
 }
@@ -1037,12 +1049,30 @@ function eceOptions(tables: Table[]) {
   return options;
 }
 
-/** The two cohorts' elective counts are checked by hand. This is what they count. */
-function mechanicalOptions(technical: Row[]) {
-  const design = technical.filter((r) => r.name.includes("*"));
+/** Both paths need four electives, including a starred design course. The
+ * fifth replaces the old capstone and two stream choices in the new path. */
+function cohortChoices(lines: string[], technical: Row[], core: Row[], streams: Row[][]) {
+  const counts = lines.flatMap((line) =>
+    [...line.matchAll(/(\d+) Technical Electives from our approved list/gi)].map((m) => Number(m[1])),
+  );
+  const design = distinct(technical.filter((r) => r.name.includes("*")));
+  const multi = streams.filter((group) => group.length > 1);
+  if (counts.join() !== "4,5" || !design.length || core.length !== 1 || !streams.length || multi.length > 1 ||
+      !lines.some((line) => /same two streams/i.test(line)) ||
+      lines.filter((line) => /at least one .*marked with an asterisk/i.test(line)).length !== 2)
+    throw new Error("Review fourth-year streams and technical electives");
+  const old: ProgramReq = {
+    kind: "allOf",
+    items: [course(core[0]!.code!), pick(streams.flat(), 1, multi[0] && atMost(0.5, multi[0]))],
+  };
+  const path = `Old curriculum: ${list(core)} and one course from each of two streams. New curriculum: a fifth technical elective.`;
+  // An annual thesis and its half-year version can only fill one of the
+  // common choices, so neither is needed in the fifth slot.
+  const fifth = technical.filter((r) => !/thesis/i.test(r.name));
   return [
-    note("Technical electives: " + list(distinct(technical))),
-    note("Engineering design courses marked with an asterisk: " + list(distinct(design))),
+    choice("Engineering design courses marked with an asterisk: " + list(design), design),
+    choice("Three other technical electives from the approved list", technical, 3),
+    clause(path, null, { kind: "oneOf", items: [old, pick(fifth, null)] }),
   ];
 }
 
