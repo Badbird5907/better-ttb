@@ -581,7 +581,7 @@ function normalizeCreditUnits(text: string): string {
  * "(MAT148H1, MAT149H1/ MAT137Y1)". The slash would only offer the year course
  * in place of the second half. */
 const PAIR_OR_YEAR_RE =
-  /\(\s*(([A-Z]{3,4})\d{2,3}H\d)\s*,\s*(\2\d{2,3}H\d)\s*\/\s*(\2\d{2,3}Y\d)\s*(?:\)|(?=;))/g;
+  /\(\s*(([A-Z]{3,4})\d{2,3}H\d)\s*,\s*(\2\d{2,3}H\d?)\s*\/\s*(\2\d{2,3}Y\d)\s*(?:\)|(?=;))/g;
 /** The same without brackets, which only first-year courses use:
  * "Computer Programming: CSC108H1, CSC148H1/ CSC110Y1". */
 const FIRST_YEAR_PAIR_RE =
@@ -2051,8 +2051,18 @@ class ReqParser {
     // so half of one pair does not go with half of another.
     const isWhole = (item: ProgramReq): boolean => (item.kind === "text" ? /^or\b/i.test(item.text)
       : hasWorth(item) && leastCredits(item) === credits);
-    if (options.filter((item) => item.kind === "allOf").length > 1 && options.every(isWhole)) {
-      return finish(combine("oneOf", options));
+    const sets = options.filter((item) => item.kind === "allOf");
+    if (sets.length > 1 && options.every(isWhole)) return finish(combine("oneOf", options));
+
+    // Some lists also allow an equal amount from individual courses. Only
+    // protect explicit pairs here, as a subject heading can group loose options.
+    if (sets.length > 1 && sets.every(isWhole) && !minimums.length && !this.caps.length &&
+        options.every((item) => item.kind === "course" || item.kind === "allOf" ||
+          (item.kind === "text" && /^(?:any combination of|see note \d+|.*possibilities include but are not limited to)$/i.test(item.text)))) {
+      const singles = options.filter((item) => item.kind === "course");
+      const other: ProgramReq[] = options.filter((item) => item.kind === "text" && /not limited to$/i.test(item.text));
+      if (singles.length) other.push({ kind: "chooseCredits", credits, from: singles });
+      return finish(combine("oneOf", [...sets, ...other]));
     }
 
     const pick: Extract<ProgramReq, { kind: "chooseCredits" }> = { kind: "chooseCredits", credits, from: options };

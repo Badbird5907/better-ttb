@@ -635,3 +635,30 @@ describe("headings that introduce options", () => {
     expect(JSON.stringify(clauseOf(stats).req)).toContain("with the approval");
   });
 });
+
+describe("whole alternatives in a list that also offers individual courses", () => {
+  it.each([
+    ["ASMAJ0482", "MAT130H1 / MAT135H1 , MAT136H1 , ( MAT148H1 , MAT149H1 )/ MAT137Y1 , ( MAT158H1 , MAT159H1 )/ MAT157Y1 , PHY131H1 , PHY132H1"],
+    ["ASMAJ1003", "JMB170Y1 / MAT130H1 / MAT135H1 / MAT136H1 / ( MAT148H1 , MAT149H1 )/ MAT137Y1 / ( MAT158H1 , MAT159H1 )/ MAT157Y1 / PHY131H1 / PHY132H1"],
+    ["ASSPE2082", "any combination of ( MAT130H1 / MAT135H1 , MAT136H1 )/ ( MAT148H1 , MAT149H1 / MAT137Y1 )/ ( MAT158H1 , MAT159H1 / MAT157Y1 ), PHY131H1 / PHY151H1 , PHY132H1 / PHY152H1 (see NOTE 1)"],
+  ])("keeps each calculus pair intact in %s", (_id, options) => {
+    const text = `1.0 credit from ${options}`;
+    expect(statusOf(text, "MAT148H1 MAT158H1")).not.toBe("met");
+    expect(statusOf(text, "MAT148H1 PHY132H1")).not.toBe("met");
+    for (const courses of ["MAT148H1 MAT149H1", "MAT157Y1", "PHY131H1 PHY132H1"]) {
+      expect(statusOf(text, courses)).toBe("met");
+    }
+  });
+
+  it("keeps open-ended gateway options together (ASMAJ1228)", () => {
+    const text = "1.0 credit from gateway 100-level courses. Possibilities include but are not limited to: ( MUN100H1 and MUN110H1 ) or ( CAS100H1 and MUN120H1 ) or ECO105Y1";
+    expect(statusOf(text, "MUN100H1 CAS100H1")).not.toBe("met");
+    expect(statusOf(text, "MUN100H1 MUN110H1")).toBe("met");
+  });
+
+  it("accepts the year option even when the other code lacks its campus digit (ASMAJ1762)", () => {
+    const text = "( MAT158H1 , MAT159H/ MAT157Y1 )";
+    expect(statusOf(text, "MAT157Y1")).toBe("met");
+    expect(statusOf(text, "MAT158H1")).not.toBe("met");
+  });
+});
