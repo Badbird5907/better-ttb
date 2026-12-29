@@ -1536,7 +1536,24 @@ function tokenize(text: string): Token[] {
       continue;
     }
 
+    // "1.0 credits of which should be from the following" has the same
+    // subset marker as "of which 1.0 credits ...". Level minimums were read
+    // above. Keep a judgement about the subset out of the course options.
     const credits = rest.match(CREDITS_RE);
+    const ofWhich = credits && rest.slice(credits[0].length).match(/^ of which (?:must|should) be /i);
+    if (credits && ofWhich && !isCap && tokens.some((token) => token.k === "credits")) {
+      flush();
+      push({ k: "op", v: "&" });
+      push({ k: "credits", credits: Number(credits[1]), raw: credits[0] });
+      const len = credits[0].length + ofWhich[0].length;
+      const condition = rest.slice(len);
+      if (/^(?:in the same |from (?:the [^(.]+ )?course group\b)/i.test(condition)) {
+        push({ k: "text", text: condition }, i + len);
+        break;
+      }
+      i += len;
+      continue;
+    }
     // "can be counted towards the 2.5 credits": the amount stated before.
     const isRepeat = buffer.at(-1)?.toLowerCase() === "the" && tokens.some((token) =>
       token.k === "credits" && token.credits === Number(credits?.[1]));

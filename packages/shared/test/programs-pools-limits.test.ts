@@ -34,3 +34,34 @@ describe("subject and level qualifiers on a course list", () => {
     expect(progress(text, "CSC401H1 CSC402H1 CAS201H1 SAS114H1").earnedCredits).toBe(0);
   });
 });
+
+describe("subsets of a credit target", () => {
+  it("counts the named VPS courses within the 3.5 credits in SCSPE11262", () => {
+    const text = "3.5 credits at VPSB-level courses, 1.0 credits of which should be from the following: VPSB58H3 Video Art VPSB59H3 Sculpture VPSB70H3 Experimental Drawing VPSB73H3 Curatorial Perspectives I";
+    const other = "VPSB74H3 VPSB77H3 VPSB80H3 VPSB56H3 VPSB62H3";
+    expect(progress(text, `VPSB58H3 VPSB70H3 ${other}`)).toMatchObject({
+      requiredCredits: 3.5, earnedCredits: 3.5, status: "met",
+    });
+    expect(progress(text, `VPSB58H3 VPSB67H3 ${other}`).status).not.toBe("met");
+  });
+
+  it("keeps the tradition check manual within 2.0 credits in ASMAJ0151 (2021-22)", () => {
+    const text = "2.0 RLG credits at the 300+ level, 0.5 credit of which must be in the same tradition as was chosen from #3 above.";
+    expect(progress(text, "RLG300H1 RLG303H1 RLG304H1 RLG307H1")).toMatchObject({
+      requiredCredits: 2, earnedCredits: 2, status: "partial",
+    });
+    expect(progress(text, "RLG200H1 RLG201H1").earnedCredits).toBe(0);
+  });
+
+  it.each([
+    ["ASMIN1438", "1.0 credit from 300+ level ECO courses, including at least 0.5 credit from ECO313H1 / ECO314H1", "ECO313H1 ECO314H1", "ECO301H1 ECO302H1"],
+    ["ASMIN1451 and ASMIN2123", "1.0 credit from CLA courses, including CLA160H1 / CLA170H1", "CLA160H1 CLA170H1", "CLA201H1 CLA202H1"],
+    ["ASMAJ1407", "1.0 DTS credit at the 300-level, including DTS300H1", "DTS300H1 DTS301H1", "DTS301H1 DTS302H1"],
+    ["ERSPE2722", "5.0 credits of ECO at the 300/400-level of which at least 1.5 credits must be chosen from ECO348H5, ECO349H5, ECO356H1, ECO359H5, ECO360H5",
+      "ECO348H5 ECO349H5 ECO356H1 ECO359H5 ECO360H5 ECO411H5 ECO421H5 ECO426H5 ECO433H5 ECO440H5",
+      "ECO348H5 ECO349H5 ECO411H5 ECO421H5 ECO426H5 ECO433H5 ECO401H5 ECO402H5 ECO403H5 ECO404H5"],
+  ])("requires the named subset without charging for it twice in %s", (_id, text, enough, missing) => {
+    expect(progress(text, enough).status).toBe("met");
+    expect(progress(text, missing).status).not.toBe("met");
+  });
+});
