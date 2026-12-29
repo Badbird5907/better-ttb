@@ -13,6 +13,7 @@
  * Guiding principle: prefer an honest "unknown" over a confident guess.
  */
 
+import { resolveProgramAlternatives, resolveLanguageComponents } from "./program-alternatives";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { applyEngineeringElectives, type EngineeringCategory, type EngineeringElectives } from "./engineering-progress";
@@ -81,6 +82,8 @@ export interface ProgramClause {
   coverageOf?: string[];
   /** A transcript condition that neither reserves courses nor adds credits. */
   checkOnly?: true;
+  /** A completed course excludes a required course and permits a replacement. */
+  substitution?: { whenCompleted: string; insteadOf: string; replacement: ProgramReq };
 }
 
 export interface ProgramReqSection {
@@ -3722,7 +3725,8 @@ function subjectRanges(clauses: ProgramClause[]): void {
     if (!range || row.advisory || row.credits !== Number(range[1])) return [];
     return [{ row, subject: range[3] ?? range[4]!, credits: Number(range[1]), maxCredits: Number(range[2]) }];
   });
-  if (!subjects.every((subject) => ranges.some((range) => range.subject === subject))) return;
+  if (!subjects.every((subject) => ranges.some((range) => range.subject === subject)) &&
+      !resolveLanguageComponents(clauses.slice(index + 1), subjects)) return;
   const rules: Coverage[] = [
     { kind: "coverage", credits: Number(minimum[1]), subjects, description: summary.text },
     ...levelMinimums(text),
@@ -4305,6 +4309,9 @@ export function parseCompletionRequirements(
   subjectRanges(clauses);
   totalCredits = recoverArchivedRules(clauses, totalCredits);
   restoreSubtotals(sections, totalCredits);
+  resolveProgramAlternatives(sections, wholeText, totalCredits, {
+    creditsForReq, extractCourseCodes, markAsReference, reparseClause,
+  });
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -5647,6 +5654,11 @@ function linkMatchingGroup(clause: ProgramClause, previous?: ProgramClause): voi
 
 /** The earlier choice can only be identified with the transcript in hand. */
 function matchingGroupRule(clause: ProgramClause, completed: Readonly<Record<string, number | null>>): ProgramReq | null {
+  const sub = clause.substitution;
+  if (sub && sub.whenCompleted in completed && clause.req?.kind === "allOf") {
+    return { kind: "allOf", items: clause.req.items.map((item) =>
+      item.kind === "course" && item.code === sub.insteadOf ? sub.replacement : item) };
+  }
   if (!clause.sameGroup || !clause.credits) return clause.req;
   const { byCourse, credits } = clause.sameGroup;
   const selected = Object.keys(byCourse).filter((code) => code in completed);
