@@ -1,7 +1,8 @@
-import { courseCreditWeight, type DegreeProgram, type ProgramProgress } from "@better-ttb/shared";
+import { courseCreditWeight, type DegreeProgram, type EngineeringCategory, type ProgramProgress } from "@better-ttb/shared";
 
 import { calendarTables } from "@/lib/degree/engineering-plan";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { getEngineeringElectives } from "@/lib/search";
 import { preferredOffering } from "@/lib/requisites/use-graph";
 
 /**
@@ -15,6 +16,22 @@ import { preferredOffering } from "@/lib/requisites/use-graph";
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** Completed courses have no offering or term. Only use a classification
+ * supported by every offering and a fixed half-course weight. */
+export function engineeringCategory(graph: RequisiteGraph | null): EngineeringCategory {
+  return (code) => {
+    const offerings = graph?.nodes.get(code)?.offerings;
+    if (!offerings?.length) return;
+    const tags = offerings.map((course) => {
+      if (course.maxCredit !== 0.5 || course.minCredit !== 0.5 || !course.breadths) return;
+      const electives = getEngineeringElectives(course);
+      if (electives.includes("HSS")) return "HSS";
+      if (electives.includes("CS")) return "CS";
+    });
+    return tags.every((tag) => tag === tags[0]) ? tags[0] : undefined;
+  };
 }
 
 /**

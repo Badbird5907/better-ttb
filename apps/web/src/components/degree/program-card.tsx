@@ -22,6 +22,7 @@ import { loadProgramCatalog } from "@/lib/degree/use-programs";
 import { CalendarSelect, DegreeExplorerLink } from "./calendar-select";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import {
+  engineeringCategory,
   engineeringCourseWeight,
   pendingInProgressCodes,
   projectProgramProgress,
@@ -83,8 +84,8 @@ export function useProgramProgress(
   const { creditWeights, overrideSet } = useProgramInputs(program, graph);
 
   return React.useMemo(
-    () => evaluateProgram(program, creditWeights, overrideSet),
-    [program, creditWeights, overrideSet],
+    () => evaluateProgram(program, creditWeights, overrideSet, { engineeringCategory: engineeringCategory(graph) }),
+    [program, creditWeights, overrideSet, graph],
   );
 }
 
@@ -111,7 +112,9 @@ export function useProgramEvaluation(
   const inProgress = useInProgressCourseCodes();
 
   return React.useMemo(() => {
+    const options = { engineeringCategory: engineeringCategory(graph) };
     const progress = evaluateProgram(program, creditWeights, overrideSet, {
+      ...options,
       includeAssignments: true,
     });
     const pending = pendingInProgressCodes(creditWeights, inProgress);
@@ -122,6 +125,7 @@ export function useProgramEvaluation(
           program,
           unionCreditWeights(creditWeights, pending, weightFor),
           overrideSet,
+          options,
         );
 
     return {
@@ -129,7 +133,7 @@ export function useProgramEvaluation(
       progress,
       projection: projectProgramProgress(progress, projected),
     };
-  }, [program, creditWeights, overrideSet, inProgress, weightFor]);
+  }, [program, creditWeights, overrideSet, inProgress, weightFor, graph]);
 }
 
 function ProgramCalendar({ program }: { program: DegreeProgram }) {

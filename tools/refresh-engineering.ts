@@ -7,6 +7,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { keepCheckKeys } from "../packages/shared/src/check-keys";
 import type {
   DegreeProgram,
+  EngineeringElectives,
   ProgramCatalog,
   ProgramClause,
   ProgramReq,
@@ -361,7 +362,8 @@ function electiveLists(tables: Table[]): Electives {
       lists.technical.push(...options);
     }
     for (const { heading, rows } of groups(table.rows, (r) => !r.code && r.name.endsWith(":")))
-      if (/^(?:Choose from this list of )?Technical Electives(?: \(see note\))?:$/i.test(heading))
+      if (/^(?:Choose from this list of )?Technical Electives(?: \(see note\))?:$/i.test(heading) ||
+          /^Choose two technical electives from the following list:$/i.test(heading))
         lists.technical.push(...rows.filter((r) => r.code));
   }
   // Both names of a renamed course must stay in a single choice. When a
@@ -1434,6 +1436,47 @@ function displayName(title: string, code: string) {
     .replace("Uoft", "U of T");
 }
 
+/** Link the credit rows to the separate graduation rule, if any. The
+ * timetable supplies classifications at evaluation time, never enrolment dates. */
+function engineeringElectives(sections: ProgramReqSection[]) {
+  const result: EngineeringElectives = { slots: [] };
+  for (const [i, section] of sections.entries()) {
+    // A combined curriculum choice has its own elective counts and confirmation.
+    if (section.label?.includes("(old curriculum)")) return;
+    for (const [j, { req, text, credits }] of section.clauses.entries()) {
+      const key = `${i}.${j}`;
+      if (!req) continue;
+      if (/^FREE ELECTIVE REQUIREMENT: .*or a non-technical \(CS\/HSS\)/i.test(text))
+        result.free = key;
+      if (req.kind !== "text") continue;
+      if (credits && /\b(?:Complementary Studies|CS\/HSS|HSS\/CS|CS)\b/i.test(req.text)) {
+        result.slots.push(key);
+        continue;
+      }
+      const hss = text.match(
+        /^All students must graduate with ([\d.]+) credit in Humanities & Social Sciences \(HSS\)\. Students will gain 0\.5 HSS credit from ([A-Z]{3}\d{3}H1)\.$/,
+      );
+      if (hss) {
+        result.minimum = key;
+        result.hssOnly = Number(hss[1]);
+        result.hssCore = hss[2]!;
+      } else if (/^Students are required to complete 4 half-courses of CS\/HSS/.test(text)) {
+        result.minimum = key;
+        const core = text.match(/core course ([A-Z]{3}\d{3}H1).*counts as one half-course .*towards an HSS requirement/);
+        if (core) result.hssCore = core[1]!;
+      } else if (
+        /^\*In order to graduate, .*Complementary Studies|^CS\/HSS Requirement -/i.test(text) ||
+        /^For students following the .*Complementary Studies|Faculty graduation requirement of 2.0 CS\/HSS/i.test(text)
+      ) {
+        result.minimum = key;
+      }
+      const limit = text.match(/may take a maximum of \w+ \((\d+)\) 300- or 400- ?series courses in the Department of Computer Science \(CSC\)/);
+      if (limit) result.cscLimit = { key, maximum: Number(limit[1]) };
+    }
+  }
+  return result.slots.length || result.cscLimit ? result : undefined;
+}
+
 function toProgram(a: Attributes, tables: Table[], technical: Row[]): DegreeProgram {
   const id = a.field_post_code.trim();
   const title = a.title.trim();
@@ -1447,6 +1490,9 @@ function toProgram(a: Attributes, tables: Table[], technical: Row[]): DegreeProg
     type === "minor" || type === "certificate"
       ? credential(id, rawHtml, tables, prose)
       : curriculum(id, tables, prose, technical);
+  const electives = type === "engineering" || type === "major"
+    ? engineeringElectives(sections)
+    : undefined;
   const choices = sections.flatMap((s) => s.clauses).flatMap((c) => c.req ?? []);
   leastSharedFirst({ kind: "allOf", items: choices }, new Map());
   const enrolment = [a.field_admission_requirements, a.field_enrolment_requirements]
@@ -1468,6 +1514,7 @@ function toProgram(a: Attributes, tables: Table[], technical: Row[]): DegreeProg
     completion: {
       rawHtml,
       sections,
+      ...(electives && { engineeringElectives: electives }),
       // A term's weights are not a degree total (some programs cover just
       // two years, and elective and thesis pathways may overlap).
       totalCredits: type === "minor" || type === "certificate" ? (sections[0]?.credits ?? null) : null,
@@ -1480,6 +1527,14 @@ function toProgram(a: Attributes, tables: Table[], technical: Row[]): DegreeProg
 const pages = (await download()).map((a) => ({ a, tables: parseTables(a.field_completion_req.value) }));
 const technical = pages.flatMap(({ tables }) => engineeringTechnical(tables));
 const programs = pages.map(({ a, tables }) => toProgram(a, tables, technical)).sort((a, b) => a.id.localeCompare(b.id));
+// Engineering Science majors start in Year 3. The Year 2 HSS core cannot
+// earn another elective there, even when the major omits the foundation rows.
+const foundation = programs.find((p) => p.completion?.engineeringElectives?.hssOnly);
+const hssCore = foundation?.completion?.engineeringElectives?.hssCore;
+for (const program of programs) {
+  const electives = program.completion?.engineeringElectives;
+  if (program.type === "major" && electives && hssCore) electives.hssCore = hssCore;
+}
 if (programs.length < 47 || new Set(programs.map((p) => p.id)).size !== programs.length)
   throw new Error("Incomplete or duplicate Engineering program data");
 // Students' manual checks were saved against the catalogue that ships today.

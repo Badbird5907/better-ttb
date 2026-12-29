@@ -23,6 +23,7 @@ import {
   type BreadthCategory,
   type BreadthIndex,
 } from "@/lib/degree/breadth";
+import { engineeringCategory } from "@/lib/degree/projection";
 import { hasAvailableSpace } from "@/lib/search";
 import { collectCourseCodes, type ReqNode } from "@/lib/requisites/ast";
 import { courseRequirements } from "@/lib/requisites/conditions";
@@ -275,7 +276,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
       [...taken].map((code) => [code, publishedWeight(graph, code)]),
     );
     const standing = yearOfStudy(taken);
-    const states = programs.map((entry) => programState(entry, weights));
+    const states = programs.map((entry) => programState(entry, weights, graph));
     const leads = leadsToByCode(states, graph, taken, context, target.term);
     const redundant = redundantCourses(programs, taken, graph);
     const insisted = new Set(states.flatMap((state) => insistedOn(state, taken)));
@@ -486,8 +487,11 @@ function publishedWeight(graph: RequisiteGraph, code: string): number | null {
 function programState(
   entry: SuggestionProgram,
   weights: Readonly<Record<string, number | null>>,
+  graph: RequisiteGraph,
 ): ProgramState {
-  const progress = evaluateProgram(entry.program, weights, entry.overrides);
+  const progress = evaluateProgram(entry.program, weights, entry.overrides, {
+    engineeringCategory: engineeringCategory(graph),
+  });
   const open: OpenClause[] = [];
   const named = new Map<string, boolean>();
 
@@ -876,7 +880,9 @@ function scoreCandidate(
 
     // Skip the program evaluation for a known missing prerequisite.
     if (eligibilityFor(candidate.course).prereq.status === "missing") return null;
-    const after = evaluateProgram(program, { ...weights, [code]: candidate.course.maxCredit }, overrides);
+    const after = evaluateProgram(program, { ...weights, [code]: candidate.course.maxCredit }, overrides, {
+      engineeringCategory: engineeringCategory(graph),
+    });
     const clause = accepting.find(({ key }) =>
       after.clauses[key]?.matchedCourses.includes(code),
     );
