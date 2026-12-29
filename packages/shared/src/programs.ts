@@ -76,6 +76,8 @@ export interface ProgramClause {
   sameGroup?: { credits: number; byCourse: Record<string, string[]> };
   /** A coverage rule can name particular rows instead of the whole program. */
   coverageOf?: string[];
+  /** A transcript condition that neither reserves courses nor adds credits. */
+  checkOnly?: true;
 }
 
 export interface ProgramReqSection {
@@ -3656,6 +3658,19 @@ function distributionMinimum(text: string): Coverage | null {
   };
 }
 
+/** A listed project can also fill a course slot. The internship route
+ * is a separate alternative that only the student can confirm. */
+function activityRequirement(text: string): ProgramReq | null {
+  const activity = text.match(/\bexperiential activity must be met by completing at least one of the following: (.+)$/i);
+  if (!activity) return null;
+  const [list, manual] = activity[1]!.split(/[.,] (?=Students who complete |Professional Experience Year)/);
+  const courses = extractCourseCodes(list!);
+  if (!courses.length || !/^(?:\s*[A-Z]{3,4}\d{2,3}[HY]\d\s*,?)+\.?$/.test(list!)) return null;
+  const items: ProgramReq[] = courses.map((code) => ({ kind: "course", code }));
+  if (manual) items.push({ kind: "text", text: manual });
+  return { kind: "oneOf", items };
+}
+
 function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | null): void {
   const clauses = sections.flatMap((section) => section.clauses);
   const extra = scopedMinimums(sections);
@@ -3663,6 +3678,14 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
   const counted: Coverage[] = [];
   for (const clause of clauses) {
     const text = normalizeCreditUnits(clause.text);
+    const activity = activityRequirement(text);
+    if (activity) {
+      clause.req = activity;
+      clause.credits = null;
+      clause.checkOnly = true;
+      clause.advisory = false;
+      continue;
+    }
     const distribution = distributionMinimum(text);
     if (distribution) {
       clause.req = { kind: "text", text: clause.text };
@@ -7524,14 +7547,14 @@ export function evaluateProgram(
       totalClauses += 1;
 
       const req = matchingGroupRule(clause, completed);
-      if (req === null) {
-        // Nothing to match against, so an override is all this clause can be.
+      if (req === null || clause.checkOnly) {
         const manual = manualOverrides.has(overrideKey);
+        const verified = req && evaluateRequirement(req, Object.keys(completed), completed) === "met";
         const earned = manual ? (clause.credits ?? 0) : 0;
         overrideCredits = round2(overrideCredits + earned);
         clauses[key] = {
           overrideKey,
-          status: manual ? "met" : "unknown",
+          status: manual || verified ? "met" : "unknown",
           earnedCredits: earned,
           requiredCredits: clause.credits,
           matchedCourses: [],

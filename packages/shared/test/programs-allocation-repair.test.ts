@@ -168,3 +168,29 @@ describe("Aerospace Engineering term choices", () => {
     expect(Object.values(result.clauses).find((row) => row.requiredCredits === 3)!.status).toBe("partial");
   });
 });
+
+describe("integrative, inquiry-based and/or experiential activity", () => {
+  it.each([
+    ["ASSPE0605", "3.3", "PCL474Y1"],
+    ["ASSPE2082", "4.2", "PCL472Y1"],
+    ["ASSPE2340", "4.2", "PCL472Y1"],
+    ["ASSPE2573", "4.2", "PCL474Y1"],
+  ])("checks the listed project without claiming another course in %s", (id, key, project) => {
+    const subject = program(id);
+    const row = run(subject, project);
+    expect(row.clauses[key]).toMatchObject({ status: "met", earnedCredits: 0, matchedCourses: [] });
+    expect(Object.values(row.clauses).flatMap((c) => c.matchedCourses)).toEqual([project]);
+    expect(run(subject, "PCL201H1").clauses[key]!.status).toBe("unknown");
+    expect(run(subject, "", [key]).clauses[key]).toMatchObject({ status: "met", manual: true, earnedCredits: 0 });
+  });
+
+  it("accepts an unused listed activity and keeps the ASIP alternative manual in ASSPE2082", () => {
+    const subject = program("ASSPE2082");
+    const result = run(subject, "PCL297H1");
+    expect(result.clauses["4.2"]!.status).toBe("met");
+    expect(result.earnedCredits).toBe(0);
+    expect(subject.completion!.sections[4]!.clauses[2]!.req).toMatchObject({
+      kind: "oneOf", items: expect.arrayContaining([{ kind: "text", text: expect.stringContaining("ASIP") }]),
+    });
+  });
+});
