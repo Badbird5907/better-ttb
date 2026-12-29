@@ -5763,6 +5763,29 @@ function openCreditsGained(changes: readonly (readonly [before: Claim, after: Cl
 }
 
 /**
+ * Estimate flexibility from the curriculum, independent of the transcript.
+ * Count courses named elsewhere that fit a pool. Use the target in half
+ * credits as a floor for large pools with few or no named options.
+ */
+function narrowestFirst(entries: readonly Entry[]): Entry[] {
+  const named = entries.map((entry) => reqCodes(entry.req));
+  const courses = new Set(named.flat());
+  const widths = new Map(entries.map((entry, index) => {
+    const options = new Set(named[index]);
+    if (!entry.explicit) {
+      for (const code of courses) {
+        if (!options.has(code) && matchingOption(entry.req, code)) options.add(code);
+      }
+    }
+    return [entry, Math.max(options.size, (entry.cap ?? 0) * 2)];
+  }));
+  return [...entries].sort((a, b) =>
+    Number(b.checkable) - Number(a.checkable) ||
+    widths.get(a)! - widths.get(b)! ||
+    (a.cap ?? Infinity) - (b.cap ?? Infinity));
+}
+
+/**
  * Decides which clause each completed course counts towards. Clauses are served
  * in the order given and each gets as much as it can. When a course it needs is
  * already taken, the clause holding it hands it over if another course would do
@@ -5770,8 +5793,8 @@ function openCreditsGained(changes: readonly (readonly [before: Claim, after: Cl
  * that stays open gives a course up without a replacement when that finishes the
  * other one and no credits are lost.
  *
- * A finished clause never becomes less complete for another one. One more course
- * can still change which clauses are finished, when that earns more credits.
+ * One large pool can block several smaller ones at once. Also try serving
+ * those first and compare the whole assignments before accepting a change.
  */
 function allocateCourses(
   entries: readonly Entry[],
@@ -5870,7 +5893,14 @@ function allocateCourses(
     const current = claims.get(entry)!;
     const next = claimFree(entry, current.claimed);
     if (trade === "advance" ? !isBetter(next, current) : rankOf(next) <= rankOf(current)) return undo();
-    if (trade === "finishAtCost" && openCreditsGained([...changes, [current, next]]) < 0) return undo();
+    if (trade === "finishAtCost") {
+      // A half course need not displace a full one that met the pool.
+      // Discount only courses the pool actually gives back.
+      const released = entry.req.kind === "pool"
+        ? current.claimed.filter((code) => !next.claimed.includes(code))
+        : [];
+      if (openCreditsGained([...changes, [current, next]]) + creditsOf(released, completed) < 0) return undo();
+    }
     hold(entry, next);
     return true;
   };
@@ -5890,11 +5920,26 @@ function allocateCourses(
   };
 
   let best = serve(entries);
+  const contested = (entry: Entry): boolean =>
+    rankOf(most.get(entry)!) > rankOf(best.get(entry)!);
+  if (entries.some(contested)) {
+    const retry = serve(narrowestFirst(entries));
+    let gained = 0;
+    let credits = 0;
+    for (const entry of entries) {
+      const before = best.get(entry)!;
+      const after = retry.get(entry)!;
+      gained += Number(after.status === "met") - Number(before.status === "met");
+      credits += Math.min(after.earned, entry.cap ?? Infinity) - Math.min(before.earned, entry.cap ?? Infinity);
+    }
+    if (gained >= 0 && round2(credits) >= 0) best = retry;
+  }
+
   // One course at a time can't trade a Y course for two H courses, so give a
   // clause that is still open the first pick when no other clause suffers.
   for (const entry of entries) {
     const rank = rankOf(best.get(entry)!);
-    if (rankOf(most.get(entry)!) <= rank) continue;
+    if (!contested(entry)) continue;
     const retry = serve([entry, ...entries.filter((other) => other !== entry)]);
     const changes = entries.map((other) => [best.get(other)!, retry.get(other)!] as const);
     if (
@@ -5904,6 +5949,25 @@ function allocateCourses(
     ) {
       best = retry;
     }
+  }
+
+  // A longer alternative can fill a cap before the last required part.
+  // Try omitting each optional course once to make room for a shorter one.
+  const free = new Set(codes);
+  for (const claim of best.values()) for (const code of claim.claimed) free.delete(code);
+  for (const [entry, original] of best) {
+    if (entry.req.kind !== "allOf" || entry.cap === null || original.status === "met") continue;
+    const spare = wanted.get(entry)!.filter((code) => free.has(code));
+    if (!spare.length) continue;
+    const required = mandatoryCourses(entry.req);
+    let choice = original;
+    for (const code of original.claimed) {
+      if (required.includes(code)) continue;
+      const trial = claimFrom(entry, [...original.claimed.filter((c) => c !== code), ...spare]);
+      if (trial.earned >= choice.earned && isBetter(trial, choice)) choice = trial;
+    }
+    best.set(entry, choice);
+    for (const code of choice.claimed) free.delete(code);
   }
   return best;
 }
@@ -5919,8 +5983,8 @@ function allocateCourses(
  * `allocateCourses` decides which. Clauses that courses alone can settle are
  * served first, then those partly left to the student. Within each group, lists
  * of named courses come before open-ended pools, and the rest follows document
- * order, which makes the result deterministic. Within a clause the order is the
- * one `claimMatches` documents: one branch per `oneOf`, best fit under a cap, and
+ * order. Contested lists also get a pass with the narrowest first. Within a
+ * clause, `claimMatches` takes one branch per `oneOf`, best fit under a cap, and
  * no claiming at all by a pool that cannot be scored.
  *
  * A clause never reports more than it is worth: `earnedCredits` is clamped to
