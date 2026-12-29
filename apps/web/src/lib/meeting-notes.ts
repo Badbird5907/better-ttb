@@ -37,6 +37,11 @@ export function sectionTopic(section: Pick<Section, "subTitle">): string {
   return section.subTitle?.trim() ?? "";
 }
 
+/** What a picker calls a section: "LEC0101 · Elliptic Curves", or just its name. */
+export function sectionTitle(section: Pick<Section, "name" | "subTitle">): string {
+  return [section.name, sectionTopic(section)].filter(Boolean).join(" · ");
+}
+
 /** A section's own notes, without the blank ones TTB attaches to most sections. */
 export function sectionNotes(section: Pick<Section, "notes">): Note[] {
   return (section.notes ?? []).filter((note) => stripHtml(note.content).length > 0);
@@ -46,36 +51,29 @@ export function sectionNotes(section: Pick<Section, "notes">): Note[] {
  * Marks classes that TTB codes as weekly although the course note says they
  * meet every other week, as the first-year Arts & Science labs do. Notes vary
  * in how much they settle, so `alternateWeeks` keeps what is not stated null.
+ *
+ * The weeks are read again each time. Prepared courses go back into the browser
+ * cache, where an older reading of the same note would otherwise live on.
  */
 export function applyAlternateWeekNotes(course: Course): Course {
   const rules = course.notes.flatMap((note) => weekRules(note.content));
-
-  if (rules.length === 0) {
-    return course;
-  }
-
   let changed = false;
   const sections = course.sections.map((section) => {
     const rule = ruleForSection(section, rules);
-
-    if (!rule) {
-      return section;
-    }
-
     const meetingTimes = section.meetingTimes.map((meeting) => {
+      const { alternateWeeks: stored, ...asPublished } = meeting;
       // A biweekly or manual code is TTB's own statement, so it stands.
-      if (meeting.repetitionTime !== "ONCE_A_WEEK" || meeting.alternateWeeks) {
-        return meeting;
-      }
+      const weeks =
+        rule && meeting.repetitionTime === "ONCE_A_WEEK"
+          ? alternateWeeks(rule, meeting, course.faculty.code)
+          : null;
 
-      const weeks = alternateWeeks(rule, meeting, course.faculty.code);
-
-      if (!weeks) {
+      if (JSON.stringify(weeks) === JSON.stringify(stored ?? null)) {
         return meeting;
       }
 
       changed = true;
-      return { ...meeting, alternateWeeks: weeks };
+      return weeks ? { ...asPublished, alternateWeeks: weeks } : asPublished;
     });
 
     return { ...section, meetingTimes };
@@ -158,7 +156,7 @@ function alternateWeeks(
 
   // Two groups that take turns pause together for reading week, so each keeps
   // every second teaching week. A lone group might count calendar weeks.
-  const takesTurns = lastDigit !== null && (faculty === "ARTSC" || faculty === "APSC");
+  const takesTurns = lastDigit !== null && faculty === "ARTSC";
   return { start, weeks: takesTurns ? everySecondTeachingWeek(start) : null };
 }
 

@@ -280,8 +280,9 @@ describe("classes that meet in alternate weeks only according to the course note
     expect(ics).toContain("Confirm the dates with the course.");
   });
 
-  it("takes a lone start week as written and skips Labour Day", () => {
-    // PDC320H1 F: nothing says whether reading week shifts the count, so no clash is ruled out.
+  it("takes a lone start week as written, skips Labour Day and stops at reading week", () => {
+    // PDC320H1 F: nothing says whether reading week shifts the count, so no clash is ruled out
+    // and the dates after it are not known.
     expect(only(PDC320, "LEC0101").alternateWeeks).toEqual({ start: "2026-09-07", weeks: null });
     expect(meetingRecurrenceLabel(only(PDC320, "LEC0101"))).toMatch(
       /^Biweekly from the week of Sept? 7$/,
@@ -293,10 +294,38 @@ describe("classes that meet in alternate weeks only according to the course note
       "DTSTART;TZID=America/Toronto:20260908T150000",
       "DTSTART;TZID=America/Toronto:20260921T170000",
     ]);
+    // The last ones are October 20 and 19.
     expect(lines(ics, "RRULE:FREQ=WEEKLY")).toEqual([
-      "RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20261208T235959Z",
-      "RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20261208T235959Z",
+      "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=4",
+      "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3",
     ]);
+    expect(lines(ics, "X-WR-CALDESC:")[0]).toMatch(
+      /only up to reading week.*PDC320H1 LEC0101 \(fall\)\\, PDC320H1 LEC5101 \(fall\)/,
+    );
+    expect(ics).toContain("Stops at reading week");
+    expect(details(PDC320)).toContain("Calendar export stops at reading week.");
+  });
+
+  it("never exports a class in reading week", () => {
+    // PDC220H1 F: counting every 14 days from September 14 lands on October 26, in reading week.
+    const pdc220 = applyAlternateWeekNotes(
+      course(
+        "PDC220H1",
+        "F",
+        [section("LEC0101", [meeting(1, 14, 15, FALL_2026)])],
+        "The synchronous PDC220H1 LEC sections will be taking place bi-weekly starting the week of Sept 14, 2026.",
+      ),
+    );
+    const ics = exported(selected(pdc220, "LEC0101"));
+    // September 14 and 28, October 12.
+    expect(lines(ics, "DTSTART;TZID")).toEqual(["DTSTART;TZID=America/Toronto:20260914T140000"]);
+    expect(lines(ics, "RRULE:FREQ=WEEKLY")).toEqual(["RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3"]);
+  });
+
+  it("does not call a lab with listed weeks incomplete", () => {
+    expect(lines(exported(selected(BIO130, "PRA0301")), "X-WR-CALDESC:")).toEqual([]);
+    expect(details(BIO130)).toContain("Biweekly from the week of Jan 18");
+    expect(details(BIO130)).not.toContain("Calendar export stops");
   });
 
   it("omits a tutorial from the export when the note does not say which weeks", () => {
@@ -358,6 +387,29 @@ describe("classes that meet in alternate weeks only according to the course note
 
   it("can run again on a catalog that was already prepared", () => {
     expect(applyAlternateWeekNotes(BIO130)).toBe(BIO130);
+  });
+
+  it("reads the note again instead of trusting weeks saved by an older version", () => {
+    const saved = (source: Course, name: string): Course => ({
+      ...source,
+      sections: source.sections.map((entry) =>
+        entry.name === name
+          ? {
+              ...entry,
+              meetingTimes: entry.meetingTimes.map((time) => ({
+                ...time,
+                alternateWeeks: { start: null, weeks: null },
+              })),
+            }
+          : entry,
+      ),
+    });
+
+    expect(applyAlternateWeekNotes(saved(BIO130, "PRA0301"))).toEqual(BIO130);
+    // The lecture is weekly, and a course whose note was withdrawn is too.
+    expect(applyAlternateWeekNotes(saved(BIO130, "LEC0101"))).toEqual(BIO130);
+    const withdrawn = applyAlternateWeekNotes({ ...BIO130, notes: [] });
+    expect(meetingRecurrenceLabel(only(withdrawn, "PRA0301"))).toBe("Weekly");
   });
 });
 
@@ -456,6 +508,19 @@ describe("section topics and notes", () => {
       ...course(code, "F", [{ ...section("LEC0101", []), subTitle: topic }]),
       name,
     });
+    const economics = named("ECO369H1", "Health Economics");
+    const special = named(
+      "PHS307H1",
+      "Special Topics in Public Health I",
+      "Health Economics for Public Health",
+    );
+    const index = createCourseSearch([special, economics, named("MAT137Y1", "Calculus with Proofs")]);
+    const find = (query: string) =>
+      searchCourses(index, query, DEFAULT_SEARCH_FILTERS).map(({ code }) => code);
+
+    expect(find("Health Economics")).toEqual(["ECO369H1", "PHS307H1"]);
+    expect(find("health economics for public health")[0]).toBe("PHS307H1");
+  });
 });
 
 function details(source: Course): string {

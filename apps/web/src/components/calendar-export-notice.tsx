@@ -30,7 +30,7 @@ export function CalendarExportNotice({
           returnFocusRef.current?.focus();
         }}
       >
-        <DialogTitle className="text-base">Some classes are not in the calendar file</DialogTitle>
+        <DialogTitle className="text-base">The calendar file is missing some classes</DialogTitle>
         <DialogDescription asChild>
           <div className="space-y-2">
             {omissions.map((omission) => (

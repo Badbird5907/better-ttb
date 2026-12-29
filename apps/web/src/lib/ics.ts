@@ -91,13 +91,14 @@ export function escapeIcsText(value: string): string {
     .replace(/,/g, "\\,");
 }
 
-/** Says which classes the export leaves out, because their dates are not known. */
+/** Says which classes the export leaves out or cuts short, because their dates are not known. */
 export function calendarOmissions(
   selectedSections: readonly SelectedTimetableSection[],
 ): string[] {
   // Manual slots have a weekday and time but no dates, even for the first event.
   const manual = sectionsMeeting(selectedSections, isManualMeeting);
   const alternate = sectionsMeeting(selectedSections, weeksUnknown);
+  const cutShort = sectionsMeeting(selectedSections, stopsAtReadingWeek);
   const notes: string[] = [];
 
   if (manual.length > 0) {
@@ -108,25 +109,43 @@ export function calendarOmissions(
       `Omitted because they meet every other week and the timetable does not say which: ${alternate.join(", ")}`,
     );
   }
+  if (cutShort.length > 0) {
+    notes.push(
+      `Included only up to reading week because the timetable does not give the later dates: ${cutShort.join(", ")}`,
+    );
+  }
 
   return notes;
 }
 
 function sectionsMeeting(
   selectedSections: readonly SelectedTimetableSection[],
-  matches: (meeting: MeetingTime) => boolean,
+  matches: (meeting: MeetingTime, term: Term) => boolean,
 ): string[] {
   return selectedSections.flatMap(({ course, section }) =>
     TERMS.filter(
       (term) =>
         courseAppliesToTerm(course.sectionCode, term) &&
-        activeMeetingsForTerm(section, term).some(matches),
+        activeMeetingsForTerm(section, term).some((meeting) => matches(meeting, term)),
     ).map((term) => `${course.code} ${section.name} (${term})`),
   );
 }
 
 function weeksUnknown(meeting: MeetingTime): boolean {
   return meeting.alternateWeeks?.start === null;
+}
+
+/**
+ * A note that gives only the first week, such as "bi-weekly starting the week
+ * of Sept 14", leaves open whether reading week counts as one of the two.
+ */
+function stopsAtReadingWeek(meeting: MeetingTime, term: Term): boolean {
+  const alternate = meeting.alternateWeeks;
+  return Boolean(
+    alternate?.start &&
+      !alternate.weeks &&
+      alternate.start < TERM_DATE_BOUNDS[term].readingWeek,
+  );
 }
 
 function eventLines({
@@ -147,6 +166,10 @@ function eventLines({
   const description = `${selection.course.name}\n${selection.teachMethod} ${selection.section.name}\nSection code: ${selection.course.sectionCode}${
     meeting.alternateWeeks
       ? "\nEvery other week, from the course note. Confirm the dates with the course."
+      : ""
+  }${
+    stopsAtReadingWeek(meeting, term)
+      ? "\nStops at reading week because the note does not give the later dates."
       : ""
   }`;
 
@@ -170,26 +193,22 @@ function meetingSeries(
   term: Term,
 ): Array<{ firstDate: string; rule: string }> {
   const { start, end } = TERM_DATE_BOUNDS[term];
-  const until = `;UNTIL=${compactDate(end)}T235959Z`;
   const alternate = meeting.alternateWeeks;
 
   if (!alternate?.start) {
     const interval = isAlternatingMeeting(meeting) ? ";INTERVAL=2" : "";
     const firstDate = firstMeetingDate(term, meeting.start.day, meeting.repetitionTime);
-    return [{ firstDate, rule: `${interval}${until}` }];
+    return [{ firstDate, rule: `${interval};UNTIL=${compactDate(end)}T235959Z` }];
   }
 
-  const dateIn = (monday: string) => addDays(monday, meeting.start.day - 1);
-
-  if (!alternate.weeks) {
-    const first = dateIn(alternate.start);
+  const weeks = alternate.weeks ?? weeksFromStart(meeting, alternate.start, term);
+  const dates = weeks
+    .map((monday) => addDays(monday, meeting.start.day - 1))
     // The first Monday of fall is Labour Day, before classes start.
-    return [{ firstDate: first < start ? addDays(first, 14) : first, rule: `;INTERVAL=2${until}` }];
-  }
-
+    .filter((date) => date >= start && date <= end);
   const series: Array<{ firstDate: string; count: number }> = [];
 
-  for (const date of alternate.weeks.map(dateIn).filter((date) => date >= start && date <= end)) {
+  for (const date of dates) {
     const current = series.at(-1);
 
     if (current && date === addDays(current.firstDate, 14 * current.count)) {
@@ -200,6 +219,19 @@ function meetingSeries(
   }
 
   return series.map(({ firstDate, count }) => ({ firstDate, rule: `;INTERVAL=2;COUNT=${count}` }));
+}
+
+/** Every second week from the first, for as long as the note settles which weeks those are. */
+function weeksFromStart(meeting: MeetingTime, start: string, term: Term): string[] {
+  const { end, readingWeek } = TERM_DATE_BOUNDS[term];
+  const last = stopsAtReadingWeek(meeting, term) ? addDays(readingWeek, -7) : end;
+  const weeks: string[] = [];
+
+  for (let week = start; week <= last; week = addDays(week, 14)) {
+    weeks.push(week);
+  }
+
+  return weeks;
 }
 
 function firstMeetingDate(
