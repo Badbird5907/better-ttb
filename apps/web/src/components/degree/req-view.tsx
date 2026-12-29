@@ -99,6 +99,9 @@ function toView(req: ProgramReq): ReqView | null {
     case "pool":
       return { kind: "leaf", req };
 
+    case "coverage":
+      return { kind: "text", text: tidyText(req.description) };
+
     case "text": {
       const text = tidyText(req.text);
       return text.length === 0 ? null : { kind: "text", text };

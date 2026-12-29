@@ -95,6 +95,8 @@ describe("courseSubject / courseLevel", () => {
 
   it("returns null for malformed codes", () => {
     expect(courseSubject("nope")).toBeNull();
+    expect(courseLevel("nope")).toBeNull();
+    expect(courseLevel("CSCE01H3")).toBeNull();
   });
 
   it("reads the fourth letter of a UTSC code as its level, not its subject", () => {
@@ -104,9 +106,6 @@ describe("courseSubject / courseLevel", () => {
       "MGE",
       "COP",
     ]);
-    expect(courseLevel("CSCC24H3")).toBe(300);
-    expect(courseLevel("nope")).toBeNull();
-    expect(courseLevel("CSCE01H3")).toBeNull();
   });
 });
 

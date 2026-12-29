@@ -46,6 +46,12 @@ export type ProgramReq =
     }
   /** "any 300+ level CSC course", "additional PHL courses to a total of 4.0". */
   | ({ kind: "pool" } & PoolSpec)
+  /**
+   * "(8.0 credits, including at least 0.5 credit at the 400-level)": a minimum
+   * over everything the program already counts. It claims no courses and adds no
+   * credits, so it belongs in a clause of its own.
+   */
+  | ({ kind: "coverage" } & Omit<PoolSpec, "credits"> & { credits: number; courses?: string[] })
   /** Unparseable leaf — keep readable plain text so the UI can show it. */
   | { kind: "text"; text: string };
 
@@ -1354,6 +1360,8 @@ function hasStructure(req: ProgramReq): boolean {
     case "allOf":
     case "oneOf":
       return req.items.some(hasStructure);
+    case "coverage":
+      return true;
     case "text":
       return false;
   }
@@ -1388,6 +1396,7 @@ function creditsForReq(req: ProgramReq): number | null {
       }
       return value;
     }
+    case "coverage":
     case "text":
       return null;
   }
@@ -2304,6 +2313,8 @@ function claimReq(
       break;
     }
 
+    // A coverage rule is judged after every clause has claimed its courses.
+    case "coverage":
     case "text":
       return "unknown";
   }
@@ -2498,8 +2509,60 @@ function matchingOption(req: ProgramReq, code: string): ProgramReq | undefined {
       return undefined;
     case "pool":
       return isPoolConstrained(req) && poolAccepts(req, code) ? req : undefined;
+    case "coverage":
     case "text":
       return undefined;
+  }
+}
+
+function hasCoverage(req: ProgramReq): boolean {
+  switch (req.kind) {
+    case "coverage":
+      return true;
+    case "allOf":
+    case "oneOf":
+      return req.items.some(hasCoverage);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Judges a rule about the program as a whole. `counted` holds the courses its
+ * clauses claimed. When some clause could not be checked (`settled` is false), a
+ * course outside `counted` may still belong to the program, so a shortfall that
+ * such courses would fill is unknown rather than unmet.
+ */
+function judgeCoverage(
+  req: ProgramReq,
+  counted: readonly string[],
+  completed: Readonly<Record<string, number | null>>,
+  settled: boolean,
+): ClauseStatus {
+  switch (req.kind) {
+    case "coverage": {
+      const { courses, ...pool } = req;
+      const creditsIn = (codes: readonly string[]): number =>
+        round2(
+          codes
+            .filter((code) => courses?.includes(code) || poolAccepts(pool, code))
+            .reduce((sum, code) => sum + weightOf(code, completed), 0),
+        );
+      const credits = creditsIn(counted);
+      if (credits >= req.credits) return "met";
+      if (!settled && creditsIn(Object.keys(completed)) >= req.credits) return "unknown";
+      return credits > 0 ? "partial" : "unmet";
+    }
+    case "allOf":
+    case "oneOf": {
+      const statuses = req.items.map((item) => judgeCoverage(item, counted, completed, settled));
+      if (req.kind === "oneOf" && statuses.includes("met")) return "met";
+      if (statuses.every((status) => status === "met")) return "met";
+      if (statuses.includes("unknown")) return "unknown";
+      return statuses.some((status) => status !== "unmet") ? "partial" : "unmet";
+    }
+    default:
+      return "unknown";
   }
 }
 
@@ -2573,6 +2636,7 @@ export function evaluateProgram(
   // A changed clause or a legacy positional check requires reconfirmation.
   const slots = isEngineeringProgram(program.id) ? new Map<string, number>() : null;
   const entries: Entry[] = [];
+  const coverage: Entry[] = [];
   let totalClauses = 0;
   /** Credits contributed by overridden clauses that claim nothing at all. */
   let overrideCredits = 0;
@@ -2606,7 +2670,7 @@ export function evaluateProgram(
         return;
       }
 
-      entries.push({
+      (hasCoverage(clause.req) ? coverage : entries).push({
         key,
         overrideKey,
         req: clause.req,
@@ -2648,6 +2712,23 @@ export function evaluateProgram(
         earnedCredits: clauseEarned,
         requiredCredits: entry.cap,
         matchedCourses: claimed,
+        manual,
+      };
+    }
+  }
+
+  if (coverage.length > 0) {
+    const claims = Object.values(clauses);
+    const counted = claims.flatMap((clause) => clause.matchedCourses);
+    const settled = claims.every((clause) => clause.status !== "unknown" && !clause.manual);
+    for (const { key, overrideKey, req } of coverage) {
+      const manual = manualOverrides.has(overrideKey);
+      clauses[key] = {
+        overrideKey,
+        status: manual ? "met" : judgeCoverage(req, counted, completed, settled),
+        earnedCredits: 0,
+        requiredCredits: null,
+        matchedCourses: [],
         manual,
       };
     }

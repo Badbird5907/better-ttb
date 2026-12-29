@@ -636,6 +636,7 @@ function choiceFor(req: ProgramReq, code: string, path = ""): Choice | null {
       return requirementAccepts(req, code)
         ? { kind: req.subject || req.subjects ? "pool" : "open", path }
         : null;
+    case "coverage":
     case "text":
       return null;
   }
