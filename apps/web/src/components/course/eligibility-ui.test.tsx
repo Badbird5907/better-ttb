@@ -107,7 +107,9 @@ describe.each(["details", "path"] as const)("%s eligibility", (view) => {
     expect(both).toContain("ESC180H1");
 
     context = { ...context, faculty: "APSC" };
-    const specialized = await show(view, course);
+    const specialized = await show(view, course, [
+      course, offering("APS105H1", "F", ""), offering("ECE244H1", "F", ""),
+    ]);
     expect(specialized).not.toContain("CSC209H1");
     expect(specialized).toContain("All of");
     expect(specialized).toContain("APS105H1");
@@ -265,4 +267,21 @@ it.each(["details", "path"] as const)("uses offering notes for the links in %s",
   const text = await show(view, second, catalog);
   expect(text).toContain("CSC398H5");
   if (view === "path") expect(text).toContain("Winter · On track");
+});
+
+it("expands the pinned prerequisite once and stops at a cycle", async () => {
+  const focus = offering("CSC309H1", "S", "CSC207H1");
+  const fall = offering("CSC207H1", "F", "CSC108H1");
+  const winter = offering("CSC207H1", "S", "CSC148H1 and CSC309H1");
+  context.planned = [{ courseCode: winter.code, sectionCode: "S" }];
+  await show("details", focus, [focus, fall, winter]);
+  const toggle = document.querySelectorAll<HTMLButtonElement>('button[aria-label="CSC207H1 prerequisites"]');
+  expect(toggle).toHaveLength(1);
+  await React.act(() => toggle[0]!.click());
+  expect(document.body.textContent).toContain("CSC207H1 · Winter");
+  expect(document.body.textContent).toContain("CSC148H1");
+  expect(document.body.textContent).not.toContain("CSC108H1");
+  expect(document.querySelector('button[aria-label="CSC309H1 prerequisites"]')).toBeNull();
+  await React.act(() => toggle[0]!.click());
+  expect(document.body.textContent).not.toContain("CSC148H1");
 });

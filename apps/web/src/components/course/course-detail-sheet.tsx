@@ -3,7 +3,6 @@ import type {
   Course,
   DeliveryMode,
   DivisionalEnrolmentIndicators,
-  EnrolmentControl,
   MeetingTime,
   Section,
   SectionCode,
@@ -18,7 +17,8 @@ import {
   meetingLocationLabel,
   millisofdayToHHMM,
 } from "@better-ttb/shared";
-import { ChevronDown, ChevronRight, Pin, PinOff, RefreshCw } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronDown, ChevronRight, Network, Pin, PinOff, RefreshCw } from "lucide-react";
 import * as React from "react";
 
 import { CourseHistoryPanel } from "./course-history";
@@ -30,8 +30,10 @@ import { useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { BREADTH_NAMES, isBreadthCategory } from "@/lib/degree/breadth";
 import {
-  enrolmentControlLineItems,
   enrolmentIndicatorDescription,
+  enrolmentIndicatorLabel,
+  groupEnrolmentControls,
+  type EnrolmentControlGroup,
 } from "@/lib/enrolment";
 import {
   DELIVERY_MODE_LABELS,
@@ -76,12 +78,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ProfRating } from "@/components/prof-rating";
-import { MiniPrereqTree } from "./mini-prereq-tree";
 import { ExclusionsView } from "./exclusions-view";
 import { EligibilitySettings } from "./eligibility-settings";
 import { EligibilitySummary } from "./eligibility-summary";
 import { checkCourse } from "./rule-view";
-import { RequisiteView } from "./requisite-view";
+import { RequiredBy, RequisiteView } from "./requisite-view";
 
 interface BuildingRecord {
   code: string;
@@ -325,47 +326,69 @@ export function CourseDetailBody({
         </section>
       )}
 
-      <div key={`requisites:${courseKeyValue}`} className="grid gap-3 md:grid-cols-2">
+      <div key={courseKeyValue} className="space-y-3">
         <RequisiteView
           title="Prerequisites"
+          sourceAvailable={!!info}
           html={info?.prerequisitesText ?? null}
           kind="prereq"
           check={check}
           onOpenCourse={onOpenCourse}
+          action={
+            graph && (
+              <Button
+                asChild
+                variant="ghost"
+                size="xs"
+                className="text-muted-foreground"
+              >
+                <Link to="/tree" search={{ course: course.code }}>
+                  <Network />
+                  View full tree
+                </Link>
+              </Button>
+            )
+          }
         />
-        <RequisiteView
-          title="Corequisites"
-          html={info?.corequisitesText ?? null}
-          kind="coreq"
-          check={check}
-          onOpenCourse={onOpenCourse}
-        />
-        <ExclusionsView
-          html={info?.exclusionsText ?? null}
-          courseCode={course.code}
-          courseName={course.name}
-          graph={graph}
-          onOpenCourse={onOpenCourse}
-        />
-        <RequisiteView
-          title="Recommended preparation"
-          html={info?.recommendedPreparation ?? null}
-          kind="recprep"
-          check={check}
-          onOpenCourse={onOpenCourse}
-        />
+        <div className="grid gap-3 empty:hidden md:grid-cols-2 md:[&>:last-child:nth-child(odd)]:col-span-2">
+          <RequisiteView
+            title="Corequisites"
+            kind="coreq"
+            html={info?.corequisitesText ?? null}
+            check={check}
+            onOpenCourse={onOpenCourse}
+            hideEmpty
+          />
+          {stripHtml(info?.exclusionsText ?? null) && (
+            <ExclusionsView
+              html={info?.exclusionsText ?? null}
+              courseCode={course.code}
+              courseName={course.name}
+              graph={graph}
+              onOpenCourse={onOpenCourse}
+            />
+          )}
+          <RequisiteView
+            title="Recommended preparation"
+            kind="recprep"
+            html={info?.recommendedPreparation ?? null}
+            check={check}
+            onOpenCourse={onOpenCourse}
+            hideEmpty
+          />
+        </div>
       </div>
+
+      {check && (
+        <RequiredBy
+          key={`required-by:${courseKeyValue}`}
+          check={check}
+          onOpenCourse={onOpenCourse}
+        />
+      )}
 
       {!DEMO_MODE && course.faculty.code === "ARTSC" && (
         <CourseHistoryPanel key={courseKeyValue} course={course} />
-      )}
-
-      {check && (
-        <MiniPrereqTree
-          key={`tree:${courseKeyValue}`}
-          check={check}
-          onOpenCourse={onOpenCourse}
-        />
       )}
 
       {(!isEngineering || breadths.length > 0) && (
@@ -405,7 +428,7 @@ export function CourseDetailBody({
             {visibleNotes.map((note, index) => (
               <div
                 key={`${note.name}-${index}`}
-                className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground"
+                className="space-y-1.5 rounded-md border bg-muted/30 p-3 text-sm leading-6 text-muted-foreground [&_a]:text-primary [&_b]:font-medium [&_b]:text-foreground [&_li]:ml-4 [&_strong]:font-medium [&_strong]:text-foreground [&_ul]:list-disc"
                 dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.content) }}
               />
             ))}
@@ -499,40 +522,11 @@ export function CourseDetailBody({
   );
 }
 
-export function RequirementBlock({
-  title,
-  html,
-}: {
-  title: string;
-  html: string | null;
-}) {
-  const sanitized = sanitizeHtml(html);
-
-  return (
-    <section className="rounded-md border p-3">
-      <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-      {sanitized ? (
-        <div
-          className="text-sm leading-6 text-muted-foreground [&_a]:text-primary"
-          dangerouslySetInnerHTML={{ __html: sanitized }}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">None listed</p>
-      )}
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Enrolment controls panel
 // ---------------------------------------------------------------------------
 
-/**
- * Groups the course's sections by distinct `enrolmentInd` code and renders
- * a description + line-item list for each group.  Sections with controls but
- * no indicator code are collected under a generic "Restricted" group.
- * The panel is omitted entirely when no section carries any enrolment info.
- */
+/** Who can enrol, per set of sections sharing the same rule. */
 function EnrolmentControlsPanel({
   course,
   indicators,
@@ -540,68 +534,25 @@ function EnrolmentControlsPanel({
   course: Course;
   indicators: DivisionalEnrolmentIndicators;
 }) {
-  // Build groups: Map<indicatorCode, { sections, controls }>
-  // "" key = no indicator but has controls
-  type Group = { sections: Section[]; controls: EnrolmentControl[] };
-  const groups = new Map<string, Group>();
+  const groups = groupEnrolmentControls(course.sections);
 
-  for (const section of course.sections) {
-    const ind = section.enrolmentInd ?? "";
-    const hasControls = section.enrolmentControls.length > 0;
-
-    if (!ind && !hasControls) {
-      continue;
-    }
-
-    const key = ind || "";
-
-    if (!groups.has(key)) {
-      groups.set(key, { sections: [], controls: [] });
-    }
-
-    // Non-null assertion safe: we just set it above
-    const group = groups.get(key)!;
-    group.sections.push(section);
-
-    // Merge controls, de-duplicating by reference identity isn't needed —
-    // the line-item algorithm dedupes output strings.
-    for (const c of section.enrolmentControls) {
-      group.controls.push(c);
-    }
-  }
-
-  // Also ensure sections with empty ind but no controls aren't shown
-  // (they were skipped above). Re-check the "" key.
-  const emptyGroup = groups.get("");
-  if (emptyGroup && emptyGroup.controls.length === 0) {
-    groups.delete("");
-  }
-
-  if (groups.size === 0) {
+  if (groups.length === 0) {
     return null;
   }
 
-  const divisionCode = course.faculty?.code ?? "";
-  const codes = [...groups.keys()].filter(Boolean);
-
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold">Enrolment controls</h3>
-        {codes.map((code) => (
-          <Badge key={code} variant="secondary">
-            {code}
-          </Badge>
-        ))}
-      </div>
-      <div className="space-y-2">
-        {[...groups.entries()].map(([code, group]) => (
-          <EnrolmentControlGroup
-            key={code || "__unrestricted__"}
-            code={code}
+      <h3 className="text-sm font-semibold">Enrolment controls</h3>
+      <div className="divide-y overflow-hidden rounded-md border">
+        {groups.map((group) => (
+          <EnrolmentControlRow
+            key={`${courseKey(course)}:${group.sectionNames[0]}`}
             group={group}
-            indicators={indicators}
-            divisionCode={divisionCode}
+            description={enrolmentIndicatorDescription(
+              indicators,
+              course.faculty.code,
+              group.code,
+            )}
           />
         ))}
       </div>
@@ -609,39 +560,32 @@ function EnrolmentControlsPanel({
   );
 }
 
-function EnrolmentControlGroup({
-  code,
-  group,
-  indicators,
-  divisionCode,
+function EnrolmentControlRow({
+  group: { code, sectionNames, lineItems },
+  description,
 }: {
-  code: string;
-  group: { sections: Section[]; controls: EnrolmentControl[] };
-  indicators: DivisionalEnrolmentIndicators;
-  divisionCode: string;
+  group: EnrolmentControlGroup;
+  description: string | null;
 }) {
   const [expanded, setExpanded] = React.useState(false);
-  const sectionNames = group.sections.map((s) => s.name).join(", ");
-  const heading = code ? `${code} — ${sectionNames}` : sectionNames;
-  const description = code
-    ? enrolmentIndicatorDescription(indicators, divisionCode, code)
-    : null;
-  const lineItems = enrolmentControlLineItems(group.controls);
+  const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
-    <div className="rounded-md border bg-muted/30 text-sm text-muted-foreground">
+    <div className="text-sm text-muted-foreground">
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-2 p-3 text-left font-medium text-foreground"
+        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
       >
-        <span>{heading}</span>
-        {expanded ? (
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-        )}
+        <span className="min-w-0 space-y-1">
+          <span className="flex items-center gap-2 font-medium text-foreground">
+            {enrolmentIndicatorLabel(code) ?? "Restricted"}
+            {code && <Badge variant="secondary">{code}</Badge>}
+          </span>
+          <span className="block text-xs leading-5">{sectionNames.join(", ")}</span>
+        </span>
+        <Chevron className="size-4 shrink-0" />
       </button>
       {expanded && (
         <div className="space-y-2 px-3 pb-3">
@@ -651,7 +595,7 @@ function EnrolmentControlGroup({
               dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }}
             />
           ) : code ? (
-            <p className="text-muted-foreground">
+            <p>
               Enrolment restrictions apply to this activity. Check the official
               timetable for details.
             </p>

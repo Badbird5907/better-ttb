@@ -5,7 +5,8 @@ import * as React from "react";
 
 import { formatCredits } from "@/lib/credits";
 import { EligibilitySummary, StatusBadge } from "@/components/course/eligibility-summary";
-import { RequisiteNotes, RequisiteSection, RequisiteView } from "@/components/course/requisite-view";
+import { RequisiteNotes } from "@/components/course/requisite-tree";
+import { RequisiteSection, RequisiteView } from "@/components/course/requisite-view";
 import {
   appliesTo, audienceLabel, checkCourse, courseEvidence, hasExplicitTiming, pathOffering,
   ruleStatus, SECTION_LABELS, type CourseCheck, type RuleCheck,

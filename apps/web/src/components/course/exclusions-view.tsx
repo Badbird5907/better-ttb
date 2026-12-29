@@ -3,7 +3,9 @@ import * as React from "react";
 import { collectCourseCodes, isCourseNode, mapCourses, type ReqNode } from "@/lib/requisites/ast";
 import { parseExclusions, type Exclusion } from "@/lib/requisites/exclusions";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
-import { CourseChip, ReqNodeView, RequisiteSection } from "@/components/course/requisite-view";
+import { usePassedCourses } from "@/lib/use-passed-courses";
+import { CourseChip, RequisiteTree } from "./requisite-tree";
+import { RequisiteSection } from "@/components/course/requisite-view";
 
 interface ExclusionLinks {
   graph: RequisiteGraph | null;
@@ -51,6 +53,7 @@ export function ExclusionList({ exclusions, ...links }: ExclusionLinks & { exclu
 
 /** Single courses as chips, then courses with a title, pairs, whole subjects and limits. */
 function ExclusionGroup({ exclusions, graph, onOpenCourse }: ExclusionLinks & { exclusions: readonly Exclusion[] }) {
+  const completed = usePassedCourses();
   const isChip = ({ rule, note }: Exclusion) => isCourseNode(rule) && note === undefined;
   const courses = exclusions
     .filter(isChip)
@@ -62,7 +65,7 @@ function ExclusionGroup({ exclusions, graph, onOpenCourse }: ExclusionLinks & { 
       {courses.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {[...new Set(courses)].map((code) => (
-            <CourseChip key={code} code={code} graph={graph} onOpenCourse={onOpenCourse} />
+            <CourseChip completed={completed} key={code} code={code} graph={graph} onOpenCourse={onOpenCourse} />
           ))}
         </div>
       )}
@@ -70,7 +73,9 @@ function ExclusionGroup({ exclusions, graph, onOpenCourse }: ExclusionLinks & { 
         .filter((exclusion) => !isChip(exclusion))
         .map(({ rule, note }, index) => (
           <div key={index} className={note && "flex flex-wrap items-center gap-1.5"}>
-            <ReqNodeView
+            <RequisiteTree
+              path={[]}
+              completed={completed}
               node={mapCourses(rule, ({ code }) => oneOf(catalogCodes(code, graph)))}
               graph={graph}
               onOpenCourse={onOpenCourse}

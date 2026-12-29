@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { demoCatalog } from "@/lib/demo/catalog";
+import { buildRequisiteGraph } from "@/lib/requisites/graph";
 import { CourseDetailBody } from "./course-detail-sheet";
+import { ExclusionsView } from "./exclusions-view";
+import { checkCourse } from "./rule-view";
+import { RequisiteView } from "./requisite-view";
 
 const course = demoCatalog([FALL_2026]).courses[0]!;
 const elective = {
@@ -94,5 +98,45 @@ describe("course details", () => {
 
   it("omits the elective section when there are no Engineering labels", () => {
     expect(details({})).not.toContain("Engineering electives");
+  });
+
+  it("shows one prerequisites card and skips empty requirement cards", () => {
+    const html = details({ cmCourseInfo: { ...course.cmCourseInfo!, prerequisitesText: "", corequisitesText: "", exclusionsText: "" } });
+    expect(details({})).toContain("Unavailable");
+    expect(html.match(/Prerequisite/g)).toHaveLength(1);
+    expect(html).toContain("None listed");
+    expect(html).not.toContain("Corequisites");
+    expect(html).not.toContain("Exclusions");
+  });
+
+  it("folds unavailable alternatives but always lists exclusions", () => {
+    const html = `${course.code}/ XXX100H5`;
+    const graph = buildRequisiteGraph([course]);
+    const focus = {
+      ...course,
+      code: "AAA100H1",
+      cmCourseInfo: { ...course.cmCourseInfo!, prerequisitesText: html },
+    };
+    const check = checkCourse(focus, graph, {
+      completed: {}, historyComplete: true, planned: [], permissions: new Set(),
+    });
+    const rules = renderToStaticMarkup(
+      <TooltipProvider>
+        <RequisiteView title="Prerequisites" html={html} kind="prereq" check={check} />
+      </TooltipProvider>,
+    );
+    const exclusions = renderToStaticMarkup(
+      <TooltipProvider>
+        <ExclusionsView html={html} graph={graph} courseCode={focus.code} />
+      </TooltipProvider>,
+    );
+    expect(rules).not.toContain("XXX100H5");
+    expect(rules).toContain("+1 not in catalog");
+    expect(exclusions).toContain("XXX100H5");
+  });
+
+  it("names known enrolment codes when their description is missing", () => {
+    const html = details({ sections: [{ ...section, enrolmentInd: "E", enrolmentControls: [] }] });
+    expect(html).toContain("Enrol through the department");
   });
 });
