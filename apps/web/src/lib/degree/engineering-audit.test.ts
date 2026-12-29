@@ -73,6 +73,7 @@ describe("Engineering certificates and minors", () => {
     const check = (middle: string) => plan("AECERJEDI", `WGS273H1 ${middle} HPS200H1`).get(/FASE affiliated/);
     expect(check("ESC203H1").status).toBe("met");
     expect(check("HPS202H1").status).toBe("unknown");
+    expect(check("HPS202H1 TEP440H1").status).toBe("met");
     expect(check("HPS202H1 ECE463H1").status).toBe("unknown");
   });
 
@@ -108,14 +109,24 @@ describe("Engineering certificates and minors", () => {
     expect(plan("AEMINNANO", courses, [approval, core]).earnedCredits).toBe(2.5);
     expect(plan("AEMINNANO", courses, [approval, full, core]).percent).toBe(100);
     expect(plan("AEMINNANO", base + "ECE335H1", [approval, full, core]).percent).toBeLessThan(100);
+    // With the approved project in requirement 2, ECE442H1 can be an Advanced elective.
+    expect(plan("AEMINNANO", base + "ECE442H1", [approval, full, core]).percent).toBe(100);
+    // Without the full project, four courses still need two from Advanced.
+    const ordinary = "MSE219H1 ECE442H1 BME346H1 ECE330H1 CHE562H1 ";
+    expect(plan("AEMINNANO", ordinary + "CHM338H1", [core]).percent).toBe(100);
+    expect(plan("AEMINNANO", ordinary + "ECE335H1", [core]).percent).toBeLessThan(100);
   });
 });
 
 describe("Engineering conditions outside the selected courses", () => {
   it.each(["AEESCBASEL", "AEESCBASER", "AEESCBASEZ"])("%s keeps the CSC maximum even for unused courses", (id) => {
     const rule = /maximum of four .*Computer Science/;
-    const courses = "CSC309H1 CSC311H1 CSC343H1 CSC384H1";
-    expect(plan(id, courses + " CSC413H1").get(rule).status).toBe("unknown");
+    const courses = "CSC384H1 CSC401H1 CSC412H1 CSC413H1";
+    const over = plan(id, courses + " CSC485H1");
+    expect(over.get(rule).status).toBe("unknown");
+    // The listed CSC options still contribute to the regular elective targets.
+    const counted = Object.values(over.clauses).flatMap((c) => c.matchedCourses);
+    expect(counted.length).toBeGreaterThanOrEqual(3);
     expect(plan(id, courses, [rule]).get(rule).status).toBe("met");
   });
 
@@ -143,6 +154,17 @@ describe("Engineering conditions outside the selected courses", () => {
 });
 
 describe("Engineering elective alternatives", () => {
+  it("AEESCBASEP counts JPE395H1 (formerly PHY395H1) just once across the two lists", () => {
+    const base = "APM346H1 PHY427H1 ECE358H1 ECE318H1 ECE350H1 PHY450H1 PHY452H1 PHY454H1 ";
+    const credits = (extra: string) => {
+      const done = plan("AEESCBASEP", base + extra);
+      return done.get(/^Three .*Group A/).earnedCredits + done.get(/^Two .*Groups A or B/).earnedCredits;
+    };
+    expect(credits("PHY395H1 JPE395H1")).toBe(2);
+    expect(credits("PHY395H1 APS360H1")).toBe(2.5);
+    expect(credits("JPE395H1 APS360H1")).toBe(2.5);
+  });
+
   it("AEESCBASEP accepts Year 3 substitutions in Group A, once per completed course", () => {
     const base = "APM346H1 ECE318H1 ECE350H1 PHY452H1 PHY454H1 PHY456H1 PHY484H1 PHY485H1";
     const group = /^Three .*Group A/;
@@ -164,6 +186,8 @@ describe("Engineering elective alternatives", () => {
     expect(done.get(/^Four .*Technical/).status).toBe("met");
     expect(done.earnedCredits).toBe(3);
     expect(plan("AEESCBASEF", "ESC499Y1" + electives).earnedCredits).toBe(3);
+    const renamed = "ESC499H1 APS360H1 MIE365H1 STA410H1 RSM434H1 RSM412H1";
+    expect(plan("AEESCBASEF", renamed).earnedCredits).toBe(2.5);
   });
 
   it.each(["ESC472H1 AER336H1", "BME498Y1"])("AEESCBASER pairs a half thesis with an extra elective beside %s", (capstone) => {
