@@ -1,4 +1,4 @@
-import { isCourseNode, isGroupNode, type ReqNode } from "./ast";
+import { isCourseNode, isGroupNode, type ParsedRequisite, type ReqNode } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
 import type { RequisiteGraph } from "./graph";
 import { htmlToLines } from "./text";
@@ -34,9 +34,16 @@ function simultaneousLists(node: ReqNode): ReqNode {
 
 /** Timing and route advice belongs to this offering's preparation alone. */
 export function preparationRule(
-  root: ReqNode, source: string, host: string, prereq: ReqNode | null, coreq: ReqNode | null,
-): ReqNode {
-  const text = htmlToLines(source).join(" ");
+  parsed: ParsedRequisite, source: string | null | undefined, host: string, prereq: ReqNode | null, coreq: ReqNode | null,
+): ParsedRequisite {
+  if (!parsed.root || !source) return parsed;
+  const root = applyAdvice(parsed.root, htmlToLines(source).join(" "), host, prereq, coreq);
+  if (root === parsed.root) return parsed;
+  // Show recognized timing and field choices even when the original parse was only prose.
+  return { ...parsed, root, confidence: parsed.confidence === "none" ? "partial" : parsed.confidence };
+}
+
+function applyAdvice(root: ReqNode, text: string, host: string, prereq: ReqNode | null, coreq: ReqNode | null): ReqNode {
   const others = text.match(/students are encouraged to take others prior to or concurrently with (\w+)/i);
   if (ALONGSIDE.test(text) || (others?.[1] === host && /only one of the corequisite courses is required/i.test(text))) {
     return { type: "text", text: "Before or concurrently", concurrentWith: root };
@@ -50,15 +57,6 @@ export function preparationRule(
     const other = alternatives(concurrent ? coreq : prereq, code);
     if (other) return { ...root.children[0], whenUsing: { code, other, concurrent, text } };
   }
-
-  const breadth = text.match(/^(Grade \d+ [a-z ]+) and (one university course in BR\s*=?\s*[1-5](?:\s*\/\s*[1-5])*)\.?$/i);
-  if (breadth) return {
-    type: "and",
-    children: [
-      { type: "text", text: breadth[1]!, condition: "review" },
-      { type: "credits", raw: breadth[2]!, campus: host.slice(-1) },
-    ],
-  };
 
   const intro = text.match(/^Introductory course in ([a-z ]+(?:, [a-z ]+)*, or [a-z ]+)\.?$/i);
   if (intro) {

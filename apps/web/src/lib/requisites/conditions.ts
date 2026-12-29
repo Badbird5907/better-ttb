@@ -65,11 +65,8 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
     const details = [...parsed.notes, ...extra.source];
     if (exempt) details.push(...exemptions.map((statement) => statement.text));
     if (root) root = annotate(root);
-    if (root && kind === "recprep" && source) {
-      root = preparationRule(root, source, course.code, prereq.root, coreq.root);
-    }
     if (root === parsed.root && details.length === parsed.notes.length) return parsed;
-    const confidence = !root?.concurrentWith && containsTextLeaf(root)
+    const confidence = containsTextLeaf(root)
       ? (containsStructuralLeaf(root) ? "partial" : "none")
       : parsed.confidence;
     return { ...parsed, root, confidence, notes: [...new Set(details)] };
@@ -77,7 +74,10 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
 
   const prereq = read("prereq", info?.prerequisitesText);
   const coreq = read("coreq", info?.corequisitesText);
-  const recprep = read("recprep", info?.recommendedPreparation);
+  const preparation = read("recprep", info?.recommendedPreparation);
+  // Whole-field advice cannot change the timing of rules added from a separate note.
+  const recprep = notes.recprep.rules.length ? preparation
+    : preparationRule(preparation, info?.recommendedPreparation, course.code, prereq.root, coreq.root);
   return {
     prereq, coreq, recprep,
     sourceAvailable: info != null,
