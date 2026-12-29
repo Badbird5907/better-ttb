@@ -206,7 +206,11 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     taken: ReadonlySet<string>,
     gaps: readonly BreadthCategory[],
   ): Scored[] {
-    const weights = Object.fromEntries([...taken].map((code) => [code, null]));
+    // A work term or a "0.0 credit" project fills no gap in a program.
+    const weights = Object.fromEntries(
+      [...taken].map((code) => [code, publishedWeight(graph, code)]),
+    );
+    const ungraded = Object.fromEntries([...taken].map((code) => [code, null]));
     const standing = yearOfStudy(taken);
     const states = programs.map((entry) => programState(entry, weights));
     const leads = leadsToByCode(states, graph, taken, completed);
@@ -225,7 +229,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
         leads,
         gaps,
         breadth: breadthIndex.listed.get(candidate.code) ?? [],
-        coreq: coreqCheck(graph, candidate.code, weights),
+        coreq: coreqCheck(graph, candidate.code, ungraded),
       });
 
       if (entry) {
@@ -451,9 +455,13 @@ interface ProgramState extends SuggestionProgram {
   open: OpenClause[];
 }
 
+function publishedWeight(graph: RequisiteGraph, code: string): number | null {
+  return graph.nodes.get(code)?.offerings[0]?.maxCredit ?? null;
+}
+
 function programState(
   entry: SuggestionProgram,
-  weights: Readonly<Record<string, null>>,
+  weights: Readonly<Record<string, number | null>>,
 ): ProgramState {
   const progress = evaluateProgram(entry.program, weights, entry.overrides);
   const open: OpenClause[] = [];
@@ -653,7 +661,7 @@ const MIN_SCORE = 1;
 
 interface ScoreContext {
   states: readonly ProgramState[];
-  weights: Readonly<Record<string, null>>;
+  weights: Readonly<Record<string, number | null>>;
   standing: number;
   leads: ReadonlyMap<string, LeadsTo[]>;
   gaps: readonly BreadthCategory[];
@@ -678,7 +686,7 @@ function scoreCandidate(
       continue;
     }
 
-    const after = evaluateProgram(program, { ...weights, [code]: null }, overrides);
+    const after = evaluateProgram(program, { ...weights, [code]: candidate.course.maxCredit }, overrides);
     const clause = accepting.find(({ key }) =>
       after.clauses[key]?.matchedCourses.includes(code),
     );
