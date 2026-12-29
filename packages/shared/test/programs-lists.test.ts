@@ -540,3 +540,37 @@ describe("a remark in brackets between two options", () => {
     expect(statusOf("ECO101H1 & ECO102H1 (with a combined average of at least 67%) or ECO105Y1", "ECO101H1 ECO102H1")).not.toBe("met");
   });
 });
+
+describe("separate rules joined by and after a list", () => {
+  it("needs the amount from each list even after a course title (SCMAJ0272B)", () => {
+    const text = "1.5 credits from the following: PHYB56H3 Introduction to Quantum Physics PHYB21H3 Electricity and Magnetism PHYB52H3 Thermal Physics PHYB54H3 Mechanics: From Oscillations to Chaos and 2.0 credits from the following: ASTC02H3 Practical Astronomy ASTC25H3 Astrophysics MATC34H3 Complex Variables MATC46H3 Differential Equations II PHYC50H3 Electromagnetic Theory";
+    const upper = "ASTC02H3 ASTC25H3 MATC34H3 MATC46H3";
+    expect(statusOf(text, "PHYB56H3 PHYB21H3 PHYB52H3 " + upper)).toBe("met");
+    expect(statusOf(text, "PHYB56H3 PHYB21H3 PHYC50H3 " + upper)).not.toBe("met");
+    expect(statusOf(text, "PHYB56H3 PHYB21H3 PHYB52H3 PHYB54H3 ASTC02H3 ASTC25H3 MATC34H3")).not.toBe("met");
+  });
+
+  it("keeps the fixed course between two choices (SCMAJ1160, SCSPE1160A)", () => {
+    const methods = "0.5 credit from the following: PSYA06H3 Introduction to Data Analysis STAB22H3 Statistics I STAB23H3 Introduction to Statistics for the Social Sciences and: PSYB06H3 Applied Statistical Analysis for Psychology & Neuroscience";
+    const major = "Statistical Methods (1.0 credit) " + methods + " Notes : *1. Department of Psychology students are strongly encouraged to choose the PSYA06H3 course option.";
+    expect(statusOf(major, "STAB22H3 PSYB06H3")).toBe("met");
+    expect(statusOf(major, "PSYA06H3 STAB22H3")).not.toBe("met");
+    expect(statusOf(major, "PSYB06H3")).not.toBe("met");
+    const specialist = methods + " and 0.5 credit from the following: PSYC06H3 Advanced Statistical Analysis PSYC08H3 Advanced Data Analysis";
+    expect(statusOf(specialist, "STAB23H3 PSYB06H3 PSYC08H3")).toBe("met");
+    expect(statusOf(specialist, "STAB23H3 STAB22H3 PSYC08H3")).not.toBe("met");
+    expect(statusOf("0.5 credit from the following: PSYA06H3 , STAB22H3 and STAB23H3", "STAB22H3")).toBe("met");
+  });
+
+  it("keeps a titled required course in front of a choice (SCMIN1811, SCMAJ2156)", () => {
+    const text = "Foundations - 1.0 credit as follows: CITB04H3 City Politics and 0.5 credit from the following: CITB01H3 Canadian Cities and Planning GGRA03H3 Cities and Environments";
+    expect(statusOf(text, "CITB04H3 CITB01H3")).toBe("met");
+    expect(statusOf(text, "CITB01H3 GGRA03H3")).not.toBe("met");
+  });
+
+  it("reserves the remaining credits for the second list (SCMAJ1472)", () => {
+    const text = "Advanced Foundations (1.5 credits) at least 1.0 credit must be taken from: NROC36H3 Molecular Neuroscience NROC61H3 Learning and Motivation NROC64H3 Sensorimotor Systems the remaining 0.5 credit should be taken from the following: BIOC14H3 Genes, Environment and Behaviour PSYC62H3 Drugs and the Brain";
+    expect(statusOf(text, "NROC36H3 NROC61H3 PSYC62H3")).toBe("met");
+    expect(statusOf(text, "NROC36H3 NROC61H3 NROC64H3")).not.toBe("met");
+  });
+});

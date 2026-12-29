@@ -1644,6 +1644,7 @@ class ReqParser {
       const isGrandTotal = this.isGrandTotal() && parts.length > 0 && creditsForReq(parts.at(-1)!) !== null &&
         !parts.some((part) => part.kind === "pool" && part.credits === null);
       const part = this.parseOr(optionMode);
+      if (!optionMode && part.kind === "course") this.takeJoinedTitle();
       if (within) markAsSubset(part);
       if (!isGrandTotal || hasStructure(part)) parts.push(part);
 
@@ -1717,8 +1718,14 @@ class ReqParser {
 
   private startsNewRequirement(hasOptions: boolean): boolean {
     const token = this.peek();
-    if (!this.quantitiesAddUp || token?.k !== "credits") return false;
+    if (!this.quantitiesAddUp) return false;
+    // A final "and C" can be part of a list. "and: C" opens a new rule,
+    // even when the preceding course title absorbed the conjunction.
+    if (hasOptions && token?.k === "course" && this.afterConjunction(token.start)) return true;
+    if (token?.k !== "credits") return false;
     if (isAtLeast(token)) return true;
+    if (hasOptions && /\bthe remaining $/i.test(this.text.slice(0, token.start)) &&
+        /^ (?:should|must) be taken from the following:/i.test(this.text.slice(token.start + token.raw.length))) return true;
     return (
       hasOptions &&
       !/^up\s+to\b/i.test(token.raw) &&
@@ -1726,6 +1733,33 @@ class ReqParser {
       ["from", "pool", "level"].includes(this.tokens[this.pos + 1]?.k ?? "") &&
       !this.isPermission()
     );
+  }
+
+  private afterConjunction(start: number): boolean {
+    return /\b(?:and|plus)\s*:\s*$/i.test(this.text.slice(0, start));
+  }
+
+  /** "CITB04H3 City Politics and 0.5 credit from ...": the title goes
+   * with the fixed course. Leave conditions and other prose for review. */
+  private takeJoinedTitle(): void {
+    const code = this.tokens[this.pos - 1];
+    const title = this.peek();
+    if (code?.k !== "course" || title?.k !== "text") return;
+    const next = this.tokens[this.pos + 1];
+    const joined = next?.k === "credits" && / (?:and|plus)$/.test(title.text);
+    const fixed = this.afterConjunction(code.start);
+    if (!joined && !fixed) return;
+    if (/\b(?:approval|permission|required|must|unless|except)\b/i.test(title.text)) return;
+    if (!/^[A-Z][A-Za-z-]*(?: (?:[A-Z][A-Za-z-]*|&|and|for|in|of|the|to|plus))*$/.test(title.text)) return;
+    if (joined || !next) {
+      this.next();
+      return;
+    }
+    // A recommendation to choose one of the preceding options adds no course.
+    if (fixed && / Notes?$/.test(title.text) &&
+        /^\*?\d+\. [^.]+ are strongly encouraged to choose the [A-Z]{4}\d{2}[HY]3 course option\.?$/.test(this.text.slice(next.start))) {
+      this.pos = this.tokens.length;
+    }
   }
 
   private followsUnfinishedText(): boolean {
@@ -2031,7 +2065,8 @@ class ReqParser {
       const isSeparated = separator?.k === "op" && (separator.v === "," || separator.v === ";") && !separator.or;
       if (!isSeparated) break;
       // Leave the separator to the requirement that follows this one.
-      if (this.tokens[this.pos + 1]?.k === "credits") break;
+      const next = this.tokens[this.pos + 1];
+      if (next?.k === "credits" || (next?.k === "course" && this.afterConjunction(next.start))) break;
       this.next();
     }
     const isComplete = this.atEnd() || this.tokens[this.pos + 1]?.k === "credits";
@@ -2247,6 +2282,7 @@ class ReqParser {
         isSum = true;
       }
       const part = this.parseOr(false);
+      if (part.kind === "course") this.takeJoinedTitle();
       if (part.kind !== "text") credits = round2(credits + (creditsForReq(part) ?? Infinity));
       if (!label && (part.kind !== "text" || parts.length > 0)) parts.push(part);
       const separator = this.peek();
