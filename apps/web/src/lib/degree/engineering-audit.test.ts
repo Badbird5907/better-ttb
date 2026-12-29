@@ -47,6 +47,20 @@ describe("Engineering certificates and minors", () => {
   });
 
   it.each([
+    ["AECERBUS", "CHE374H1 JRE300H1 JRE420H1"],
+    ["AECERENTR", "TEP234H1 TEP432H1 CHE249H1"],
+  ])("%s requires a separate transcript confirmation even with no shared courses", (id, courses) => {
+    const sharing = /^No course counted for degree credit/;
+    const transcript = /only receive credit on their transcript for one of .*Engineering Business Minor/;
+    const before = plan(id, courses, [sharing]);
+    expect(before.get(transcript).status).toBe("unknown");
+    expect(before.earnedCredits).toBe(1.5);
+    expect(before.percent).toBe(99);
+    expect(plan(id, courses, [transcript]).percent).toBe(99);
+    expect(plan(id, courses, [sharing, transcript]).percent).toBe(100);
+  });
+
+  it.each([
     ["AEMINADVM", "MIE221H1 MIE564H1 TEP234H1 MIE243H1 AER525H1 MSE543H1"],
     ["AEMINENR", "CIV300H1 APS305H1 MIE311H1 MIE313H1 MIE515H1 MIE517H1"],
     ["AEMINENV", "CME259H1 CIV440H1 MIN330H1 MIN511H1 CHE565H1 CIV550H1"],

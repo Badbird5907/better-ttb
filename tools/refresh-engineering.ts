@@ -1341,6 +1341,9 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
   for (const line of new Set(prose)) {
     const sharing = line.match(/no course counted for degree credit,? can be counted for more than one minor or certificate[.]/i);
     if (sharing) notes.push(manual(sharing[0].replace(/^no/i, "No")));
+    // Even disjoint course sets cannot earn two mutually exclusive credentials.
+    else if (/^Students may only receive credit on their transcript for one of\b/i.test(line))
+      notes.push(manual(line));
     else if (/may be only used towards the Minor by/i.test(line)) notes.push(homeProgram(line, clauses));
     else if (/not all can have the same course prefix/i.test(line)) notes.push(mixedPrefixes(line, clauses));
     else if (/^Of the .*Advanced category|^At least 2 electives.*Advanced category/i.test(line))
@@ -1353,7 +1356,7 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
       /not offered in|^Students pursuing .*minimum of 3 courses \(1\.5 FCE\)|^Departmental Thesis \(requires approval/i.test(
         line,
       ) ||
-      /^Note: (?:Only|Enrollment)|^Students may only receive|^If a student|^A (?:thesis|Biomedical Engineering Minor student)|^Either a /i.test(
+      /^Note: (?:Only|Enrollment)|^If a student|^A (?:thesis|Biomedical Engineering Minor student)|^Either a /i.test(
         line,
       ) ||
       // Conditions on the electives the app now matches with the list.
