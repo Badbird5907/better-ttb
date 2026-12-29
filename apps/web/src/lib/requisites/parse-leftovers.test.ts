@@ -67,3 +67,93 @@ describe("brackets around parallel options", () => {
     expect(status(text, enough)).toBe("unknown");
   });
 });
+
+describe("course counts, credit equivalents and levels", () => {
+  it.each([
+    ["HIS388H1", "EUR200Y1 or one course in HIS/ FRE", "HIS101Y1", "PHL100Y1"],
+    ["HPS497H1", "Two HPS courses", "HPS100H1 HPS200H1", "HPS100Y1"],
+    ["PHL345H1", "PHL245H1/ MAT157Y1 and a full course in PHL/CSC/MAT", "PHL245H1 PHL100Y1", "PHL245H1"],
+    ["PHL356H1", "One full course in MAT/PHY; two full courses are recommended.", "MAT137Y1", "MAT135H1"],
+    ["LIN495Y5", "One half course at the 300 level in LIN.", "LIN310H5", "LIN228H5"],
+    ["STA490Y1", "STA355H1; one additional 400-level STA course", "STA355H1 STA447H1", "STA355H1 STA302H1"],
+    ["MATC32H3", "[MATB24H3 or CSCB36H3] and at least one other B-level course in Mathematics or Computer Science",
+      "MATB24H3 MATB41H3", "MATB24H3"],
+    ["BIOC70H3", "Any of the following B-level courses: any B-level BIO course, any B-level PSY course, ANTB14H3 or HLTB22H3",
+      "PSYB10H3", "PSYA02H3"],
+    ["EESB04H3", "EESA01H3 or EESA06H3 or any B-level EES course.", "EESB15H3", "EESC03H3"],
+    ["PSL305H1", "PSL301H1, MAT100-series", "PSL301H1 MAT137Y1", "PSL301H1 MAT235Y1"],
+    ["PSL372H1", "MAT100-series/PHY100-series, PSL300H1, PSL301H", "PHY131H1 PSL300H1 PSL301H1", "PHY131H1 PSL301H1"],
+    ["EEB319H1", "BIO220H1, MAT136H1, and a course in statistics from EEB225H1/ PSY201H1/ STA220H1",
+      "BIO220H1 MAT136H1 EEB225H1", "BIO220H1 MAT136H1"],
+    ["EEB321H1", "BIO220H1 and a course in statistics from<br>EEB225H1/ GGR270H1/ PSY201H1",
+      "BIO220H1 GGR270H1", "GGR270H1"],
+  ])("checks %s's %s", (_course, text, enough, short) => {
+    expect(status(text, enough)).toBe("met");
+    expect(status(text, short)).toBe("unmet");
+  });
+
+  it("can rule out PHY407H1's lecture requirement by level, but cannot confirm the format", () => {
+    const text = "Any 300/ 400-level lecture course in Physics (PHY/ JPE)";
+    expect(status(text, "PHY250H1")).toBe("unmet");
+    expect(status(text, "PHY350H1")).toBe("unknown");
+  });
+
+  it("checks DRE392H5's three credits independently of permission", () => {
+    const text = "Permission of the U of T Mississauga program director, and completion of three DRM/DRE/DRS credits.";
+    expect(status(text, "DRE100Y5 DRM200Y5")).toBe("unmet");
+    expect(status(text, "DRE100Y5 DRM200Y5 DRS300Y5")).toBe("unknown");
+  });
+});
+
+describe("subjects named in full", () => {
+  it.each([
+    ["PSY480H5", "PSY280H5 and 1.0 300 level credit in Psychology", "PSY280H5 PSY320H5 PSY321H5", "PSY280H5 PSY320H5 SOC310H5"],
+    ["POLD54H3", "1.5 credits at the C-level in Political Science (POL and PPG courses)",
+      "POLC32H3 POLC36H3 PPGC67H3", "POLC32H3 POLC36H3 POLB50Y3"],
+    ["VPHC75H3", "VPHB39H3 and [an additional 1.0 credit at the B-level in Art History, Studio Art or Arts Management courses]",
+      "VPHB39H3 VPSB56H3 VPHB63H3", "VPHB39H3 VPSB56H3"],
+    ["PHL408H1", "4.0 credits in philosophy", "PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1", "PHL100Y1 PHL101Y1 PHL200Y1 HIS101Y1"],
+    ["PHL406H1", "4.0 credits in Philosophy including (one of PHL245H1/ MAT157Y1) and (PHL232H1/PHL233H1)",
+      "PHL245H1 PHL232H1 PHL100Y1 PHL101Y1 PHL200Y1", "PHL245H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1"],
+    ["PHL447H1", "PHL245H1; one of PHL246H1/PHL345H1; 4.0 credits in philosophy",
+      "PHL245H1 PHL246H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1", "PHL245H1 PHL246H1 PHL100Y1 PHL101Y1"],
+    ["ANT329H1", "ANT204H1 or 0.5 credit at the 200+ level in SOC or POL or LIN or Women's Studies", "WGS201H1", "ENG100H1"],
+    ["ANT402H5", "2.0 credits in 300-400 level Anthropology or Psychology or Biology courses",
+      "ANT332H5 ANT334H5 PSY353H5 BIO341H5", "ANT202H5 ANT334H5 PSY353H5 BIO341H5"],
+    ["BIO394H5", "2.0 credits in Biology", "BIO152H5 BIO153H5 BIO206H5 BIO207H5", "BIO152H5 BIO153H5 ENG110Y5"],
+    ["BIOD66H3", "BIOB51H3 and [Completion of at least 0.5 credit at the C level in Biological Sciences]",
+      "BIOB51H3 BIOC50H3", "BIOB51H3 BIOB35H3"],
+    ["EESD02H3", "At least 1 full credit in Environmental Science at the C-level.", "EESC03H3 EESC04H3", "EESB15H3 EESC04H3"],
+    ["LINC29H3", "[LINB29H3 or PSYB07H3] and an additional 1.0 FCE at the B-level or above in Linguistics or Psycholinguistics",
+      "PSYB07H3 LINB06H3 LINB09H3", "LINB29H3 LINB06H3"],
+  ])("uses the subjects and levels in %s", (_course, text, enough, short) => {
+    expect(status(text, enough)).toBe("met");
+    expect(status(text, short)).toBe("unmet");
+  });
+
+  it("can establish PHL233H1 through Computer Science without guessing Engineering membership", () => {
+    const text = "1.0 credit in Mathematics, Physics, Chemistry, Engineering, or Computer Science";
+    expect(status(text, "CSC108H1 CSC148H1")).toBe("met");
+    expect(status(text, "CSC108H1")).toBe("unmet");
+    expect(status(text, "CIV312H1 CIV313H1")).toBe("unknown");
+  });
+});
+
+describe("minimum marks on credits", () => {
+  it("counts only STA496H1 credits clearing the stated mark", () => {
+    const text = "At least 1.0 STA credit at the 300+ level with a minimum grade of 80% in each course";
+    expect(status(text, "STA302H1:80 STA303H1:85")).toBe("met");
+    expect(status(text, "STA302H1:90 STA303H1:79")).toBe("unmet");
+    expect(status(text, "STA302H1:80 STA303H1")).toBe("unknown");
+    expect(status(text, "STA302H1:79 STA303H1")).toBe("unmet");
+    expect(status(text, "STA302H1:80 STA303H1:81 STA304H1:60")).toBe("met");
+  });
+
+  it("checks MAT405H5's mark only on the additional upper-year credit", () => {
+    const text = "MAT257Y5 or [MAT236H5 and at least 0.5 additional credit of MAT at the 300+ level with a mark of at least 65%]";
+    expect(status(text, "MAT236H5 MAT301H5:65")).toBe("met");
+    expect(status(text, "MAT236H5 MAT301H5:64")).toBe("unmet");
+    expect(status(text, "MAT236H5 MAT301H5")).toBe("unknown");
+    expect(status(text, "MAT257Y5")).toBe("met");
+  });
+});

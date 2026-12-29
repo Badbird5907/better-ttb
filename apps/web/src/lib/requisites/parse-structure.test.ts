@@ -211,7 +211,7 @@ describe("and, or, slashes and brackets", () => {
   it("ends PHL340H1's \"one of\" list where a rule in prose follows", () => {
     const raw = "One of COG250Y1/PHL240H1, 7.5 courses (in any field) with at least 1.5 in philosophy";
     const enough = `${FOUR_CREDITS} PHL100Y1 PHL200Y1 PHL265H1`;
-    expect(status(raw, `COG250Y1 ${enough}`)).toBe("unknown");
+    expect(status(raw, `COG250Y1 ${enough}`)).toBe("met");
     expect(status(raw, "COG250Y1")).toBe("unmet");
     expect(status(raw, enough)).toBe("unmet");
     // BIO313H5

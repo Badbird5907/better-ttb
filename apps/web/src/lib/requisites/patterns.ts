@@ -18,7 +18,7 @@ const LEAD_IN = new RegExp(
   "^(?:(?:(?:(?:(?:\\w+\\s+\\d00-level\\s+courses\\s+are\\s+)?open\\s+to\\s+)?students\\s+(?:must|who)\\s+|must\\s+)?have\\s+)?" +
     "(?:the\\s+)?(?:(?:successful(?:ly)?|satisfactory)\\s+)?" +
     "(?:completion\\s+of|completed|taken|obtained\\s+standing\\s+in)" +
-    "|the\\s+combination\\s+of|including|which\\s+(?:must\\s+)?includes?|in(?=\\s+any\\s+\\d))\\s+",
+    "|(?:a|one)\\s+course\\s+in\\s+\\w+\\s+from|the\\s+combination\\s+of|including|which\\s+(?:must\\s+)?includes?|in(?=\\s+any\\s+\\d))\\s+",
   "i",
 );
 

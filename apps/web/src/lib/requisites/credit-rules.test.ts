@@ -107,7 +107,7 @@ describe("subjects and levels", () => {
     expect(status("1.0 SSC credit", "SOC100H5 SOC109H5")).toBe("unknown");
     expect(status("1.0 SSC credit", "SOC100H5")).toBe("unmet");
     // SP819 VPHC74H3 and HPS321H1
-    expect(status("0.5 credit at the B-level in Art History", "VPHB39H3")).toBe("unknown");
+    expect(status("0.5 credit at the B-level in Art History", "VPHB39H3")).toBe("met");
     expect(status("0.5 credit at the B-level in Art History", "VPHA46H3")).toBe("unmet");
     expect(tree("0.5 credit in BR=1/ BR=2")).toBe("[0.5 credit in BR=1/ BR=2]");
     expect(status("0.5 credit in BR=1/ BR=2", "PHL100Y1")).toBe("unknown");

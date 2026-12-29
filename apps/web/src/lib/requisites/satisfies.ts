@@ -137,14 +137,16 @@ function coursesDone(node: ReqNode, completed: CompletedCourses): string[] {
 }
 
 function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: CreditWeights): ReqStatus {
-  const status = creditProgress(node.raw, Object.keys(completed), weights)?.status ?? "unknown";
+  const progress = (used?: ReadonlySet<string>) =>
+    creditProgress(node.raw, Object.keys(completed), weights, used, completed)?.status ?? "unknown";
+  const status = progress();
   const additional = isAdditional(node);
   const besides = node.besides ?? [];
   if (status === "unmet" || besides.length === 0) return status === "met" && additional ? "unknown" : status;
 
   const cost = (codes: readonly string[]) => creditsTowards(node.raw, codes, weights);
   const used = new Set(besides.flatMap((rule) => coursesUsed(rule, completed, cost)));
-  const alone = creditProgress(node.raw, Object.keys(completed), weights, used)!.status;
+  const alone = progress(used);
   // Without "additional", the calendar does not say if a course counts for both.
   if (!additional) return alone === status ? status : "unknown";
   if (alone !== "met") return alone;
