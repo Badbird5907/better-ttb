@@ -123,9 +123,21 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
     : result("review", [`Check your completed courses for ${reason}`], options);
 
   function check(node: ReqNode, concurrent: boolean): RuleResult {
+    if (node.type === "course" && node.timing === "concurrent") {
+      // An earlier pass cannot prove enrolment at the start of this offering.
+      const enrolled = context.planned.some(({ courseCode, sectionCode, previousYear }) =>
+        !previousYear && courseCode === node.code && (sectionCode === "Y" ||
+          sectionCode === (course.sectionCode === "S" ? "S" : "F")));
+      if (!enrolled) return result("missing", [`${node.code} concurrently with ${course.code}`], [node.code]);
+      return node.minGrade === undefined ? result("on-track")
+        : result("grade-pending", [`Check whether ${node.code} meets the ${node.minGrade}% minimum`]);
+    }
+    if (node.type === "course" && node.timing === "prior") concurrent = false;
     const projected = concurrent ? throughStart : earlier;
     const when = concurrent ? "before or concurrently with" : "before";
     if (node.type === "text") {
+      if (node.ifTaken && historyComplete && !node.ifTaken.some((code) =>
+        Object.hasOwn(completed, code) || context.planned.some((pin) => pin.courseCode === code))) return result("met");
       if (node.concurrentWith) return check(node.concurrentWith, true);
       if (node.condition === "permission" && context.permissions.has(course.code)) return result("met");
       return result("review", [node.text]);
@@ -165,7 +177,7 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
       // Express a common grade and deadline once for a list of alternatives.
       if (node.children.length > 1 && node.children.every(isCourseNode)) {
         const grade = node.children[0]!.minGrade;
-        if (node.children.every((child) => child.minGrade === grade && !Object.hasOwn(projected, child.code))) {
+        if (node.children.every((child) => !child.timing && child.minGrade === grade && !Object.hasOwn(projected, child.code))) {
           const mark = grade === undefined ? "" : ` with at least ${grade}%`;
           const options = node.children.map((child) => child.code);
           return gap(`one of ${options.join(", ")}${mark} ${when} ${course.code}`, options);

@@ -1,6 +1,8 @@
 import type { Course } from "@better-ttb/shared";
 
+import { scopeProgram } from "./admission-notes";
 import {
+  collectCourseCodes,
   containsStructuralLeaf,
   containsTextLeaf,
   isGroupNode,
@@ -14,7 +16,7 @@ import { facultyFor } from "./audience";
 import { CODE, CODE_LIST } from "./codes";
 import type { RequisiteGraph } from "./graph";
 import { offeringNotes } from "./offering-notes";
-import { parseRequisite } from "./parse";
+import { CONDITIONAL_FALLBACK, parseRequisite } from "./parse";
 import { EQUIVALENT, PERMISSION } from "./patterns";
 import { prerequisiteExemptions } from "./statements";
 
@@ -52,12 +54,32 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
       corequisitesText: kind === "prereq" && !exempt ? info?.corequisitesText : null,
     });
     let root = parsed.root;
+    if (kind === "coreq" && root) {
+      if (notes.concurrentOnly.size) root = mapCourses(root, (item) =>
+        notes.concurrentOnly.has(item.code) ? { ...item, timing: "concurrent" } : item);
+      const fallback = root.type === "text" && root.text.match(CONDITIONAL_FALLBACK);
+      if (fallback && root.type === "text") {
+        const code = fallback[1]!;
+        root = { type: "or", children: [
+          { type: "course", code, timing: "concurrent" },
+          { type: "and", children: [{ type: "course", code, timing: "prior" }, root] },
+        ] };
+      }
+    }
     if (kind === "prereq") {
       const possible = parsed.notes.filter((line) =>
         /\b(?:additional (?:[\w-]+ )?prerequisite requirements|additional prerequisites may be required|portfolio submission may be required)\b/i.test(line),
       );
-      root = withClauses(root, "or", notes.alternatives);
-      root = withClauses(root, "and", [...notes.mandatory, ...possible]);
+      const alternatives: ReqNode[] = [];
+      const mandatory: ReqNode[] = [];
+      for (const note of notes.admissions) {
+        if ("audience" in note) {
+          if (root) root = scopeProgram(root, note);
+        } else if (note.kind === "alternative") alternatives.push(note.rule);
+        else mandatory.push(note.rule);
+      }
+      root = withClauses(root, "or", notes.alternatives, alternatives);
+      root = withClauses(root, "and", [...notes.mandatory, ...possible], mandatory);
       if (root && notes.alongside.size) root = alongsideOptions(root, notes.alongside);
       if (root && exempt) root = { type: "or", children: [{ ...root, exceptFaculties }] };
     }
@@ -68,7 +90,12 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
     const confidence = containsTextLeaf(root)
       ? (containsStructuralLeaf(root) ? "partial" : "none")
       : parsed.confidence;
-    return { ...parsed, root, confidence, notes: [...new Set(details)] };
+    const added = kind === "prereq" && notes.admissions.length ? collectCourseCodes(root) : [];
+    return {
+      ...parsed, root, confidence, notes: [...new Set(details)],
+      ruleCodes: [...new Set([...parsed.ruleCodes, ...added])],
+      courseCodes: [...new Set([...parsed.courseCodes, ...added])],
+    };
   }
 
   const prereq = read("prereq", info?.prerequisitesText);
@@ -81,9 +108,10 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
   };
 }
 
-function withClauses(root: ReqNode | null, type: "and" | "or", clauses: string[]): ReqNode | null {
-  if (clauses.length === 0) return root;
+function withClauses(root: ReqNode | null, type: "and" | "or", clauses: string[], rules: ReqNode[]): ReqNode | null {
+  if (!clauses.length && !rules.length) return root;
   const items = [...new Set(clauses)].map((text): ReqNode => ({ type: "text", text }));
+  items.push(...rules);
   if (root) items.unshift(root);
   return items.length === 1 ? items[0]! : { type, children: items };
 }
@@ -136,6 +164,7 @@ function annotate(node: ReqNode): ReqNode {
   return { ...node, children };
 }
 
+const SHARED_INSTRUCTOR = new RegExp(`with the same instructor as (${CODE_LIST}), .+ must provide a plan\\b`, "i");
 const CONCURRENT_PERMISSION = new RegExp(`^(${CODE_LIST}) as co-?requisites? with (permission)\\.?$`, "i");
 const CONCURRENT_ALTERNATIVE = new RegExp(`^students without these prerequisites .* if they are concurrently enrolled in (${CODE_LIST})\\.?$`, "i");
 const WITH_PERMISSION = new RegExp(`^(${CODE}) (?:may be|is) acceptable with (permission.*)$`, "i");
@@ -148,6 +177,8 @@ const APPROVER = /^(?:(?:with|by|the) )?(?:[\w’'-]+ ){0,3}(?:instructor|chair|
 
 /** Only an explicit permission clause may be satisfied by self-report. */
 function prose(text: string): ReqNode {
+  const projects = text.match(SHARED_INSTRUCTOR)?.[1]?.match(new RegExp(CODE, "g"));
+  if (projects) return { type: "text", text, condition: "review", ifTaken: projects };
   const concurrent = text.match(CONCURRENT_PERMISSION);
   if (concurrent) {
     const concurrentWith = parseRequisite(concurrent[1]).root;

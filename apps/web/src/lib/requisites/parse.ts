@@ -245,7 +245,7 @@ function dropCourse(root: ReqNode, code: string, after: readonly string[]): ReqN
     if (course.code !== code) return course;
     return after.length === 0
       ? { type: "text", text: "" }
-      : { type: "or", children: [course, ...after.map((done): ReqNode => ({ type: "course", code: done }))] };
+      : { type: "or", children: [course, ...after.map((done): ReqNode => ({ type: "course", code: done, timing: "prior" }))] };
   });
 }
 
@@ -297,8 +297,8 @@ function withRulesBeside(
 }
 
 // "A or another course if A is complete" needs the other course precisely
-// when A is already on the transcript. We cannot distinguish a concurrent A.
-const CONDITIONAL_FALLBACK = new RegExp(`^(${CODE}) or [^;]+ if \\1 (?:is (?:already )?complete|has been completed)\\.?$`, "i");
+// when A is already on the transcript. Only the offering check has a plan.
+export const CONDITIONAL_FALLBACK = new RegExp(`^(${CODE}) or [^;]+ if \\1 (?:is (?:already )?complete|has been completed)\\.?$`, "i");
 
 /** Parses one rule. Text whose brackets do not match stays as written, after any opening total. */
 function parseRule(text: string): ReqNode {
