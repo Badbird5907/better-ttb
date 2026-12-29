@@ -211,7 +211,9 @@ describe("text outside paragraphs and lists", () => {
     const list = "<ol><li>A maximum of 1.0 credit may be taken from: DRE350H5, DRE352H5.</li></ol>";
     expect(clausesOf(`<p>CIN101H5</p><div><strong>Notes:</strong><br />${list}</div>`).map((clause) => clause.advisory))
       .toEqual([false, true, true]);
-    expect(clausesOf(`<p>CIN101H5</p><div>${list}</div>`)[1]!.advisory).toBe(false);
+    // A maximum is optional even without the Notes heading.
+    expect(clausesOf(`<p>CIN101H5</p><div>${list}</div>`)[1]!.advisory).toBe(true);
+    expect(clausesOf(`<p>CIN101H5</p><div>${list.replace("maximum", "minimum")}</div>`)[1]!.advisory).toBe(false);
   });
 
   it("adds no row for a heading tag or an empty wrapper (ASSPE0509)", () => {

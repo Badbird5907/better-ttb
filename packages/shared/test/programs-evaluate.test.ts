@@ -641,7 +641,8 @@ describe("calendar wording, from the page to the result", () => {
     ],
     [
       "ASSPE1388",
-      "<p>3. Up to 1.0 credit may be taken from list 2:<br />MGY440H1, MGY480Y1/ one or both of (MGY481H1 and MGY482H1), " +
+      // The full page caps list 2 within a larger choice. Test just its options here.
+      "<p>3. 1.0 credit from list 2:<br />MGY440H1, MGY480Y1/ one or both of (MGY481H1 and MGY482H1), " +
         "BCH428H1, BCH440H1, CSB472H1, BCH448H1, EEB460H1</p>",
       "MGY481H1",
       "MGY481H1 BCH448H1",

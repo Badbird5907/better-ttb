@@ -129,3 +129,67 @@ describe("course descriptions and advice", () => {
     expect(JSON.stringify(clause(text).req)).toContain('"kind":"text"');
   });
 });
+
+describe("credit ceilings", () => {
+  it.each([
+    ["ASMIN2750", "Up to 1.0 credit from Cognate Courses: SMC219Y1, SMC229H1"],
+    ["ASSPE1389", "Up to 1.0 credit may be taken from list 2: MGY360H1, MGY420H1"],
+    ["ERMAJ2070", "ROP/Project courses: Maximum 2.0 credits:"],
+    ["ERSPE2364", "Up to 1.0 credit may be taken from the following biology-related courses: GGR227H5 or GGR305H5."],
+    ["ASMAJ1944", "At most a 0.5 credit from PHY407H1 and PHY408H1 can be used to satisfy Physics Major program requirements."],
+  ])("does not score the maximum as a target in %s", (_, text) => {
+    expect(clause(text)).toMatchObject({ advisory: true, req: null, credits: null });
+  });
+
+  it("keeps the full target and leaves undefined cognates for review (ASMAJ0338)", () => {
+    const text = "6.5 additional PRT credits, of which up to 1.0 credit may be taken from: SPA courses at any level, LAS courses at any level, or cognate course offerings in EUR, GGR, HIS, POL.";
+    expect(clause(text)).toMatchObject({ credits: 6.5, req: { kind: "text" } });
+    expect(progress(text, "SPA100Y1").status).toBe("unknown");
+  });
+
+  it.each([
+    ["ASMAJ2015", "1.0 credit from: POL101H1, POL106H1. A maximum of 0.5 credit may be substituted from the following first-year courses: POL191H1, POL192H1.", "POL101H1", "POL191H1", "POL192H1"],
+    ["ASSPE1253", "2nd year elective courses: 1.0 credit from ESS224H1, ESS261H1; up to 0.5 credit of this requirement can be satisfied by taking one of the following ethics courses: IMC200H1 / INS201Y1", "ESS224H1", "IMC200H1", "INS201Y1"],
+  ])("limits the substitutes within the required amount in %s", (_, text, ordinary, first, second) => {
+    expect(clause(text).credits).toBe(1);
+    expect(progress(text, first + " " + second).earnedCredits).toBe(0.5);
+    expect(progress(text, ordinary + " " + first).status).toBe("met");
+  });
+
+  it("links a maximum from the notes to the choice above (ERMIN0797)", () => {
+    const rows = parse("3.0 credits from any remaining CIN courses at the 200 level or above, VCC205H5, VCC334H5.",
+      "Notes:", "A maximum of 1.0 credit may be taken from: DRE350H5, DRE352H5, FRE393H5.").sections[0]!.clauses;
+    expect(rows[0]?.req).toMatchObject({ limit: { credits: 1, courses: ["DRE350H5", "DRE352H5", "FRE393H5"] } });
+    expect(rows[2]?.advisory).toBe(true);
+  });
+
+  it("can earn the entire amount from list 1 (ASSPE1389)", () => {
+    const completion = parse("2.5 credits from Microbiology Lists 1 and 2, distributed as follows:",
+      "At least 1.5 credits must be taken from list 1: MGY428H1, MGY440H1, MGY441H1, MIJ485H1, BCH449H1",
+      "Up to 1.0 credit may be taken from list 2: MGY360H1, MGY420H1, MGY425H1");
+    const program = { id: "ASSPE1389", completion } as DegreeProgram;
+    const check = (...codes: string[]) => evaluateProgram(program, Object.fromEntries(codes.map((code) => [code, null])), new Set());
+    expect(check("MGY428H1", "MGY440H1", "MGY441H1", "MIJ485H1", "BCH449H1")).toMatchObject({ metClauses: 1, totalClauses: 1, earnedCredits: 2.5 });
+    expect(check("MGY428H1", "MGY440H1", "MGY360H1", "MGY420H1", "MGY425H1").earnedCredits).toBe(2);
+  });
+
+  it("keeps a total spread over two capped lists, even on separate rows (ASFOC1689T)", () => {
+    const rules = "Up to 0.5 credits from CSC301H1, CSC302H1 (if not taken in list 3) Up to 1.0 credits from CSC404H1, CSC413H1";
+    const rows = parse("1.0 credits including:", rules).sections[0]!.clauses;
+    expect(rows[0]?.req).toMatchObject({ kind: "chooseCredits", credits: 1, limit: { credits: 0.5 } });
+    expect(rows[1]?.advisory).toBe(true);
+    expect(progress("1.0 credits including: " + rules, "CSC404H1 CSC413H1").status).toBe("met");
+    expect(progress("1.0 credits including: " + rules, "CSC301H1 CSC302H1").status).toBe("partial");
+  });
+});
+
+it("limits only the second numbered list (ASSPE0608)", () => {
+  const text = "2.0 credits to be selected from lists 1 and 2 (students can only use at a maximum 1.0 credit from list (2), the practice oriented courses, to fulfill program completion requirements): (1) ACT350H1, ACT371H1, ACT460H1, STA314H1, and (2) ACT372H1, ACT470H1, ACT473H1, ACT475H1.";
+  expect(progress(text, "ACT350H1 ACT371H1 ACT372H1 ACT470H1").status).toBe("met");
+  expect(progress(text, "ACT372H1 ACT470H1 ACT473H1 ACT475H1").earnedCredits).toBe(1);
+});
+
+it("keeps a conditional credit requirement that starts with a maximum (ASMIN1778)", () => {
+  const text = "Up to 1.5 credits from the following courses, up to a total of 4.0 credits to complete the minor program. Students who complete ANT203Y1 need to take 1.0 credit, and students who take ANT204H1 or ANT207H1 need to take 1.5 credits, from the following: ANT331H1, ANT334H1, ANT336H1.";
+  expect(clause(text)).toMatchObject({ advisory: false, req: { kind: "text" }, credits: null });
+});
