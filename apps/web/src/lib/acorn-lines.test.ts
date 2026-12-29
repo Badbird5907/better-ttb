@@ -104,6 +104,11 @@ describe("pasted lines whose course isn't recognised", () => {
     ["CSC148H1 F LEC0101\nTUT0101 MAT13 F", ["CSC148H1 F LEC0101"]],
     // Without a time in front of it, this can be a graduate course.
     ["CSC148H1 F LEC0101\nTUT0101 CSC2515", ["CSC148H1 F LEC0101"]],
+    // Graduate stems from the Arts & Science calendar can follow a meeting.
+    ["CSC148H1 F TUT0101\nTue 10-12 BA 1130 CSC2221 LEC0101", ["CSC148H1 F TUT0101"]],
+    ["CSC148H1 F TUT0101\nLEC0101 Tue 10-12 BA1130 MGT2056", ["CSC148H1 F TUT0101"]],
+    ["CSC148H1 F TUT0101\nLEC0101 Tue 10-12 CSC2414", ["CSC148H1 F TUT0101"]],
+    ["CSC148H1 F TUT0101\nTue 10-12 BA 1130 CCT1140 LEC0101", ["CSC148H1 F TUT0101"]],
     // The section on the line after it belongs to the skipped course too.
     ["CSC148H1 F LEC0101\nMAT13Y1 Y\nTUT0101", ["CSC148H1 F LEC0101"]],
   ])("skips the line with a warning instead of giving its sections away: %s", (text, found) => {
@@ -139,6 +144,21 @@ describe("pasted lines whose course isn't recognised", () => {
   ])("still continues a course with lines of only sections, times and rooms: %s", (text) => {
     expect(read(text)).toEqual({ found: ["CSC148H1 F LEC0101 TUT0101"], warnings: [] });
   });
+});
+
+describe("compact days before hours", () => {
+  it.each(["MWFS1-3", "MWF10 S1-3", "MS9-11", "MWFS1", "RT2"])(
+    "keeps Saturday and other meeting days in %s",
+    (days) => {
+      const utm = course("CSC110Y5", "F", "Foundations of Computer Science 1", "PRA0108", "LEC0102");
+      const { entries, warnings } = matchAcornTimetable(
+        `CSC110Y5 F\nPRA0108 F3-5\nLEC0102 ${days}`,
+        [utm],
+      );
+      expect(entries[0]?.pin.chosen).toEqual({ PRA: "PRA0108", LEC: "LEC0102" });
+      expect(warnings).toEqual([]);
+    },
+  );
 });
 
 describe("words after a section", () => {
@@ -243,9 +263,15 @@ describe("codes without their last characters", () => {
   it.each([
     // The Y against the digits is the credit. The letter after it is the term.
     ["ANT491Y F LEC0101", "ANT491Y1 F LEC0101"],
+    ["ANT491 Y F LEC0101", "ANT491Y1 F LEC0101"],
+    ["ANT 491 Y 1 F LEC0101", "ANT491Y1 F LEC0101"],
+    ["ABP106 Y S LEC0101", "ABP106Y1 S LEC0101"],
+    ["ABP106Y 1 S LEC0101", "ABP106Y1 S LEC0101"],
+    ["ANT491 Y LEC0101", "ANT491Y1 Y LEC0101"],
     ["ANT491Y Y LEC0101", "ANT491Y1 Y LEC0101"],
     ["ANT100Y LEC0101 TUT0101", "ANT100Y1 Y LEC0101 TUT0101"],
     ["ANT100 Y LEC0101 TUT0101", "ANT100Y1 Y LEC0101 TUT0101"],
+    ["CSC A08 H 3 F LEC01", "CSCA08H3 F LEC01"],
     ["CSCA08H F LEC01", "CSCA08H3 F LEC01"],
     ["CSC108H S LEC0101", "CSC108H1 S LEC0101"],
     ["CDP1000 F LEC0101", "CDP1000H F LEC0101"],
