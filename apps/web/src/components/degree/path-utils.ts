@@ -1,13 +1,10 @@
 import { courseLevel, type SectionCode } from "@better-ttb/shared";
 
-import { groupLabel, isGroupNode, type ReqNode } from "@/lib/requisites/ast";
-import type { CreditWeights } from "@/lib/requisites/credits";
-import { creditWeights, descendants, type RequisiteGraph } from "@/lib/requisites/graph";
-import {
-  evaluateReq,
-  type CompletedCourses,
-  type ReqStatus,
-} from "@/lib/requisites/satisfies";
+import { isGroupNode, type ReqNode } from "@/lib/requisites/ast";
+import { evaluateEligibility } from "@/lib/requisites/eligibility";
+import type { EligibilityContext, EligibilityStatus } from "@/lib/requisites/eligibility-types";
+import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { audienceLabel, groupHeading, linkedOfferings, ruleStatus, type RuleCheck } from "@/components/course/rule-view";
 
 /**
  * Pure helpers behind {@link import("./course-path-view").CoursePathView}.
@@ -47,7 +44,9 @@ export function flattenRequirementRows(root: ReqNode | null): RequirementRow[] {
 }
 
 function spliceAnd(node: ReqNode): ReqNode[] {
-  return node.type === "and" && node.label === undefined ? node.children : [node];
+  return node.type === "and" && !node.label && node.minAverage === undefined && !audienceLabel(node)
+    ? node.children
+    : [node];
 }
 
 function nodeKey(node: ReqNode): string {
@@ -65,7 +64,7 @@ function nodeKey(node: ReqNode): string {
 
 /** Inline label for a requirement row's alternatives ("One of", "2 of", …). */
 export function rowLabel(node: ReqNode): string | null {
-  return isGroupNode(node) ? groupLabel(node) : null;
+  return isGroupNode(node) ? groupHeading(node) : null;
 }
 
 /** Children to render inline for a group row; `null` for leaf rows. */
@@ -75,15 +74,14 @@ export function rowOptions(node: ReqNode): ReqNode[] | null {
 
 export function summarizeRows(
   rows: readonly RequirementRow[],
-  completed: CompletedCourses,
-  weights?: CreditWeights,
+  rule: RuleCheck,
 ): { total: number; satisfied: number; unverified: number } {
   let satisfied = 0;
   let unverified = 0;
 
   for (const row of rows) {
-    const status = evaluateReq(row.node, completed, weights);
-    if (status === "unknown") unverified += 1;
+    const status = ruleStatus(row.node, rule);
+    if (status === "review" || status === "grade-pending") unverified += 1;
     if (status === "met") satisfied += 1;
   }
 
@@ -116,104 +114,38 @@ export function levelLabel(level: number | null): string {
   return level === null ? "Other" : `${level}-level`;
 }
 
-const SECTION_LABELS: Record<SectionCode, string> = {
-  F: "Fall",
-  S: "Winter",
-  Y: "Full year",
-};
-
-export function sectionLabel(sectionCode: SectionCode | null): string | null {
-  return sectionCode === null ? null : (SECTION_LABELS[sectionCode] ?? null);
-}
-
 // ---------------------------------------------------------------------------
 // "After" zone
 // ---------------------------------------------------------------------------
 
-export type UnlockStatus =
-  /** Already takeable with the current completed list. */
-  | "ready"
-  /** Becomes takeable once the focus course is done — the interesting case. */
-  | "readyAfter"
-  /** Needs the focus course *and* the rest of the current timetable. */
-  | "readyAfterTerm"
-  /** Still needs other courses. */
-  | "blocked";
-
 export interface UnlockedCourse {
   code: string;
-  /** The hundreds level, such as 100 or 500, or `null` when the code does not say. */
+  sectionCode: SectionCode;
   level: number | null;
-  inCatalog: boolean;
-  status: UnlockStatus;
+  status: EligibilityStatus;
 }
 
-const UNLOCK_RANK: Record<UnlockStatus, number> = {
-  readyAfter: 0,
-  readyAfterTerm: 1,
-  ready: 2,
-  blocked: 3,
+const UNLOCK_RANK: Record<EligibilityStatus, number> = {
+  "on-track": 0,
+  met: 1,
+  "grade-pending": 2,
+  review: 3,
+  missing: 4,
+  "none-listed": 5,
 };
 
-/**
- * Direct dependents of `code` (courses listing it as a prerequisite), annotated
- * with whether finishing `code` is the last thing standing between the student
- * and that course.
- *
- * `inProgress` (the active timetable's pinned courses) adds one more tier: a
- * course that needs the focus course *and* something else you are already
- * taking this term is reported as `readyAfterTerm` rather than `blocked`.
- */
+/** Check both requirements for the actual dependent offering, including the term of each pin. */
 export function computeUnlockedCourses(
   graph: RequisiteGraph,
   code: string,
-  completed: CompletedCourses,
-  inProgress: readonly string[] = [],
+  context: EligibilityContext,
 ): UnlockedCourse[] {
-  const dependents = descendants(graph, code, {
-    depth: 1,
-    kinds: ["prereq"],
-  });
-
-  const withFocus: Record<string, number | null> = { ...completed };
-
-  if (!Object.prototype.hasOwnProperty.call(withFocus, code)) {
-    withFocus[code] = null;
-  }
-
-  const withTerm: Record<string, number | null> = { ...withFocus };
-
-  for (const pinned of inProgress) {
-    if (!Object.prototype.hasOwnProperty.call(withTerm, pinned)) {
-      withTerm[pinned] = null;
-    }
-  }
-
-  const hasTerm = Object.keys(withTerm).length > Object.keys(withFocus).length;
-
-  const weights = creditWeights(graph);
-  const unlocked: UnlockedCourse[] = [];
-
-  for (const dependent of dependents) {
-    const node = graph.nodes.get(dependent);
-    const root = node?.requisites.prereq?.root ?? null;
-    const before: ReqStatus = evaluateReq(root, completed, weights);
-    const after: ReqStatus = evaluateReq(root, withFocus, weights);
-
-    unlocked.push({
-      code: dependent,
-      level: courseLevel(dependent),
-      inCatalog: node?.inCatalog ?? false,
-      status:
-        before === "met"
-          ? "ready"
-          : after === "met"
-            ? "readyAfter"
-            : hasTerm && evaluateReq(root, withTerm, weights) === "met"
-              ? "readyAfterTerm"
-              : "blocked",
-    });
-  }
+  const unlocked = linkedOfferings(graph, code, context).map((course) => ({
+    code: course.code,
+    sectionCode: course.sectionCode,
+    level: courseLevel(course.code),
+    status: evaluateEligibility(course, graph, context).status,
+  }));
 
   unlocked.sort((a, b) => {
     const rank = UNLOCK_RANK[a.status] - UNLOCK_RANK[b.status];

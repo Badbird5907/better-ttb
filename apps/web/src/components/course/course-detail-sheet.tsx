@@ -26,6 +26,7 @@ import { formatCredits } from "@/lib/credits";
 import { DEMO_MODE } from "@/lib/demo/mode";
 import buildings from "@/data/buildings.json";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
+import { useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { BREADTH_NAMES, isBreadthCategory } from "@/lib/degree/breadth";
 import {
@@ -77,6 +78,9 @@ import {
 import { ProfRating } from "@/components/prof-rating";
 import { MiniPrereqTree } from "./mini-prereq-tree";
 import { ExclusionsView } from "./exclusions-view";
+import { EligibilitySettings } from "./eligibility-settings";
+import { EligibilitySummary } from "./eligibility-summary";
+import { checkCourse } from "./rule-view";
 import { RequisiteView } from "./requisite-view";
 
 interface BuildingRecord {
@@ -282,6 +286,11 @@ export function CourseDetailBody({
   const divisionalEnrolmentIndicators = useCatalogStore(
     (state) => state.divisionalEnrolmentIndicators,
   );
+  const context = useEligibilityContext();
+  const check = React.useMemo(
+    () => graph && checkCourse(course, graph, context),
+    [course, graph, context],
+  );
   const info = course.cmCourseInfo;
   const breadths = getCourseBreadthCodes(course);
   const electives = getEngineeringElectives(course);
@@ -306,22 +315,29 @@ export function CourseDetailBody({
         />
       </section>
 
-      <div className="grid gap-3 md:grid-cols-2">
+      {check && (
+        <section className="space-y-3">
+          <EligibilitySummary check={check} />
+          <EligibilitySettings
+            courseCode={course.code}
+            allowPermission={check.requirements.permission}
+          />
+        </section>
+      )}
+
+      <div key={`requisites:${courseKeyValue}`} className="grid gap-3 md:grid-cols-2">
         <RequisiteView
           title="Prerequisites"
           html={info?.prerequisitesText ?? null}
-          courseCode={course.code}
           kind="prereq"
-          corequisitesText={info?.corequisitesText}
-          graph={graph}
+          check={check}
           onOpenCourse={onOpenCourse}
         />
         <RequisiteView
           title="Corequisites"
           html={info?.corequisitesText ?? null}
-          courseCode={course.code}
           kind="coreq"
-          graph={graph}
+          check={check}
           onOpenCourse={onOpenCourse}
         />
         <ExclusionsView
@@ -334,9 +350,8 @@ export function CourseDetailBody({
         <RequisiteView
           title="Recommended preparation"
           html={info?.recommendedPreparation ?? null}
-          courseCode={course.code}
           kind="recprep"
-          graph={graph}
+          check={check}
           onOpenCourse={onOpenCourse}
         />
       </div>
@@ -345,10 +360,10 @@ export function CourseDetailBody({
         <CourseHistoryPanel key={courseKeyValue} course={course} />
       )}
 
-      {graph && (
+      {check && (
         <MiniPrereqTree
-          code={course.code}
-          graph={graph}
+          key={`tree:${courseKeyValue}`}
+          check={check}
           onOpenCourse={onOpenCourse}
         />
       )}

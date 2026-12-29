@@ -1,6 +1,6 @@
 import { usePostHog } from "@posthog/react";
 import { createFileRoute } from "@tanstack/react-router";
-import type { DegreeProgram } from "@better-ttb/shared";
+import type { DegreeProgram, SectionCode } from "@better-ttb/shared";
 import { Plus } from "lucide-react";
 import * as React from "react";
 
@@ -174,12 +174,12 @@ function DegreePlanner({ home }: { home: Faculty }) {
     setFocusProgramId(null);
   }, [focusProgramId, selectedIds, loading]);
 
-  const [focusCode, setFocusCode] = React.useState<string | null>(null);
+  const [focus, setFocus] = React.useState<{ code: string; sectionCode?: SectionCode | undefined } | null>(null);
 
   const openCourse = React.useCallback(
-    (code: string) => {
+    (code: string, sectionCode?: SectionCode) => {
       posthog.capture("degree_course_opened", { course_code: code });
-      setFocusCode(code);
+      setFocus({ code, sectionCode });
     },
     [posthog],
   );
@@ -293,10 +293,11 @@ function DegreePlanner({ home }: { home: Faculty }) {
         )}
 
         <PathSheet
-          code={focusCode}
+          code={focus?.code ?? null}
+          sectionCode={focus?.sectionCode}
           courses={courseCatalog?.courses ?? null}
           onOpenCourse={openCourse}
-          onClose={() => setFocusCode(null)}
+          onClose={() => setFocus(null)}
         />
 
         <MobileNav />
@@ -499,13 +500,15 @@ function AddProgramPopover({
 
 function PathSheet({
   code,
+  sectionCode,
   courses,
   onOpenCourse,
   onClose,
 }: {
   code: string | null;
+  sectionCode: SectionCode | undefined;
   courses: React.ComponentProps<typeof CoursePathView>["courses"] | null;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
   onClose: () => void;
 }): React.ReactElement {
   return (
@@ -521,7 +524,7 @@ function PathSheet({
         <SheetHeader className="border-b pb-3">
           <SheetTitle>{code ?? "Course path"}</SheetTitle>
           <SheetDescription>
-            What you need before this course, and what it unlocks after.
+            Check prerequisites, corequisites and courses that list this course.
           </SheetDescription>
         </SheetHeader>
 
@@ -538,6 +541,7 @@ function PathSheet({
           ) : (
             <CoursePathView
               code={code}
+              sectionCode={sectionCode}
               courses={courses}
               onOpenCourse={onOpenCourse}
               className="p-4"
