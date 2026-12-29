@@ -30,17 +30,36 @@ export type BreadthCredits = Record<BreadthCategory, number>;
 export interface BreadthIndex {
   /** Course code -> its categories. Empty means it has none. */
   listed: ReadonlyMap<string, readonly BreadthCategory[]>;
+  /**
+   * Listed courses whose category is only this year's. The one that counts is
+   * the one from the year the course was taken, so the student can change it.
+   */
+  changeable?: ReadonlySet<string>;
+  /** Half credits under two categories, though they only count toward one. */
+  eitherOr?: ReadonlyMap<string, readonly BreadthCategory[]>;
   /** Catalog weights override the H/Y convention, including zero-credit courses. */
   weights?: ReadonlyMap<string, number>;
   /** Subject -> the category nearly all of its courses are in, if there is one. */
   usual: ReadonlyMap<string, BreadthCategory>;
 }
 
-/** What the student says about courses missing from this year's timetable. */
-export type BreadthAssignments = Readonly<Record<string, BreadthCategory | 0>>;
+/** One category, two for a full credit split between them, or 0 for none. */
+export type BreadthAnswer =
+  | BreadthCategory
+  | 0
+  | readonly [BreadthCategory, BreadthCategory];
+
+/** What the student says about courses the timetable can't settle. */
+export type BreadthAssignments = Readonly<Record<string, BreadthAnswer>>;
 
 export function isBreadthCategory(value: unknown): value is BreadthCategory {
   return BREADTH_CATEGORIES.some((category) => category === value);
+}
+
+export function isBreadthAnswer(value: unknown): value is BreadthAnswer {
+  return Array.isArray(value)
+    ? value.length === 2 && value.every(isBreadthCategory) && value[0] !== value[1]
+    : value === 0 || isBreadthCategory(value);
 }
 
 /** The calendar's own list wins; the timetable's tags cover what it leaves out. */
@@ -54,12 +73,21 @@ export function buildBreadthIndex(courses: readonly Course[]): BreadthIndex {
   const listed = new Map<string, readonly BreadthCategory[]>();
   const weights = new Map<string, number>();
   const conflicting = new Set<string>();
+  const eitherOr = new Map<string, readonly BreadthCategory[]>();
+  const changeable = new Set<string>();
 
   for (const course of courses) {
     const { code, maxCredit } = course;
     weights.set(code, maxCredit);
     const categories = courseBreadth(course);
     const previous = listed.get(code);
+
+    if (maxCredit < 1 && categories.length > 1) {
+      eitherOr.set(code, categories);
+    }
+    if (categories.length > 0 && isOnlyThisYears(course)) {
+      changeable.add(code);
+    }
     if (!previous?.length) {
       listed.set(code, categories);
     } else if (categories.length && previous.join() !== categories.join()) {
@@ -69,36 +97,62 @@ export function buildBreadthIndex(courses: readonly Course[]): BreadthIndex {
     }
   }
 
-  for (const code of conflicting) listed.delete(code);
-  return { listed, weights, usual: usualCategories(listed) };
+  for (const code of [...conflicting, ...eitherOr.keys()]) listed.delete(code);
+  return { listed, weights, changeable, eitherOr, usual: usualCategories(listed, weights) };
+}
+
+/**
+ * Codes whose subject says little about their category: x9x is where research,
+ * independent study and topics courses are numbered, and codes ending in 0 are
+ * taught abroad. Many have no category at all.
+ */
+const VARIED_CODE = /^[A-Z]{3}[2-4B-D]9\d|0$/;
+
+/**
+ * Whether the category is just the timetable's tag on a course that varies. An
+ * Arts & Science course has its category in the calendar if it has a fixed one.
+ * The other campuses' calendars never list one, so there only the kind of course
+ * tells.
+ */
+function isOnlyThisYears(course: Course): boolean {
+  const inCalendar = courseBreadth({ ...course, breadths: [] }).length > 0;
+
+  return (
+    !inCalendar &&
+    (course.faculty?.code === "ARTSC" ||
+      VARIED_CODE.test(course.code) ||
+      /\btopics?\b/i.test(course.name))
+  );
 }
 
 const MIN_COURSES_FOR_USUAL = 5;
 const MIN_SHARE_FOR_USUAL = 0.9;
 
+/** Courses with no category count against a subject's usual one. */
 function usualCategories(
   listed: BreadthIndex["listed"],
+  weights: ReadonlyMap<string, number>,
 ): Map<string, BreadthCategory> {
-  const bySubject = new Map<string, BreadthCategory[]>();
+  const bySubject = new Map<string, Array<readonly BreadthCategory[]>>();
 
   for (const [code, categories] of listed) {
     const subject = courseSubject(code);
 
-    if (subject && categories.length > 0) {
-      bySubject.set(subject, [...(bySubject.get(subject) ?? []), ...categories]);
+    if (subject && weights.get(code) !== 0 && !VARIED_CODE.test(code)) {
+      bySubject.set(subject, [...(bySubject.get(subject) ?? []), categories]);
     }
   }
 
   const usual = new Map<string, BreadthCategory>();
 
-  for (const [subject, categories] of bySubject) {
+  for (const [subject, courses] of bySubject) {
     const match = BREADTH_CATEGORIES.find(
       (category) =>
-        categories.filter((entry) => entry === category).length >=
-        categories.length * MIN_SHARE_FOR_USUAL,
+        courses.filter((categories) => categories.join() === String(category)).length >=
+        courses.length * MIN_SHARE_FOR_USUAL,
     );
 
-    if (match && categories.length >= MIN_COURSES_FOR_USUAL) {
+    if (match && courses.length >= MIN_COURSES_FOR_USUAL) {
       usual.set(subject, match);
     }
   }
@@ -115,16 +169,31 @@ export function breadthOf(
   index: BreadthIndex,
   assignments: BreadthAssignments,
 ): readonly BreadthCategory[] | undefined {
-  // Only infer a subject default for courses outside the catalog. A known
-  // course missing from "listed" has conflicting categories across terms.
-  const category =
-    assignments[code] ??
-    (index.weights?.has(code) ? undefined : index.usual.get(courseSubject(code) ?? ""));
+  const listed = index.listed.get(code);
+  const answer = assignments[code];
 
-  return (
-    index.listed.get(code) ??
-    (category === undefined ? undefined : category === 0 ? [] : [category])
-  );
+  if (listed && (answer === undefined || !index.changeable?.has(code))) {
+    return listed;
+  }
+
+  if (answer !== undefined) {
+    return answer === 0 ? [] : [answer].flat();
+  }
+
+  const guess = usualBreadth(code, index);
+
+  return guess && [guess];
+}
+
+/** A guess at the category of a course that isn't in the timetable. */
+export function usualBreadth(
+  code: string,
+  index: BreadthIndex,
+): BreadthCategory | undefined {
+  // A course in the timetable but not in "listed" is one it can't settle.
+  return index.listed.has(code) || index.weights?.has(code) || VARIED_CODE.test(code)
+    ? undefined
+    : index.usual.get(courseSubject(code) ?? "");
 }
 
 /** Credits a course adds to each category. */
@@ -180,8 +249,11 @@ export function helpfulCategories(credits: BreadthCredits): BreadthCategory[] {
 }
 
 export interface BreadthProgress {
+  /** Guessed categories count here and in `missing`. */
   credits: BreadthCredits;
   missing: number;
+  /** Whether nothing is missing even without the guesses. */
+  isMet: boolean;
   /** Courses with no known category. */
   unplaced: string[];
 }
@@ -192,6 +264,7 @@ export function evaluateBreadth(
   assignments: BreadthAssignments = {},
 ): BreadthProgress {
   let credits: BreadthCredits = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let known = credits;
   const unplaced: string[] = [];
 
   for (const code of codes) {
@@ -199,10 +272,21 @@ export function evaluateBreadth(
 
     if (categories === undefined) {
       unplaced.push(code);
-    } else {
-      credits = addBreadth(credits, code, categories, index.weights?.get(code));
+      continue;
+    }
+
+    const weight = index.weights?.get(code);
+    credits = addBreadth(credits, code, categories, weight);
+
+    if (assignments[code] !== undefined || usualBreadth(code, index) === undefined) {
+      known = addBreadth(known, code, categories, weight);
     }
   }
 
-  return { credits, missing: missingBreadth(credits), unplaced };
+  return {
+    credits,
+    missing: missingBreadth(credits),
+    isMet: missingBreadth(known) === 0,
+    unplaced,
+  };
 }

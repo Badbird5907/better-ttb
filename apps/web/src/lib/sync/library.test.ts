@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_LIBRARY,
+  LIBRARY_VERSION,
   NewerLibraryError,
   addToAccount,
   changesSince,
@@ -168,7 +169,7 @@ describe("normalizeLibrary", () => {
   });
 
   it("refuses data from a newer version of the app", () => {
-    expect(() => normalizeLibrary({ version: 2, plans: [] })).toThrow(NewerLibraryError);
+    expect(() => normalizeLibrary({ version: LIBRARY_VERSION + 1, plans: [] })).toThrow(NewerLibraryError);
   });
 });
 
