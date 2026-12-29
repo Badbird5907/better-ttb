@@ -180,3 +180,24 @@ describe("course sequences and links", () => {
     expect(isRuledOut(graph, "MAT244H1", new Set(["MAT244H5"]))).toBe(true);
   });
 });
+
+describe("missing closing brackets after a full-year alternative", () => {
+  const calculus = "(MAT148H1 (55%), MAT149H1 (55%)/ MAT137Y1(55%))/ (MAT158H1 (55%), MAT159H1 (55%)/ MAT157Y1(55%)";
+
+  it("accepts either full-year calculus course at the end of ECO206Y1's list", () => {
+    const raw = `(ECO101H1(70%), ECO102H1(70%))/ ECO100Y5(70%); ${calculus}`;
+    expect(status(raw, "ECO100Y5:70 MAT137Y1:55")).toBe("met");
+    expect(status(raw, "ECO100Y5:70 MAT157Y1:55")).toBe("met");
+    expect(status(raw, "ECO100Y5:70 MAT157Y1:54")).toBe("unmet");
+    expect(status(raw, "ECO100Y5:70 MAT158H1:55")).toBe("unmet");
+    expect(status(raw, "MAT157Y1:55")).toBe("unmet");
+  });
+
+  it("still requires the computer science course after ECO225H1's calculus choice", () => {
+    const raw = `(ECO101H1(63%), ECO102H1(63%))/ ECO105Y1(80%); ${calculus}; CSC108H1/ CSC110Y1/ CSC148H1`;
+    expect(status(raw, "ECO105Y1:80 MAT157Y1:55 CSC108H1")).toBe("met");
+    expect(status(raw, "ECO105Y1:80 MAT158H1:55 MAT159H1:55 CSC148H1")).toBe("met");
+    expect(status(raw, "ECO105Y1:80 MAT137Y1:55")).toBe("unmet");
+    expect(status(raw, "ECO105Y1:80 MAT157Y1:55")).toBe("unmet");
+  });
+});

@@ -135,7 +135,11 @@ function groupNumberedOptions(text: string): string {
 // A code cut short, as in "MAT (55%)", still marks where a course belongs.
 const GRADED = `(?:${CODE}|[A-Z]{3}(?=\\s*\\())(?:\\s*\\(\\s*\\d+\\s*%\\s*\\))?`;
 const SLASHED = `${GRADED}(?:\\s*/\\s*${GRADED})*`;
-const HALVES_OR_FULL = new RegExp(`\\(\\s*(${SLASHED}\\s*,\\s*${SLASHED})\\s*/\\s*(${GRADED})\\s*\\)`, "g");
+// The last choice sometimes lacks its closing bracket before a semicolon or the end.
+const HALVES_OR_FULL = new RegExp(
+  `\\(\\s*(${SLASHED}\\s*,\\s*${SLASHED})\\s*/\\s*(${GRADED})\\s*(?:\\)|(?=;|\\.?$))`,
+  "g",
+);
 
 /**
  * "(MAT148H1, MAT149H1/ MAT137Y1)". Read literally this needs MAT148H1 with
