@@ -8154,7 +8154,16 @@ function improveCoverage(
           if (!replacements.length) continue;
           const available = new Set([...before.claimed, ...replacements]);
           available.delete(remove);
-          const next = claimMatches(entry.req, available, completed, entry.upper ?? entry.cap);
+          const cap = entry.upper ?? entry.cap;
+          let next = claimMatches(entry.req, available, completed, cap);
+          // Replacing a year course may need a second half that counts
+          // toward the list but not the minimum. Try one exact fit.
+          if (next.earned < before.earned) {
+            const gap = round2(before.earned - next.earned);
+            const companion = codes.find((code) => !used.has(code) && !eligible(code) &&
+              weightOf(code, completed) === gap && matchingOption(entry.req, code));
+            if (companion) next = claimMatches(entry.req, new Set([...next.claimed, companion]), completed, cap);
+          }
           if (rankOf(next) < rankOf(before) || next.earned < before.earned) continue;
           claims.set(entry, next);
           const trial = owners();

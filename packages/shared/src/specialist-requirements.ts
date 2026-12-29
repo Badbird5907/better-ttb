@@ -68,8 +68,7 @@ function transcriptRules(row: ProgramClause, rows: ProgramClause[]): void {
     return;
   }
 
-  // The specialist publishes a two-credit rule. The major has a different limit.
-  const permission = row.text.match(/Students cannot take more than (2\.0) (?:credits|FCE) of the program-only courses without written permission from [^.]+\./);
+  const permission = row.text.match(/Students cannot take more than ([\d.]+) (?:credits?|FCE) of the program-only courses without written permission from [^.]+\./);
   if (!permission) return;
   const source = rows.find((r) => /"Program-Only" courses/.test(r.text));
   // A rotating list with no published range cannot be inferred from the level.
@@ -122,7 +121,6 @@ export function createSpecialistRules(codeList: string, codesIn: (text: string) 
   return (sections: ProgramReqSection[]): void => {
     sections.forEach(admissionRoutes);
     const rows = sections.flatMap((section) => section.clauses);
-    const major = rows.some((row) => /within the Major\./.test(row.text));
     const focus = rows.find((row) => /^This Focus is part of the .+ Specialist and begins with the requirements of First Year and of lines \d+-\d+ of Higher Years/.test(row.text));
     if (focus) requireCheck(focus);
 
@@ -150,7 +148,7 @@ export function createSpecialistRules(codeList: string, codesIn: (text: string) 
           }
           continue;
         }
-        const cap = row.text.match(research) ?? (!major && row.text.match(projects));
+        const cap = row.text.match(research) ?? row.text.match(projects);
         if (cap) {
           const courses = codesIn(cap[2]!);
           requireCheck(row, { kind: "coverage", maximum: true, credits: Number(cap[1]), courses, description: cap[0] });

@@ -72,7 +72,45 @@ describe("Portuguese major credit", () => {
   });
 });
 
+describe("major credit limits", () => {
+  it("counts only projects used toward the 2.0-credit limit in ASMAJ1160", () => {
+    const subject = program("ASMAJ1160");
+    const list = "PSY100H1 PSY201H1 PSY210H1 PSY220H1 PSY260H1 PSY270H1 " +
+      "PSY312H1 PSY320H1 PSY304Y1 PSY405H1 PSY299Y1 BIO120H1";
+    const over = run(subject, list);
+    expect(over).toMatchObject({ earnedCredits: 7, percent: 99 });
+    expect(over.clauses["0.12"]!.status).toBe("unmet");
+    expect(run(subject, list + " PSY410H1").percent).toBe(100);
+  });
+
+  it("requires permission above 1.0 program-only credit anywhere on the ASMAJ1013 transcript", () => {
+    const subject = program("ASMAJ1013");
+    const list = "SOC100H1 SOC150H1 SOC201H1 SOC202H1 SOC204H1 SOC251H1 SOC252H1 " +
+      "SOC335H1 SOC348H1 SOC410H1 SOC205H1 SOC207H1 SOC212H1 SOC305H1";
+    expect(run(subject, list).percent).toBe(100);
+    const extra = list.replace("SOC305H1", "SOC317H1");
+    const over = run(subject, extra);
+    expect(over).toMatchObject({ earnedCredits: 7, percent: 99 });
+    expect(over.clauses["0.9"]!.status).toBe("unknown");
+    expect(run(subject, extra + " SOC305H1").percent).toBe(99);
+    expect(run(subject, extra, ["0.9"]).percent).toBe(100);
+  });
+});
+
 describe("minimums over selected courses", () => {
+  it("keeps both half courses for the ASMAJ0482 400-level minimum when PSL399Y1 is added", () => {
+    const subject = program("ASMAJ0482");
+    const list = "BIO120H1 BIO130H1 CHM135H1 CHM136H1 MAT135H1 MAT136H1 BCH210H1 BIO230H1 " +
+      "PSL300H1 PSL301H1 PSL372H1 PSL350H1 STA220H1 JPM300H1 PSL304H1 PSL404H1";
+    expect(run(subject, list).percent).toBe(100);
+    const added = run(subject, list + " PSL399Y1");
+    expect(added.percent).toBe(100);
+    expect(added.clauses["2.2"]!.matchedCourses).toEqual(["PSL304H1", "PSL404H1"]);
+    const short = run(subject, list.replace("PSL304H1", "PSL399Y1"));
+    expect(short).toMatchObject({ earnedCredits: 8, percent: 99 });
+    expect(short.clauses["2.2"]!.matchedCourses).toEqual(["PSL399Y1"]);
+  });
+
   it("keeps the 300- and 400-level minimums within numbers 5 and 6 in ASSPE0115", () => {
     const subject = program("ASSPE0115");
     const list = "INS201Y1 INS210Y1 INS300Y1 INS303H1 INS304H1 INS390H1 INS460H1 INS340Y1 INS310Y1 " +
