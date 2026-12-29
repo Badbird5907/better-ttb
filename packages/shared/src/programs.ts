@@ -907,6 +907,13 @@ const SUBSET_MARKER_RE = /^(?:including|of\s+which|which\s+must\s+include)\b/i;
 const FROM_FILLER_RE =
   /^(?:selected|chosen|taken|from|of|in|among|amongst|the|following|list|lists|groups?|courses?|total|these|below|credit|credits)\b/;
 
+/**
+ * "2.0 credits to be chosen among the FRE courses in Teaching and Learning:
+ * FRE325H5, ..." (ERSPE1092). The label only names the list after its colon, so
+ * it must not be read as a choice of any FRE course.
+ */
+const LIST_LABEL_RE = new RegExp(`^to be chosen [^:;()]*(?=:\\s*${COURSE_CODE_SOURCE})`);
+
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let buffer: string[] = [];
@@ -1008,6 +1015,12 @@ function tokenize(text: string): Token[] {
       if (filler) {
         if (lastToken.k !== "from") tokens.push({ k: "from" });
         i += filler[0].length;
+        continue;
+      }
+      const label = rest.match(LIST_LABEL_RE);
+      if (label) {
+        tokens.push({ k: "text", text: label[0] });
+        i += label[0].length;
         continue;
       }
     }

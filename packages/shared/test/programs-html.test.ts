@@ -358,4 +358,18 @@ describe("what a clause is worth", () => {
     expect(statuses(html, ...fre, "FRE352H5", "JFL389H5")).toEqual({ "0.0": "partial" });
     expect(statuses(html, ...fre, "JFL389H5", ...ltl)).toEqual({ "0.0": "partial" });
   });
+
+  it("comes from the listed courses when the list has a name (ERSPE1092)", () => {
+    const rule = "2.0 credits to be chosen among the <strong>FRE</strong> courses in Teaching and Learning";
+    const html =
+      `<p>3. ${rule}: ${link("FRE325H5")}, ${link("FRE352H5")}, ${link("FRE354H5")}; ` +
+      `${link("JFL389H5")}, ${link("JFL454H5")}; ${link("JLP388H5")} (formerly ${link("JFL388H5")})</p>`;
+    expect(creditsOf(html)).toEqual([2]);
+    expect(statuses(html, "FRE210H1", "FRE245H1", "FRE246H1", "FRE272H1")).toEqual({ "0.0": "unmet" });
+    expect(statuses(html, "FRE325H5", "FRE352H5", "FRE354H5", "FRE280H5")).toEqual({ "0.0": "partial" });
+    expect(statuses(html, "FRE325H5", "FRE352H5", "JFL389H5", "JLP388H5")).toEqual({ "0.0": "met" });
+    // Without a list the rule does mean any FRE course.
+    expect(statuses("<p>3. 2.0 credits to be chosen among FRE courses</p>", "FRE280H5", "FRE299Y5", "FRE281H5"))
+      .toEqual({ "0.0": "met" });
+  });
 });
