@@ -82,7 +82,8 @@ describe("published Mathematics Major requirements", () => {
   const catalog: ProgramCatalog = JSON.parse(
     readFileSync(new URL("../../../public/programs.json", import.meta.url), "utf8"),
   );
-  const major = catalog.programs.find((entry) => entry.id === "ASMAJ1165")!;
+  const shipped = catalog.programs.find((entry) => entry.id === "ASMAJ1165")!;
+  const major = { ...shipped, completion: parseCompletionRequirements(shipped.completion!.rawHtml) };
   const run = (...codes: string[]) =>
     evaluateProgram(
       major,
@@ -90,15 +91,13 @@ describe("published Mathematics Major requirements", () => {
       new Set(),
     );
 
-  it("ships the parser output and counts only the numbered requirements", () => {
-    expect(major.completion).toEqual(
-      parseCompletionRequirements(major.completion!.rawHtml),
-    );
+  it("ships the parser output and counts the program-wide minimum once", () => {
+    expect(shipped.completion).toEqual(major.completion);
     const progress = run("MAT135H1", "MAT136H1", "MAT223H1", "MAT224H1", "CSC401H1");
     expect(progress).toMatchObject({
       earnedCredits: 2,
       totalCredits: 7.5,
-      totalClauses: 7,
+      totalClauses: 8,
     });
     expect(progress.clauses["0.2"]).toMatchObject({
       status: "partial",
@@ -156,9 +155,9 @@ describe("published Mathematics Major requirements", () => {
       "MAT335H1",
       "MAT344H1",
     ];
-    expect(run(...base, "MAT363H1")).toMatchObject({ earnedCredits: 7, metClauses: 6 });
+    expect(run(...base, "MAT363H1")).toMatchObject({ earnedCredits: 7, metClauses: 7 });
     const full = run(...base, "MAT401H1");
-    expect(full).toMatchObject({ earnedCredits: 7.5, metClauses: 7, percent: 100 });
+    expect(full).toMatchObject({ earnedCredits: 7.5, metClauses: 8, percent: 100 });
     const claimed = Object.values(full.clauses).flatMap(
       (clause) => clause.matchedCourses,
     );
