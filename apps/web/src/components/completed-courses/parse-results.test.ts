@@ -144,6 +144,85 @@ describe("grades written before the credits", () => {
   });
 });
 
+// Lists kept by hand or by a GPA calculator can have the points of the 4.0 scale.
+describe("grade points beside the credits", () => {
+  const POINTS = [
+    ["A+", "4.0"], ["A", "4.0"], ["A-", "3.7"], ["B+", "3.3"], ["B", "3.0"], ["B-", "2.7"],
+    ["C+", "2.3"], ["C", "2.0"], ["C-", "1.7"], ["D+", "1.3"], ["D", "1.0"], ["D-", "0.7"],
+  ] as const;
+  const ROWS = [
+    "CSC207H1\tSoftware Design\t0.50\tLETTER\tPOINTS",
+    "CSC207H1\tSoftware Design\t0.50\tPOINTS\tLETTER",
+    "CSC207H1\tSoftware Design\tLETTER\t0.50\tPOINTS",
+    "CSC207H1\tSoftware Design\tLETTER\tPOINTS\t0.50",
+    "CSC207H1\tSoftware Design\tPOINTS\tLETTER\t0.50",
+    'CSC207H1,"Software Design",0.50,LETTER,POINTS',
+    "CSC207H1, Software Design, LETTER, 0.50, POINTS",
+    "| CSC207H1 | Software Design | 0.50 | LETTER | POINTS |",
+    "CSC207H1 - Software Design - LETTER - 0.50 - POINTS",
+    "CSC207H1 Software Design 0.50 LETTER POINTS",
+    "CSC207H1 0.50 LETTER (POINTS)",
+    "CSC207H1\nSoftware Design\n0.50\nLETTER\nPOINTS",
+  ];
+
+  describe.each(ROWS)("in rows like %s", (row) => {
+    const fill = (letter: string, points: string) =>
+      row.replace("LETTER", letter).replace("POINTS", points);
+
+    it("ticks a course with a passing letter", () => {
+      for (const [letter, points] of POINTS) {
+        // A spreadsheet shows 4.0 as 4.
+        for (const shown of [points, String(Number(points))]) {
+          expect(summary(fill(letter, shown))).toEqual([["CSC207H1", null, "passed"]]);
+          expect(ticked(fill(letter, shown))).toEqual(["CSC207H1"]);
+        }
+      }
+    });
+
+    it("doesn't tick one with an F", () => {
+      expect(ticked(fill("F", "0.0"))).toEqual([]);
+      expect(ticked(fill("F", "0"))).toEqual([]);
+    });
+  });
+
+  it.each([
+    "CSC207H1\tSoftware Design\t0.50\tPOINTS",
+    "CSC207H1\tSoftware Design\tPOINTS\t0.50",
+    "CSC207H1,Software Design,0.50,POINTS",
+  ])("reads points without a letter: %s", (row) => {
+    expect(summary(row.replace("POINTS", "3.3"))).toEqual([["CSC207H1", null, "passed"]]);
+    expect(summary(row.replace("POINTS", "0.0"))).toEqual([["CSC207H1", null, "failed"]]);
+  });
+
+  it.each([
+    "CSC207H1\tSoftware Design\t0.50\tMARK\tLETTER\tPOINTS",
+    "CSC207H1\tSoftware Design\t0.50\tPOINTS\tMARK\tLETTER",
+    "CSC207H1\tSoftware Design\t0.50\tPOINTS\tMARK",
+    "CSC207H1\tSoftware Design\tMARK\t0.50\tLETTER\tPOINTS",
+    "CSC207H1\tSoftware Design\tMARK\tLETTER\tPOINTS",
+    "CSC207H1\tSoftware Design\tMARK\tPOINTS",
+  ])("still reads the mark in %s", (row) => {
+    const read = (mark: string, letter: string, points: string) =>
+      summary(row.replace("MARK", mark).replace("LETTER", letter).replace("POINTS", points));
+    expect(read("84", "A-", "3.7")).toEqual([["CSC207H1", 84, "passed"]]);
+    expect(read("95", "A+", "4")).toEqual([["CSC207H1", 95, "passed"]]);
+    expect(read("41", "F", "0")).toEqual([["CSC207H1", 41, "failed"]]);
+  });
+
+  it("still takes a number under 10 for a mark when no letter says otherwise", () => {
+    for (const row of ["0.50\t5\tF", "0.50\t5\tF\tC", "0.50\t5", "0.50\t5\tC"]) {
+      expect(summary(`CSC207H1\tSoftware Design\t${row}`)).toEqual([["CSC207H1", 5, "failed"]]);
+    }
+  });
+
+  it("doesn't take the number in front of a title for a mark", () => {
+    const row = "FSC239Y5\t1.00\t(1) Introduction to Forensic Science";
+    expect(ticked(row)).toEqual(["FSC239Y5"]);
+    expect(summary(`${row}\t87`)).toEqual([["FSC239Y5", 87, "passed"]]);
+    expect(summary(`${row}\t41`)).toEqual([["FSC239Y5", 41, "failed"]]);
+  });
+});
+
 describe("extra courses", () => {
   // UTM: "Extra courses do not count towards the total number of credits required
   // for a degree ... but may be used to satisfy distribution, program [or]
@@ -295,6 +374,11 @@ describe("marks without a credit weight between tabs or spaces", () => {
     "CSC207H1 MARK/100",
     "CSC207H1 MARK/LETTER",
     "CSC207H1 (final MARK)",
+    "CSC207H1:0.50:MARK",
+    "CSC207H1\tSoftware Design\tMARK\tLEC0101",
+    "CSC207H1 Software Design MARK (LEC 0101)",
+    "CSC207H1, Software Design, MARK, TUT-0201",
+    "CSC207H1 Software Design MARK L0101",
   ])("reads %s", (format) => {
     const fill = (mark: string, letter: string) =>
       format.replace("MARK", mark).replace("LETTER", letter);
@@ -362,6 +446,9 @@ describe("marks without a credit weight between tabs or spaces", () => {
     "ENV237H1 Physics of the Changing Environment A",
     "CSC207H1 Fall 23",
     "MATA31H3 LEC 12",
+    "MATA31H3 LEC-12",
+    "MATA31H3 Section #12",
+    "MATA31H3 (Sec. 12)",
   ])("doesn't take a number or letter in the title or section for a grade: %s", (text) => {
     expect(ticked(text)).toEqual([text.slice(0, 8)]);
     expect(parse(text).courses[0]?.grade).toBeNull();
@@ -392,6 +479,12 @@ describe("marks without a credit weight between tabs or spaces", () => {
     ["CSC207H1 grade 41", 41],
     ["CSC207H1 (final grade 41)", 41],
     ["CSC207H1 LEC 12 41", 41],
+    ["CSC207H1 041", 41],
+    // A dash with spaces starts another column. The title can be cut short there.
+    ["CSC207H1 - first year - 41", 41],
+    ["CSC207H1 - Creative Pra - 41", 41],
+    ["CSC207H1 - Section - 41", 41],
+    ["CSC207H1 First-Year 41", 41],
   ])("still reads the mark in %s", (text, grade) => {
     expect(summary(text)).toEqual([["CSC207H1", grade, "failed"]]);
   });

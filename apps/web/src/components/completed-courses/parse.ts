@@ -73,7 +73,7 @@ const CODE_LIKE = new RegExp(
   "gi",
 );
 
-const CREDIT_WEIGHT = /(?:^|[\s,;|"(])(?:0\.\d{1,2}|1\.00?)(?=[\s,;|")]|$)/;
+const CREDIT_WEIGHT = /(?:^|[\s,;:|"(])(?:0\.\d{1,2}|1\.00?)(?=[\s,;:|")]|$)/;
 // Results from the regulations of all four faculties that give no credit, or
 // none yet. FL% and NC% count in the grade point average.
 const STATUS_OUTCOMES: Readonly<Record<string, CourseOutcome>> = {
@@ -93,6 +93,9 @@ const STATUS_OUTCOMES: Readonly<Record<string, CourseOutcome>> = {
 const LETTER_GRADE = /^[A-F][+-]?$/;
 const NUMBER = /^\d{1,3}(?:\.\d+)?%?$/;
 const PASS_MARK = 50;
+const LETTER_POINTS: Readonly<Record<string, number>> = { A: 4, B: 3, C: 2, D: 1, F: 0 };
+/** An A+ is 4.0 here, but 4.3 at some universities. */
+const MAX_POINTS = 4.3;
 
 const OUTCOME_RANK: Readonly<Record<CourseOutcome, number>> = {
   passed: 3,
@@ -386,26 +389,30 @@ function readResult(body: string): CourseResult {
     return readLine(firstLine(text)) ?? readCells(text) ?? graded(null);
   }
 
-  const before = text.slice(0, weight.index + weight[0].search(/\d/));
-  const after = text.slice(weight.index + weight[0].length);
+  const start = weight.index + weight[0].search(/\d/);
+  const end = weight.index + weight[0].length;
+  const before = text.slice(0, start);
+  // "(1) Introduction to Forensic Science" is a title, not a mark of 1.
+  const after = text.slice(end).replace(/^([^\w()]*)\(\d\)(?=\s+[A-Z]{2})/i, "$1");
   const [first = "", second = ""] = cellsOf(after);
-  const early = readEarlyColumns(before);
+  const columns = columnsBefore(before);
+  const early = readEarlyColumns(columns, letterIn([first, second]));
+  const settled = early?.question === "fall-or-failed" ? null : early;
 
   // In a list of code, title, grade, credits, a lone number after those is the
   // class average.
-  if (
-    early &&
-    early.question !== "fall-or-failed" &&
-    NUMBER.test(first) &&
-    !LETTER_GRADE.test(second)
-  ) {
-    return early;
+  if (settled && NUMBER.test(first) && !LETTER_GRADE.test(second)) {
+    return settled;
+  }
+  // In "F 0.0 0.50" the points of an F come first, and also look like credits.
+  if (Number(text.slice(start, end)) === 0 && isGradePoints(first)) {
+    return { grade: null, outcome: "failed" };
   }
 
   // Transcript rows run code, title, weight, mark, letter grade. The weight
   // anchors the mark, so numbers in titles and GPAs further on are ignored.
   return (
-    readColumns(after) ??
+    readColumns(after, columns, settled) ??
     readLine(firstLine(after)) ??
     early ??
     (before.includes("\t") ? null : readLine(firstLine(before))) ??
@@ -413,23 +420,30 @@ function readResult(body: string): CourseResult {
   );
 }
 
-/**
- * Reads a grade written before the credits. It has columns to itself, since a
- * title cut short can end in a number or in "Cr". A word like NCR can't be one.
- */
-function readEarlyColumns(before: string): CourseResult | null {
+/** Splits the text between a code and its credits at whatever comes before the credits. */
+function columnsBefore(before: string): string[] {
   const separator = /\t/.test(before)
     ? /[\t\n]/
     : /[,;|][\s"(]*$/.test(before)
       ? /[,;|]/
-      : "\n";
-  const columns = before.split(separator).filter((column) => column.trim() !== "");
+      : /\s[–—-]\s+$/.test(before)
+        ? /\s[–—-]\s/
+        : "\n";
 
+  return before.split(separator).filter((column) => column.trim() !== "");
+}
+
+/**
+ * Reads a grade written before the credits. It has columns to itself, since a
+ * title cut short can end in a number or in "Cr". A word like NCR can't be one.
+ * `letter` is the one after the credits.
+ */
+function readEarlyColumns(columns: readonly string[], letter?: string): CourseResult | null {
   const hasResult = (column: string) => {
     const cells = cellsOf(column);
 
     return (
-      cells.every(isResultCell) ||
+      (cells.every(isResultCell) && !cells.every((cell) => isGradePoints(cell, letter))) ||
       cells.some((cell) => cell in STATUS_OUTCOMES && !/^(?:FL|INC)$/.test(cell))
     );
   };
@@ -437,8 +451,15 @@ function readEarlyColumns(before: string): CourseResult | null {
   return readLine(columns.map((column) => (hasResult(column) ? column : "title")).join(" "));
 }
 
-/** Reads the columns that follow a credit weight, on one line or one per line. */
-function readColumns(after: string): CourseResult | null {
+/**
+ * Reads the columns that follow a credit weight, on one line or one per line.
+ * `early` is the result read from the columns before it, if any.
+ */
+function readColumns(
+  after: string,
+  before: readonly string[],
+  early: CourseResult | null,
+): CourseResult | null {
   const [first = "", second = ""] = cellsOf(after);
   const status = readStatus([first, second, ...cellsOf(firstLine(after))]);
 
@@ -446,13 +467,19 @@ function readColumns(after: string): CourseResult | null {
     return status;
   }
   if (first === "F") {
-    return { grade: null, outcome: "failed" };
+    return early?.outcome === "failed" ? early : { grade: null, outcome: "failed" };
+  }
+
+  const points = readGradePoints(after, before, early);
+
+  if (points) {
+    return points;
   }
   if (NUMBER.test(first)) {
     return graded(toGrade(first));
   }
   if (/^(?:EXT|XTR|X)$/.test(first)) {
-    return asExtra(graded(NUMBER.test(second) ? toGrade(second) : null));
+    return asExtra(graded(isMark(second) ? toGrade(second) : null));
   }
   if (/^[A-E][+-]?$/.test(first) && NUMBER.test(second)) {
     return graded(toGrade(second));
@@ -460,6 +487,48 @@ function readColumns(after: string): CourseResult | null {
 
   // Anything else, such as a title after the weight, isn't a result.
   return /^(?:P|PASS|AEG)$/.test(first) ? graded(null) : null;
+}
+
+/** Reads "0.50 B+ 3.3", "0.50 3.3 B+", "B+ 0.50 3.3" and "0.50 3.3", from the credits on. */
+function readGradePoints(
+  after: string,
+  before: readonly string[],
+  early: CourseResult | null,
+): CourseResult | null {
+  const [first = "", second = "", third = ""] = cellsOf(after);
+  const isAfterLetter = LETTER_GRADE.test(first);
+  const points = isAfterLetter ? second : first;
+  // An F before the credits is left out, since it can be the term.
+  const lettersBefore = before
+    .map((column) => cellsOf(column).join(" "))
+    .filter((cell) => /^[A-D][+-]?$/.test(cell));
+  const letter = letterIn([first, second, ...lettersBefore]);
+
+  // Nothing under 10 is the mark for a letter in front of it, whatever it counts.
+  if (isAfterLetter ? !NUMBER.test(points) || isMark(points) : !isGradePoints(points, letter)) {
+    return null;
+  }
+
+  const earned = Number(points) === 0 ? "F" : letter;
+  const mark = [second, third].find((cell) => isMark(cell) && isLetterFor(toGrade(cell), earned));
+
+  if (mark) {
+    return graded(toGrade(mark));
+  }
+
+  return earned === "F" ? { grade: null, outcome: "failed" } : (early ?? graded(null));
+}
+
+/**
+ * Whether a number is grade points, from 0.0 to 4.0, and not a very low mark.
+ * Points are often written without the ".0", but then only the letter shows it.
+ */
+function isGradePoints(cell: string, letter = ""): boolean {
+  const points = Number(cell);
+
+  return cell.includes(".")
+    ? points <= MAX_POINTS || (points < 10 && /^[A-D]/.test(letter))
+    : points === LETTER_POINTS[letter.charAt(0)];
 }
 
 /** Reads a mark, a letter or a status beside a code that has no credit weight. */
@@ -472,8 +541,12 @@ function readLine(line: string): CourseResult | null {
     return status;
   }
 
+  // Grade points can follow a mark or its letter, as in "84 4" and "B+ 3.3".
+  const isPoints = (cell: string, before = "") =>
+    /^\d(?:\.\d+)?$/.test(cell) && (LETTER_GRADE.test(before) || isMark(before));
+
   let end = cells.length;
-  while (end > 0 && LETTER_GRADE.test(cells[end - 1]!)) {
+  while (end > 0 && (LETTER_GRADE.test(cells[end - 1]!) || isPoints(cells[end - 1]!, cells[end - 2]))) {
     end -= 1;
   }
   const last = cells[end - 1];
@@ -496,7 +569,7 @@ function readLine(line: string): CourseResult | null {
 
 /** Two digits at least, so the "2" of a numbered list isn't a grade. */
 function isMark(cell = ""): boolean {
-  return /^[1-9]\d/.test(cell) && NUMBER.test(cell) && toGrade(cell) !== null;
+  return /^0?[1-9]\d/.test(cell) && NUMBER.test(cell) && toGrade(cell) !== null;
 }
 
 /** Reads a mark or status on a line of its own, below the code or its title. */
@@ -567,7 +640,20 @@ function isLetterFor(mark: number | null, letter = ""): boolean {
     return false;
   }
 
-  return letter[0] === (mark >= 80 ? "A" : mark >= 70 ? "B" : mark >= 60 ? "C" : mark >= 50 ? "D" : "F");
+  return letter[0] === letterFor(mark);
+}
+
+function letterFor(mark: number): string {
+  return mark >= 80 ? "A" : mark >= 70 ? "B" : mark >= 60 ? "C" : mark >= 50 ? "D" : "F";
+}
+
+/** The first letter grade among some cells, or else the one that a mark there earns. */
+function letterIn(cells: readonly string[]): string | undefined {
+  const mark = cells.find(isMark);
+
+  return (
+    cells.find((cell) => LETTER_GRADE.test(cell)) ?? (mark && letterFor(toGrade(mark) ?? 0))
+  );
 }
 
 function isBetterAttempt(next: ParsedCourse, previous: ParsedCourse): boolean {

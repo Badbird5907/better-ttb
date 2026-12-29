@@ -26,8 +26,14 @@ const LABEL = new RegExp(
     SEASONS,
     "\\b(?:TERM|SEMESTER|SESSION)\\b(?: [1-3]\\b)?",
     `${MONTH}\\.?(?: ${DAY}(?:ST|ND|RD|TH)?${END})?`,
-    "\\b\\d{1,2}:\\d{2}\\b",
-    `\\b(?:LEC|TUT|PRA|SEC|SECTION|YEAR|ROOM)[ .#-]*\\d{1,3}${END}`,
+    // A time, but not the end of "0.50:84".
+    "(?<![\\w.])(?:[01]?\\d|2[0-4]):[0-5]\\d\\b",
+    // A dash or colon with spaces around it starts another column, which can hold
+    // the mark: "CSC099Y1 - First-Year - 41".
+    `\\b(?:LEC|TUT|PRA|SEC|SECTION|ROOM)(?: ?[.#]? ?|-)\\d{1,4}${END}`,
+    `\\bYEAR[ -]?[1-5]${END}`,
+    // Sections before 2018: L0101, T0201
+    "\\b[LTP]\\d{4}\\b",
     "\\b\\d{1,3} (?:SEATS|SPOTS|PEOPLE|STUDENTS|HOURS|WEEKS)\\b",
     // High school, unless a letter after it shows that it's a mark.
     `\\bGRADE 1[0-2]${END}(?![ ,(/]*[A-F]\\b)`,
