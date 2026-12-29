@@ -641,7 +641,7 @@ const SUBJECT_CREDITS_RE =
 /** An amount with words before its unit: "3.5 additional ANT credits", "5.0
  * additional 300+ level ECO credits", "3.0 to 3.5 additional credits". */
 const WORDED_CREDITS_RE =
-  /^(?:at\s+least\s+|an?\s+additional\s+)?(\d+(?:\.\d+)?)(?:\s*(?:to|[-–])\s*\d+(?:\.\d+)?)?\s+(?:(?!credits?\b)[^\s.,;:()]+\s+){1,8}credits?\b/i;
+  /^(?:at\s+least\s+|an?\s+(?:additional|further)\s+)?(\d+(?:\.\d+)?)(?:\s*(?:to|[-–])\s*\d+(?:\.\d+)?)?\s+(?:(?!credits?\b)[^\s.,;:()]+\s+){1,8}credits?\b/i;
 const ANY_CREDITS_RE = /(\d+(?:\.\d+)?)\s*credits?\b/i;
 
 /** Archived calendars use full-course equivalents. Keep the original clause
@@ -725,6 +725,12 @@ const PLUS_PAIR_RE = new RegExp(
  * the clause keeps the calendar's own text.
  */
 function regroupOptions(text: string): string {
+  // "Any combination" permits a math half-course and a physics half-course.
+  // Parentheses only organize the choices here. Keep explicit "and" pairs.
+  text = text.replace(/\bcredits? from any combination of \(.+$/i, (options) =>
+    options.replace(/\(([A-Z\d\s,/]+)\)/g, "$1"));
+  // A minimum immediately following the final code of a list qualifies it.
+  text = text.replace(/([HY]\d) (\d+(?:\.\d+)? credits? must be at the \d00-level)\.?$/i, "$1, including $2");
   return text
     .replace(PAIR_OR_YEAR_RE, "(($1, $3)/ $4)")
     .replace(ONE_OR_BOTH_RE, "$1/ $2")
@@ -3432,6 +3438,13 @@ export function parseCompletionRequirements(
     }
   }
   for (const [i, clause] of clauses.entries()) {
+    // A note repeating an earlier required choice does not require the
+    // alternative as well. Keep a standalone note as a real requirement.
+    if (clause.req?.kind === "chooseCredits" && /is required for the program, however if desired/i.test(clause.text) &&
+        clauses.slice(0, i).some((earlier) => repeatsChoice(earlier.req, clause.courses, clause.credits))) {
+      clause.req = { kind: "coverage", credits: clause.req.credits, courses: clause.courses, description: clause.text };
+      clause.credits = null;
+    }
     if (/^Most students will complete the [\d.]+ credits from Group A\./i.test(clause.text)) {
       markAsReference(clause);
     }
@@ -3475,6 +3488,13 @@ export function parseCompletionRequirements(
     sections,
     confidence: variable && confidence === "full" ? "partial" : confidence,
   };
+}
+
+function repeatsChoice(req: ProgramReq | null, codes: string[], credits: number | null): boolean {
+  if (req?.kind === "allOf") return req.items.some((item) => repeatsChoice(item, codes, credits));
+  if (req?.kind !== "chooseCredits" || req.credits !== credits || !codes.length) return false;
+  const options = req.from.filter((item) => item.kind !== "text");
+  return options.length === codes.length && options.every((item) => item.kind === "course" && codes.includes(item.code));
 }
 
 function markAsReference(clause: ProgramClause): void {
@@ -4365,6 +4385,26 @@ function withCompletedCodes(courses: string[], text: string): string[] {
   return [...new Set([...courses, ...(normalizeCourseCodes(text).match(COURSE_CODE_GLOBAL) ?? [])])];
 }
 
+/** The only named courses in this distribution rule are the ones with a cap.
+ * Use their common designator only when it agrees with the department name. */
+function cappedStudy(text: string): ProgramReq | null {
+  const study = text.match(/^Additional credits in (\w+) (at the [A-D]-level or higher) \(([\d.]+) credits?\) (?:Of the \3 credits, (.+?)\. )?Supervised study \[[^\]]+\] or thesis \[[^\]]+\] courses may be used to fulfill a maximum of ([\d.]+) credits?\.?$/i);
+  if (!study) return null;
+  const [, name, level, amount, rule, cap] = study;
+  const courses = extractCourseCodes(text);
+  const subject = courseSubject(courses[0] ?? "");
+  const pool = subject && parseCoursePool(subject + " courses " + level);
+  if (!pool || !name!.toUpperCase().startsWith(subject!) || courses.some((code) => courseSubject(code) !== subject)) {
+    return { kind: "text", text };
+  }
+  const choice: ProgramReq = {
+    kind: "chooseCredits", credits: Number(amount), from: [pool], limit: { courses, credits: Number(cap) },
+  };
+  if (!rule) return choice;
+  const match = matchMinimum(rule, false);
+  return match?.len === rule.length ? addMinimum(choice, match.minimum) : { kind: "text", text };
+}
+
 function reparseClause(text: string): ProgramReq | null {
   const worded = dropRecommended(normalizeCreditUnits(normalizeCourseCodes(text.trim())))
     // ERMAJ1056: "2.0 credits to be chosen among ...: A, B ; C ; 1.5 credits". One
@@ -4411,7 +4451,7 @@ function reparseClause(text: string): ProgramReq | null {
     const [, rule, remark] = trimmed.match(STUDENT_REMARK_RE) ?? [];
     const choice = asCreditChoice(rule ? reparseClause(rule) : null);
     if (choice) return { ...choice, from: [...choice.from, { kind: "text", text: remark! }] };
-    const picked = parsePickedOptions(trimmed);
+    const picked = cappedStudy(trimmed) ?? parsePickedOptions(trimmed);
     if (picked) return picked;
     const total = trimmed.match(TOTAL_LEAD_RE);
     const body = total && reparseClause(total[3]!);
