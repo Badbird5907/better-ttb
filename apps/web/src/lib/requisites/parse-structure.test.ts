@@ -176,9 +176,10 @@ describe("and, or, slashes and brackets", () => {
     expect(status("SPA102H1, SPA100Y1, or Spanish placement test", "SPA102H1")).toBe("met");
     expect(status("THRA10H3 and one of [THRB20H3, THRB21H3, or THRB22H3]", "THRA10H3 THRB20H3")).toBe("met");
     // BMS422H1 could need the first two courses as well.
-    const unclear = "Students are also required to complete BMS110Y1, BMS331H1, BMS310Y1 or BMS421H1.";
-    expect(status(unclear, "BMS110Y1")).toBe("unknown");
-    expect(status(unclear, "BMS110Y1 BMS331H1 BMS421H1")).toBe("met");
+    const unclear =
+      "BMS100H1. Students are also required to complete BMS110Y1, BMS331H1, BMS310Y1 or BMS421H1.";
+    expect(status(unclear, "BMS100H1 BMS110Y1")).toBe("unknown");
+    expect(status(unclear, "BMS100H1 BMS110Y1 BMS331H1 BMS421H1")).toBe("met");
     expect(status(unclear, "BMS100H1")).toBe("unmet");
   });
 
