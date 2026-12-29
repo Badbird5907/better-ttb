@@ -34,6 +34,7 @@ export function buildIcsCalendar({
   ];
   const events: string[] = [];
   const omitted = new Set<string>();
+  const weeksUnknown = new Set<string>();
 
   selectedSections.forEach((selection) => {
     TERMS.forEach((term) => {
@@ -45,6 +46,10 @@ export function buildIcsCalendar({
         // Manual slots have a weekday and time but no dates, even for the first event.
         if (isManualMeeting(meeting)) {
           omitted.add(`${selection.course.code} ${selection.section.name} (${term})`);
+          return;
+        }
+        if (meeting.alternateWeeks?.start === null) {
+          weeksUnknown.add(`${selection.course.code} ${selection.section.name} (${term})`);
           return;
         }
         events.push(
@@ -60,9 +65,19 @@ export function buildIcsCalendar({
     });
   });
 
+  const notes: string[] = [];
   if (omitted.size > 0) {
-    const note = `Manual dates unavailable. Check ACORN for omitted meetings: ${[...omitted].join(", ")}`;
-    lines.push(`X-WR-CALDESC:${escapeIcsText(note)}`);
+    notes.push(
+      `Manual dates unavailable. Check ACORN for omitted meetings: ${[...omitted].join(", ")}`,
+    );
+  }
+  if (weeksUnknown.size > 0) {
+    notes.push(
+      `Omitted because they meet every other week and the timetable does not say which: ${[...weeksUnknown].join(", ")}`,
+    );
+  }
+  if (notes.length > 0) {
+    lines.push(`X-WR-CALDESC:${escapeIcsText(notes.join(". "))}`);
   }
   lines.push(...vtimezoneLines(), ...events, "END:VCALENDAR");
 
@@ -107,27 +122,64 @@ function eventLines({
   meetingIndex: number;
   dtstamp: string;
 }): string[] {
-  const firstDate = firstMeetingDate(term, meeting.start.day, meeting.repetitionTime);
-  const until = `${compactDate(TERM_DATE_BOUNDS[term].end)}T235959Z`;
-  const interval = isAlternatingMeeting(meeting) ? ";INTERVAL=2" : "";
-  const location = meeting.building.roomOptions?.length
-    ? meetingLocationLabel(meeting.building, selection.section, " ")
-    : formatLocation(meeting);
+  const location = meetingLocationLabel(meeting.building, selection.section, " ");
   const summary = `${selection.course.code} ${selection.section.name}`;
-  const description = `${selection.course.name}\n${selection.teachMethod} ${selection.section.name}\nSection code: ${selection.course.sectionCode}`;
+  const description = `${selection.course.name}\n${selection.teachMethod} ${selection.section.name}\nSection code: ${selection.course.sectionCode}${
+    meeting.alternateWeeks
+      ? "\nEvery other week, from the course note. Confirm the dates with the course."
+      : ""
+  }`;
 
-  return [
+  return meetingSeries(meeting, term).flatMap(({ firstDate, rule }, seriesIndex) => [
     "BEGIN:VEVENT",
-    `UID:${escapeIcsText(uidFor(selection, term, meetingIndex))}`,
+    `UID:${escapeIcsText(uidFor(selection, term, meetingIndex, seriesIndex))}`,
     `DTSTAMP:${dtstamp}`,
     `SUMMARY:${escapeIcsText(summary)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
     `LOCATION:${escapeIcsText(location)}`,
     `DTSTART;TZID=${CALENDAR_TIME_ZONE}:${dateTimeForMeeting(firstDate, meeting.start.millisofday)}`,
     `DTEND;TZID=${CALENDAR_TIME_ZONE}:${dateTimeForMeeting(firstDate, meeting.end.millisofday)}`,
-    `RRULE:FREQ=WEEKLY${interval};UNTIL=${until}`,
+    `RRULE:FREQ=WEEKLY${rule}`,
     "END:VEVENT",
-  ];
+  ]);
+}
+
+/** The repeating events one meeting needs: a single one unless its weeks skip a break. */
+function meetingSeries(
+  meeting: MeetingTime,
+  term: Term,
+): Array<{ firstDate: string; rule: string }> {
+  const { start, end } = TERM_DATE_BOUNDS[term];
+  const until = `;UNTIL=${compactDate(end)}T235959Z`;
+  const alternate = meeting.alternateWeeks;
+
+  if (!alternate?.start) {
+    const interval = isAlternatingMeeting(meeting) ? ";INTERVAL=2" : "";
+    const firstDate = firstMeetingDate(term, meeting.start.day, meeting.repetitionTime);
+    return [{ firstDate, rule: `${interval}${until}` }];
+  }
+
+  const dateIn = (monday: string) => addDays(monday, meeting.start.day - 1);
+
+  if (!alternate.weeks) {
+    const first = dateIn(alternate.start);
+    // The first Monday of fall is Labour Day, before classes start.
+    return [{ firstDate: first < start ? addDays(first, 14) : first, rule: `;INTERVAL=2${until}` }];
+  }
+
+  const series: Array<{ firstDate: string; count: number }> = [];
+
+  for (const date of alternate.weeks.map(dateIn).filter((date) => date >= start && date <= end)) {
+    const current = series.at(-1);
+
+    if (current && date === addDays(current.firstDate, 14 * current.count)) {
+      current.count += 1;
+    } else {
+      series.push({ firstDate: date, count: 1 });
+    }
+  }
+
+  return series.map(({ firstDate, count }) => ({ firstDate, rule: `;INTERVAL=2;COUNT=${count}` }));
 }
 
 function firstMeetingDate(
@@ -175,15 +227,10 @@ function uidFor(
   selection: SelectedTimetableSection,
   term: Term,
   meetingIndex: number,
+  seriesIndex: number,
 ): string {
-  return `${selection.course.code}-${selection.section.name}-${term}-${meetingIndex}@better-ttb`;
-}
-
-function formatLocation(meeting: MeetingTime): string {
-  const code = meeting.building.buildingCode;
-  const room = `${meeting.building.buildingRoomNumber}${meeting.building.buildingRoomSuffix}`.trim();
-
-  return `${code}${room ? ` ${room}` : ""}`.trim();
+  const series = seriesIndex > 0 ? `-${seriesIndex}` : "";
+  return `${selection.course.code}-${selection.section.name}-${term}-${meetingIndex}${series}@better-ttb`;
 }
 
 function vtimezoneLines(): string[] {

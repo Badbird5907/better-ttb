@@ -471,7 +471,7 @@ function candidateKey(candidate: CandidateTimetable): string {
  * A canonical string that identifies a candidate by what a student actually
  * sees on their schedule, ignoring section names. Two candidates share a
  * fingerprint iff every selection matches on course/term/teach method, active
- * meeting times + buildings + repetition, instructors, and delivery modes.
+ * meeting times + buildings + weeks, instructors, and delivery modes.
  * Sections that differ only in name (TUT0101 vs TUT0102 with identical
  * meetings) collapse; genuine differences in time, instructor, or delivery do
  * not. Per-selection strings and their meetings are sorted so ordering is
@@ -490,7 +490,7 @@ function selectionFingerprint(selectedSection: SelectedSection): string {
     .map(
       (meeting) =>
         `${meeting.sessionCode}:${meeting.start.day}@${meeting.start.millisofday}-${meeting.end.millisofday}` +
-        `#${meeting.building.buildingCode}~${meeting.repetitionTime}`,
+        `#${meeting.building.buildingCode}~${meeting.repetitionTime}@${meeting.alternateWeeks?.start}`,
     )
     .sort()
     .join(",");

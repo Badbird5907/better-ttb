@@ -756,6 +756,11 @@ function SectionRow({
                     Check ACORN for dates. Omitted from calendar export.
                   </div>
                 )}
+                {meeting.alternateWeeks?.start === null && (
+                  <div className="text-xs text-muted-foreground">
+                    The course note does not say which weeks. Omitted from calendar export.
+                  </div>
+                )}
               </div>
             ));
           })}

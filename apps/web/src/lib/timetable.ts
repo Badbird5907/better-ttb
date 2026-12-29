@@ -428,6 +428,12 @@ export function unscheduledReason(section: Section, term: Term): string {
     : "TBA";
 }
 
+const SHORT_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+});
+
 export function isManualMeeting(meeting: MeetingTime): boolean {
   return meeting.repetition === "MANUAL" || meeting.repetitionTime === "MANUAL";
 }
@@ -439,6 +445,11 @@ export function meetingRecurrenceLabel(meeting: MeetingTime, compact = false): s
   }
   if (meeting.repetitionTime === "SECOND_AND_FOURTH_WEEK") {
     return compact ? "Weeks 2 & 4" : "Biweekly (weeks 2 & 4)";
+  }
+  if (meeting.alternateWeeks) {
+    const { start } = meeting.alternateWeeks;
+    if (!start) return "Biweekly";
+    return `Biweekly from ${compact ? "" : "the week of "}${SHORT_DATE.format(new Date(start))}`;
   }
   return compact ? "" : "Weekly";
 }

@@ -1,7 +1,7 @@
 import type { MeetingTime } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
-import { generate } from "../src/index";
+import { generate, meetingsConflict } from "../src/index";
 import { course, meeting, ms, section } from "./fixtures";
 
 const FALL = { deliverySession: "20269" };
@@ -108,4 +108,52 @@ describe("courses whose official sections always overlap", () => {
     expect(sectionNames(free)).toEqual(["LEC0101+TUT0201"]);
     expect(free.unavoidableOverlaps).toBeUndefined();
   });
+});
+
+describe("labs that meet in alternate weeks", () => {
+  // BIO130H1 S and CHM136H1 S list these weeks in their course notes.
+  const oddWeeks = ["2027-01-18", "2027-02-01", "2027-02-22", "2027-03-08", "2027-03-22"];
+  const evenWeeks = ["2027-01-25", "2027-02-08", "2027-03-01", "2027-03-15", "2027-03-29"];
+  const lab = (startHour: number, weeks: string[] | null): MeetingTime => ({
+    ...meeting(2, ms(startHour), ms(startHour + 3), WINTER),
+    alternateWeeks: { start: weeks?.[0] ?? null, weeks },
+  });
+
+  it("clash only when they share a week, or when the weeks are not known", () => {
+    expect(meetingsConflict(lab(13, oddWeeks), lab(14, evenWeeks))).toBe(false);
+    expect(meetingsConflict(lab(13, oddWeeks), lab(14, oddWeeks))).toBe(true);
+    expect(meetingsConflict(lab(13, oddWeeks), lab(14, null))).toBe(true);
+    expect(meetingsConflict(lab(13, oddWeeks), meeting(2, ms(14), ms(15), WINTER))).toBe(true);
+  });
+
+  it("are offered as separate options at the same hour", () => {
+    const labs = course("BIO130H1", "S", [
+      section("PRA0301", "PRA", [lab(13, oddWeeks)]),
+      section("PRA0302", "PRA", [lab(13, evenWeeks)]),
+    ]);
+    expect(sectionNames(generate([{ course: labs }], { rules: [] }))).toEqual([
+      "PRA0301",
+      "PRA0302",
+    ]);
+  });
+});
+
+// PHL245H1 S LEC0101 is hybrid. TTB codes the online Monday class as building
+// "ON" and, now that it blanks every room number, no longer adds "LINE".
+it("does not count the online day of PHL245H1 as a day on campus", () => {
+  const monday = meeting(1, ms(15), ms(17), { ...WINTER, buildingCode: "ON" });
+  const wednesday = meeting(3, ms(15), ms(16), { ...WINTER, buildingCode: "FE" });
+  const phl245 = course("PHL245H1", "S", [
+    section(
+      "LEC0101",
+      "LEC",
+      [monday, wednesday].map((entry) => ({
+        ...entry,
+        building: { ...entry.building, buildingRoomNumber: "" },
+      })),
+      { deliveryModes: ["HYBR"] },
+    ),
+  ]);
+  const [candidate] = generate([{ course: phl245 }], { rules: [] }).candidates;
+  expect(candidate?.extras.daysOnCampus.winter).toEqual([3]);
 });
