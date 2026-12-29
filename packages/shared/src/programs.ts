@@ -818,6 +818,8 @@ interface PoolSpec extends LevelInfo {
   credits: number | null;
   /** Last digit of the course code, only when the calendar names a campus. */
   campus?: "1" | "3" | "5";
+  /** A bracket headed "one of the following" permits one course of either weight. */
+  singleCourse?: true;
   subject?: string;
   subjects?: string[];
   excludes?: string[];
@@ -992,6 +994,16 @@ function matchExclusions(rest: string): { len: number; codes: string[] } | null 
 }
 
 const COURSES_RE = /^\s+(?:half[- ])?(?:courses?|offerings)\b(?:\(s\))?/i;
+const CAMPUS_PREFIX_RE = /^(UTM|UTSC|UTSG) (?=[A-Z]{3}\b)/;
+const CAMPUS_SUFFIX_RE =
+  /^\s+(?:chosen from courses )?(?:taken|offered) at (?:the )?(?:U of T )?(Mississauga|St\. George|Scarborough|UTM|UTSC|UTSG) campus\b/;
+
+function campusDigit(name: string): "1" | "3" | "5" {
+  if (name === "UTM" || name === "Mississauga") return "5";
+  if (name === "UTSC" || name === "Scarborough") return "3";
+  return "1";
+}
+
 /** What can follow a list of bare codes ("2.0 credits in FSL or FRE, ..."). Any
  * other word may be a condition, such as "in FRE taught in French". */
 const SUBJECTS_END_RE =
@@ -1035,7 +1047,7 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     return true;
   };
 
-  const prefix = rest.slice(len).match(/^(UTM|UTSC|UTSG) (?=[A-Z]{3}\b)/);
+  const prefix = rest.slice(len).match(CAMPUS_PREFIX_RE);
   if (prefix) len += prefix[0].length;
   takeSubjects(matchSubjects(rest.slice(len)));
   let matched = false;
@@ -1070,10 +1082,9 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     len += joint[0].length;
   }
 
-  const suffix = !prefix && rest.slice(len).match(/^\s+(?:chosen from courses )?(?:taken|offered) at (?:the )?(?:U of T )?(Mississauga|St\. George|Scarborough|UTM|UTSC|UTSG) campus\b/);
+  const suffix = prefix ? null : rest.slice(len).match(CAMPUS_SUFFIX_RE);
   if (suffix) len += suffix[0].length;
-  const campus = prefix?.[1] ?? (suffix && suffix[1]);
-  const digit = campus && (/UTM|Mississauga/.test(campus) ? "5" : /UTSC|Scarborough/.test(campus) ? "3" : "1");
+  const campus = prefix?.[1] ?? suffix?.[1];
   const excludes = matchExclusions(rest.slice(len));
   if (excludes) len += excludes.len;
 
@@ -1082,7 +1093,7 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     pool: {
       credits: null,
       ...subjectFields(subjects),
-      ...(digit ? { campus: digit } : {}),
+      ...(campus ? { campus: campusDigit(campus) } : {}),
       ...level,
       ...(excludes && excludes.codes.length > 0 ? { excludes: excludes.codes } : {}),
       description: rest.slice(0, len).replace(/\s+/g, " ").trim(),
@@ -1177,7 +1188,7 @@ function matchQualifiedCredits(
   const qualifier = rest.slice(amountLen);
   const level = matchLevels(qualifier);
   const gap = level ? (qualifier.slice(level.len).match(/^\s+/)?.[0].length ?? 0) : 0;
-  const start = level ? level.len + gap : qualifier.match(/^(?:UTM|UTSC|UTSG) /)?.[0].length ?? 0;
+  const start = level ? level.len + gap : qualifier.match(CAMPUS_PREFIX_RE)?.[0].length ?? 0;
   const subjects = matchSubjects(qualifier.slice(start));
   if (!level && !subjects) return null;
   const end = start + (subjects?.ends.at(-1) ?? -gap);
@@ -3501,6 +3512,12 @@ function scopedMinimums(sections: ProgramReqSection[]): ProgramClause[] {
         continue;
       }
       const previous = rows[j - 1];
+      // A continuation with additional minimums and a shared cap describes
+      // the preceding choice. Confirming it must not award the first amount.
+      if (previous?.credits && clause.req?.kind === "text" &&
+          /^with at least .*?\badditional (?:FCE|credits?).*?\bno more than\b/i.test(clause.text)) {
+        clause.credits = null;
+      }
       const these = clause.text.match(/^These ([\d.]+) credits must include: /i);
       if (these && clause.advisory && previous?.credits === Number(these[1])) {
         // "These 3.0 credits" refers to the preceding choice. A qualifying
@@ -3621,6 +3638,20 @@ function resolveDistribution(clauses: ProgramClause[]): void {
   }
 }
 
+/** These program minimums accompany area lists or exceptions that still
+ * need a student's review. Count courses from the other rows only once. */
+function distributionMinimum(text: string): Coverage | null {
+  const areas = text.match(/^At least ([\d.]+) credits must be ([A-Z]{3}) courses\.(?= Students must take .*?courses dedicated to )/);
+  if (areas) return { kind: "coverage", credits: Number(areas[1]), subject: areas[2]!, description: areas[0] };
+  const campus = text.match(/^Students must take at least [\d.]+ credits, but no more than [\d.]+ credits, of ([A-Z]{3}) at the ([1-4]00) level(?:\. Of these [\d.–-]+ credits, at least|, of which) ([\d.]+) credits must be completed at (UTM|UTSC|UTSG)\b/);
+  if (!campus) return null;
+  const [, subject, level, credits, name] = campus;
+  return {
+    kind: "coverage", credits: Number(credits), subject: subject!, levels: [Number(level)], campus: campusDigit(name!),
+    description: credits + " credits in " + name + " " + subject + " courses at the " + level + " level",
+  };
+}
+
 function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | null): void {
   const clauses = sections.flatMap((section) => section.clauses);
   const extra = scopedMinimums(sections);
@@ -3628,6 +3659,14 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
   const counted: Coverage[] = [];
   for (const clause of clauses) {
     const text = normalizeCreditUnits(clause.text);
+    const distribution = distributionMinimum(text);
+    if (distribution) {
+      clause.req = { kind: "text", text: clause.text };
+      clause.credits = null;
+      clause.advisory = false;
+      extra.push({ index: null, text: distribution.description, credits: null, courses: [], advisory: false, req: distribution });
+      continue;
+    }
     if (!/(?:[1-4]00|[A-D]-).*(?:level|series)|[1-4]00\+|300\/400 credits/i.test(text)) continue;
     if (!clause.advisory && !clause.courses.length && /^(?:required courses )?\([\d.]+ credits?[^()]*\) (?:first year:|[a-z ]+ foundations of [a-z ]+)$/i.test(text)) {
       markAsReference(clause);
@@ -5264,6 +5303,57 @@ function parseLanguageOptions(text: string): ProgramReq | null {
   return combine("oneOf", choices);
 }
 
+/** Each bracket is a separate selection. The courses outside them remain
+ * independent options, even when their titles run into the next bracket. */
+function bracketedSelections(text: string): ProgramReq | null {
+  const heading = text.match(/^([\d.]+) credits? from the following: (.*\[one of the following: .+)$/i);
+  if (!heading) return null;
+  const from: ProgramReq[] = [];
+  const parts = heading[2]!.split(/\[one of the following: ([^[\]]+)\]/i);
+  for (const [index, part] of parts.entries()) {
+    const list = part.trim();
+    if (!list) continue;
+    const bracket = index % 2 === 1;
+    const pool = bracket && parseCoursePool(list);
+    if (pool && namesSubject(pool)) {
+      from.push({ ...pool, singleCourse: true });
+      continue;
+    }
+    const codes = extractCourseCodes(list);
+    if (!codes.length || /[[\]]/.test(list) || TITLE_CONDITION_RE.test(list.replace(COURSE_CODE_GLOBAL, ""))) {
+      return { kind: "text", text };
+    }
+    const items = codes.map((code): ProgramReq => ({ kind: "course", code }));
+    if (bracket) from.push(combine("oneOf", items));
+    else from.push(...items);
+  }
+  return { kind: "chooseCredits", credits: Number(heading[1]), from };
+}
+
+/** "Any C or D-level ... courses, excluding ..., 1.0 credit must be STA
+ * courses." Reserve the specified subject first within the eligible pool. */
+function subjectShare(text: string): ProgramReq | null {
+  const share = text.match(/(?:^| and )([\d.]+) credits? from the following(?: \(\*\))?: (Any .+?),\s*([\d.]+) credits? must be ([A-Z]{3}) courses\.?(?: \(\*\) Some of the courses on this list have prerequisites .*)?$/);
+  if (!share) return null;
+  const pool = parseCoursePool(share[2]!.trim());
+  const credits = Number(share[3]);
+  const remaining = round2(Number(share[1]) - credits);
+  const subject = share[4]!;
+  if (!pool || !poolSubjects(pool).includes(subject) || remaining < 0) return { kind: "text", text };
+  const items: ProgramReq[] = [];
+  if (share.index) {
+    // A bracket starts another required selection after the preceding title.
+    const required = reparseClause(text.slice(0, share.index).replace(/ \[/g, " ; ["));
+    if (!required) return { kind: "text", text };
+    items.push(required);
+  }
+  const subset = { ...pool, credits, subject, description: share[3] + " credits must be " + subject + " courses" };
+  delete subset.subjects;
+  items.push(subset);
+  if (remaining) items.push({ ...pool, credits: remaining });
+  return combine("allOf", items);
+}
+
 /** Rules whose options are more than courses: whole selections, lettered
  * options, or an activity that no course code stands for. */
 function parsePickedOptions(text: string): ProgramReq | null {
@@ -5288,7 +5378,8 @@ function parsePickedOptions(text: string): ProgramReq | null {
   // puts the whole choice in brackets. The heading adds no further condition.
   const titled = text.match(/^[A-Z][a-z]+ \(([\d.]+ credits? at the [A-D]- or [A-D]-level, from the following)\): (.+)$/);
   if (titled) return reparseClause(`${titled[1]}: ${titled[2]}`);
-  const grouped = parseWorkTerms(text) ?? parseElectiveLists(text) ?? parseLanguageOptions(text);
+  const grouped = bracketedSelections(text) ?? subjectShare(text) ??
+    parseWorkTerms(text) ?? parseElectiveLists(text) ?? parseLanguageOptions(text);
   if (grouped) return grouped;
   // "At least two of International Relations and/or Comparative Politics
   // (1.0 credit)": the slash belongs to the title, not to the requirements.
@@ -6050,7 +6141,9 @@ function claimReq(
       claimBestFit(
         candidates,
         (code) => weightOf(code, completed),
-        (code, codeLimit) => takeCourse(node, code, state, completed, codeLimit),
+        (code, codeLimit) => {
+          if (!node.singleCourse || state.earned === start) takeCourse(node, code, state, completed, codeLimit);
+        },
         state,
         Math.min(cap ?? Infinity, round2(start + need)),
       );
