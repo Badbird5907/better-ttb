@@ -13,7 +13,7 @@ import {
 import { facultyFor } from "./audience";
 import { CODE, CODE_LIST } from "./codes";
 import type { RequisiteGraph } from "./graph";
-import { offeringNotes } from "./offering-notes";
+import { offeringNotes, placementExemption } from "./offering-notes";
 import { parseRequisite } from "./parse";
 import { EQUIVALENT, PERMISSION } from "./patterns";
 import { prerequisiteExemptions } from "./statements";
@@ -63,7 +63,7 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
     }
     const details = [...parsed.notes, ...extra.source];
     if (exempt) details.push(...exemptions.map((statement) => statement.text));
-    if (root) root = annotate(root);
+    if (root) root = annotate(root, parsed.ruleCodes, graph);
     if (root === parsed.root && details.length === parsed.notes.length) return parsed;
     const confidence = containsTextLeaf(root)
       ? (containsStructuralLeaf(root) ? "partial" : "none")
@@ -105,16 +105,37 @@ function hasPermission(node: ReqNode | null): boolean {
   return !!node && (node.condition === "permission" || (isGroupNode(node) && node.children.some(hasPermission)));
 }
 
+function languageEvidence(text: string, codes: string[], graph: RequisiteGraph): RuleAnnotations["courseEvidence"] {
+  const exempt = placementExemption(text);
+  if (exempt) return { completed: [exempt] };
+  if (codes.length === 1 && /^students who did not take the prerequisite in the same academic year must take the placement test\.?$/i.test(text)) {
+    return { sameYear: codes[0]! };
+  }
+
+  // A language department also teaches literature and culture. Require a
+  // named prerequisite whose catalogue title establishes actual instruction.
+  const language = text.match(/^previous experience or instruction in (\w+)\.?$/i)?.[1];
+  if (!language) return;
+  const completed = codes.filter((code) => {
+    const offerings = graph.nodes.get(code)?.offerings;
+    return offerings?.length && offerings.every((course) => course.cmCourseInfo?.title === language + " Language for Beginners");
+  });
+  if (completed.length) return { completed };
+}
+
 /** Never mutate shared graph entries or give a student a free choice of programs. */
-function annotate(node: ReqNode): ReqNode {
+function annotate(node: ReqNode, codes: string[], graph: RequisiteGraph): ReqNode {
   if (node.type === "text") {
     if (node.concurrentWith) return node;
     const parsed = prose(node.text);
+    const evidence = languageEvidence(node.text, codes, graph);
+    if (evidence) parsed.courseEvidence = evidence;
     if (node.faculties) parsed.faculties = node.faculties;
     if (node.exceptFaculties) parsed.exceptFaculties = node.exceptFaculties;
     return parsed;
   }
   if (!isGroupNode(node)) return node;
+  const childRule = (child: ReqNode) => annotate(child, codes, graph);
   // The context-free parser keeps the audience as an unknown condition.
   // Scope the entire alternative here so the ordinary route stays available.
   if (node.type === "and" && !node.faculties && node.children.length > 1) {
@@ -124,11 +145,11 @@ function annotate(node: ReqNode): ReqNode {
       const faculty = facultyFor(label);
       if (faculty) return {
         ...node, label, faculties: [faculty],
-        children: node.children.filter((child) => child !== audience).map(annotate),
+        children: node.children.filter((child) => child !== audience).map(childRule),
       };
     }
   }
-  const children = node.children.map(annotate);
+  const children = node.children.map(childRule);
   if (node.type === "and" && node.label && !node.faculties && node.minAverage === undefined) {
     children.unshift({ type: "text", text: node.label, condition: "review" });
   }
@@ -178,13 +199,20 @@ function prose(text: string): ReqNode {
     if (pair && REQUEST.test(pair[1]!) !== REQUEST.test(pair[3]!)) {
       return { type: pair[2]!.toLowerCase() === "or" ? "or" : "and", children: [prose(pair[1]!), prose(pair[3]!)] };
     }
+    // The period in a date like "Nov. 1st" doesn't end the permission clause.
     const multiple = text.match(/^((?:permission|approval|consent) [^.]+)\. (.+)$/i);
+    if (multiple && /\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)$/i.test(multiple[1]!) && /^\d/.test(multiple[2]!)) {
+      return { type: "text", text, condition: conditionFor(text) };
+    }
     if (multiple) return { type: "and", children: [prose(multiple[1]!), prose(multiple[2]!)] };
   }
   return { type: "text", text, condition: conditionFor(text) };
 }
 
 function conditionFor(text: string): NonNullable<RuleAnnotations["condition"]> {
+  // These describe who needs permission or what the permission itself includes.
+  if (/^open to students not taking the [\w -]+ (?:minor|major|specialist) by permission of the program coordinator\.?$/i.test(text) ||
+      /^permission of (?:the )?instructor that includes language placement test evaluation\.?$/i.test(text)) return "permission";
   if (EQUIVALENT.test(text) || /\bor equivalent\b/i.test(text)) return "equivalence";
   if (GPA.test(text)) return "gpa";
   if (STANDING.test(text) && !/^approval to register/i.test(text)) return "standing";

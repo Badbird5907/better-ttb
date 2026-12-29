@@ -457,6 +457,8 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
     return [...NOTHING_REQUIRED, ...(rest ? classify(rest, kind, false) : [])];
   }
   if (NOTE.test(text)) return [{ kind: "note", text: text.replace(/^\W+/, "") }];
+  const referral = text.match(/^(.+?);\s*(please refer to the [\w -]+ website for more details\.?)$/i);
+  if (referral) return [...classify(referral[1]!, kind, isFirst), { kind: "note", text: referral[2]! }];
   if (PERMISSION.test(text) && / (?:is )?not required\.?$/i.test(text)) return [{ kind: "note", text }];
 
   const label = text.match(AUDIENCE_LABEL) ?? (RECOMMENDED_LEAD.test(text) ? null : text.match(NAMED_LABEL));

@@ -128,6 +128,16 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
     if (node.type === "text") {
       if (node.concurrentWith) return check(node.concurrentWith, true);
       if (node.condition === "permission" && context.permissions.has(course.code)) return result("met");
+      const evidence = node.courseEvidence;
+      if (evidence && "completed" in evidence && evidence.completed.some((code) => Object.hasOwn(completed, code))) {
+        return result("met");
+      }
+      // Transcript entries have no year. Only a current fall plan before a
+      // winter course proves the timing, and the separate grade still applies.
+      if (evidence && "sameYear" in evidence && course.sectionCode === "S" && !Object.hasOwn(completed, evidence.sameYear) &&
+          context.planned.some((pin) => !pin.previousYear && pin.sectionCode === "F" && pin.courseCode === evidence.sameYear)) {
+        return result("on-track");
+      }
       return result("review", [node.text]);
     }
 
