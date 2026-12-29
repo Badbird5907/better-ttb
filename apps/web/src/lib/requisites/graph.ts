@@ -234,10 +234,17 @@ export function descendants(
 export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlySet<string>): boolean {
   return (
     exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken)) ||
-    [...taken].some((earlier) =>
-      lists(graph, earlier, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier),
-    )
+    [...taken].some((earlier) => rulesOutLater(graph, earlier, code))
   );
+}
+
+function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string): boolean {
+  return lists(graph, earlier, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+}
+
+/** Full-year offerings overlap both halves of the academic year. */
+function endsBefore(first: SectionCode, second: SectionCode): boolean {
+  return first === "F" && second === "S";
 }
 
 /**
@@ -253,18 +260,33 @@ export function isRuledOutForSection(
   if (!planned.size) return isRuledOut(graph, code, counted);
   const earlier = new Set(counted);
   const through = new Set(counted);
-  const candidate = new Set([code]);
 
   for (const [other, section] of planned) {
-    if (section === "F" && sectionCode === "S") continue;
+    if (endsBefore(section, sectionCode)) continue;
     earlier.delete(other);
-    if (section === "S" && sectionCode === "F") {
+    const later = endsBefore(sectionCode, section);
+    if (later) {
       through.delete(other);
-      if (isRuledOut(graph, other, candidate)) return true;
-    } else {
-      // Same term, or one runs all year. Check the other course's own
-      // wording too, including subject pools with no individual codes.
-      if (exclusionsOf(graph, other).some((rule) => rule.order !== "before" && isExcludedBy(rule, candidate))) return true;
+      if (rulesOutLater(graph, code, other)) return true;
+    }
+
+    for (const exclusion of exclusionsOf(graph, other)) {
+      const { order, rule, pool } = exclusion;
+      if (order === "before" && !later) continue;
+      if (pool && accepts(pool, code)) return true;
+      if (rule.type === "course" && isWrittenAs(rule.code, code)) return true;
+      if (!isGroupNode(rule) || !collectCourseCodes(rule).some((name) => isWrittenAs(name, code))) continue;
+
+      // Only a newly completed group is a conflict. Use the pin's own
+      // timeline, including the other half of a pair already on the plan.
+      const eligible = new Set(counted);
+      eligible.delete(other);
+      for (const [peer, term] of planned) {
+        if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
+      }
+      if (isExcludedBy(exclusion, eligible)) continue;
+      eligible.add(code);
+      if (isExcludedBy(exclusion, eligible)) return true;
     }
   }
 

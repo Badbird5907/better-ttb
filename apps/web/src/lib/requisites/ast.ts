@@ -25,8 +25,8 @@ export interface CountNode {
 
 export type ReqNode =
   | { type: "course"; code: string; minGrade?: number } // minGrade = percent, e.g. 70
-  // `label` names the students a branch is for, e.g. "For Specialist".
-  | { type: "and"; children: ReqNode[]; label?: string }
+  // A labelled group stays together, e.g. a particular audience or a shared mark.
+  | { type: "and"; children: ReqNode[]; label?: string; minAverage?: number }
   | { type: "or"; children: ReqNode[] }
   | CountNode
   | CreditsNode

@@ -63,7 +63,13 @@ export function evaluateReq(
 
   if (node.type === "and") {
     if (childStatuses.every((status) => status === "met")) {
-      return "met";
+      if (node.minAverage === undefined) return "met";
+      const [first, second] = node.children;
+      if (first?.type !== "course" || second?.type !== "course") return "unknown";
+      const a = completed[first.code];
+      const b = completed[second.code];
+      if (a == null || b == null) return "unknown";
+      return (a + b) / 2 >= node.minAverage ? "met" : "unmet";
     }
 
     if (childStatuses.some((status) => status === "unmet")) {
