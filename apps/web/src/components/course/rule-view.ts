@@ -87,16 +87,22 @@ export function groupHeading(node: GroupNode): string {
   return groupLabel(node);
 }
 
+export function hasExplicitTiming(node: ReqNode): boolean {
+  return node.type === "course" ? !!node.timing : isGroupNode(node) && node.children.some(hasExplicitTiming);
+}
+
 /** A pin alone says nothing about whether the timing or grade works. */
 export function courseEvidence(
   code: string,
   context: EligibilityContext,
   status: EligibilityStatus,
+  timing?: Extract<ReqNode, { type: "course" }>["timing"],
 ): string | undefined {
+  const deadline = timing === "prior" ? "Complete beforehand" : timing === "concurrent" ? "Take concurrently" : undefined;
   const grade = context.completed[code];
   const terms = context.planned.filter((entry) => entry.courseCode === code)
     .map((entry) => SECTION_LABELS[entry.sectionCode]);
-  if (grade === undefined && !terms.length) return undefined;
-  const evidence = [grade == null ? null : `${grade}%`, ...terms];
+  if (grade === undefined && !terms.length) return deadline;
+  const evidence = [deadline, grade == null ? null : `${grade}%`, ...terms];
   return [...evidence, eligibilityLabel(status)].filter(Boolean).join(" · ");
 }

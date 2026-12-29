@@ -183,6 +183,7 @@ export function ReqNodeView({
         <CourseChip
           code={node.code}
           minGrade={node.minGrade}
+          timing={node.timing}
           rule={rule}
           status={status}
           {...links}
@@ -249,6 +250,7 @@ export function ReqNodeView({
 export function CourseChip({
   code,
   minGrade,
+  timing,
   rule,
   status,
   graph,
@@ -256,6 +258,7 @@ export function CourseChip({
 }: {
   code: string;
   minGrade?: number | undefined;
+  timing?: Extract<ReqNode, { type: "course" }>["timing"];
   rule?: RuleCheck | undefined;
   status?: EligibilityStatus | undefined;
   graph: RequisiteGraph | null;
@@ -265,7 +268,7 @@ export function CourseChip({
   const node = graph?.nodes.get(code);
   const inCatalog = node?.inCatalog ?? false;
   const met = (status ?? courseStatus(code, minGrade, courses)) === "met";
-  const evidence = rule && status && courseEvidence(code, rule.context, status);
+  const evidence = rule && status && courseEvidence(code, rule.context, status, timing);
   const courseName = React.useMemo(() => {
     if (!node || node.offerings.length === 0) {
       return null;
