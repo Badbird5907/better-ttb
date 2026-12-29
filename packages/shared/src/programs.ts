@@ -937,7 +937,7 @@ function matchExclusions(rest: string): { len: number; codes: string[] } | null 
     }
     return null;
   }
-  const head = rest.match(/^\s*[,.]?\s*(?:except(?:\s+for)?|exclud(?:ing|es)|other\s+than|but\s+(?:not|cannot\s+be)|with\s+the\s+exception\s+of)\b\s*:?/i);
+  const head = rest.match(/^\s*[,.]?\s*(?:except(?:ing|\s+for)?|exclud(?:ing|es)|other\s+than|but\s+(?:not|cannot\s+be)|with\s+the\s+exception\s+of)\b\s*:?/i);
   if (!head) return null;
 
   let len = head[0].length;
@@ -3079,6 +3079,8 @@ const DEGREE_CREDITS = 20;
  * level" is 4.0).
  */
 function creditsForClause(req: ProgramReq, text: string): number | null {
+  const external = text.match(/\b([\d.]+) credits? from the courses listed in requirement \d+ of the\b/i);
+  if (external && req.kind === "text") return Number(external[1]);
   const [, required, all, listed, stated] = text.match(STATED_CREDITS_RE) ?? [];
   const total = (req.kind === "allOf" ? required ?? all ?? listed : undefined) ?? stated;
   if (total && (req.kind === "allOf" || req.kind === "text")) return Number(total);
@@ -3475,6 +3477,7 @@ export function parseCompletionRequirements(
   resolveReferences(clauses);
   markPrintedLists(sections);
   linkCourseLists(clauses);
+  resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
@@ -3507,6 +3510,75 @@ function markAsReference(clause: ProgramClause): void {
   clause.advisory = true;
   clause.credits = null;
   clause.req = null;
+}
+
+const CODE_LIST_SOURCE = `${COURSE_CODE_SOURCE}(?:\\s*(?:,(?:\\s*(?:and|or)\\b)?|/|\\band\\b|\\bor\\b)\\s*${COURSE_CODE_SOURCE})*`;
+const BANNED_LIST_RE = new RegExp(
+  `(\\b${CODE_LIST_SOURCE})(?:\\s*,\\s*and courses with a CR/NCR final (?:mark|grade))?\\s+` +
+    "(?:excluded\\b|(?:(?:cannot|may not|will not) be|(?:is|are) not) (?:counted|used|accepted|acceptable)\\b(?! together| in lieu)[^.()]*)",
+  "gi",
+);
+const EXCLUSION_LEAD_RE = /\b(?:except(?:ing)?|excluding|excludes|other than|but (?:not|cannot be)|with the exception of)\b/gi;
+
+/** A closing exception can qualify several pools, including an earlier subject
+ * ("ESS courses or ... JEG courses (excluding ESS103H1, ...)"). Apply it after
+ * resolving lists so a second pool cannot reintroduce the excluded courses. */
+function resolveExclusions(clauses: ProgramClause[]): void {
+  const program = new Set<string>();
+  const local = new Map<ProgramClause, Set<string>>();
+  for (const [i, clause] of clauses.entries()) {
+    if (!clause.courses.length || !/except|exclud|other than|but not|cannot|\bnot\b/i.test(clause.text)) continue;
+    const text = normalizeCourseCodes(clause.text);
+    const banned = new Set<string>();
+    for (const lead of text.matchAll(EXCLUSION_LEAD_RE)) {
+      const exception = matchExclusions(text.slice(lead.index));
+      if (!exception || /^\s*(?:substitutions|with the Specialist)\b/i.test(text.slice(lead.index + exception.len))) continue;
+      for (const code of exception.codes) banned.add(code);
+    }
+    for (const match of text.matchAll(BANNED_LIST_RE)) {
+      const codes = match[1]!.match(COURSE_CODE_GLOBAL) ?? [];
+      for (const code of codes) {
+        banned.add(code);
+        if (/\b(?:program|certificate|for the major)\b/i.test(match[0])) program.add(code);
+      }
+      // "(A and B are strongly recommended. C may not be used for this requirement.)"
+      const before = text.slice(0, match.index).trim();
+      if ((!before || RECOMMENDED_RE.test(before)) && /^[.)\s]*$/.test(text.slice(match.index + match[0].length))) {
+        markAsReference(clause);
+        const previous = clauses[i - 1];
+        if (previous && /this requirement/i.test(match[0])) {
+          local.set(previous, new Set([...(local.get(previous) ?? []), ...codes]));
+        }
+      }
+    }
+    const refused = text.match(new RegExp(`\\bwe do not accept (${CODE_LIST_SOURCE})`, "i"));
+    for (const code of refused?.[1]?.match(COURSE_CODE_GLOBAL) ?? []) program.add(code);
+    if (banned.size) local.set(clause, banned);
+  }
+  for (const clause of clauses) {
+    if (!clause.req || (!program.size && !local.has(clause))) continue;
+    const codes = new Set([...program, ...(local.get(clause) ?? [])]);
+    if (clause.req.kind === "course" && codes.has(clause.req.code)) {
+      clause.req = { kind: "text", text: clause.text };
+    } else excludeFromRule(clause.req, codes);
+  }
+}
+
+function excludeFromRule(req: ProgramReq, codes: Set<string>): void {
+  if (req.kind === "pool") {
+    const extra = [...codes].filter((code) => poolAccepts(req, code));
+    if (extra.length) req.excludes = [...(req.excludes ?? []), ...extra];
+  } else if (req.kind === "chooseCredits" || req.kind === "oneOf" || req.kind === "allOf") {
+    const items = req.kind === "chooseCredits" ? req.from : req.items;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]!;
+      if (item.kind === "course" && codes.has(item.code)) {
+        // A contradictory compulsory list needs review, never an empty AND.
+        if (req.kind === "allOf" || items.length === 1) items[i] = { kind: "text", text: `${item.code} excluded` };
+        else items.splice(i, 1);
+      } else excludeFromRule(item, codes);
+    }
+  }
 }
 
 /** What a list printed for other rules offers. */
@@ -4392,7 +4464,13 @@ function withCompletedCodes(courses: string[], text: string): string[] {
 }
 
 function reparseClause(text: string): ProgramReq | null {
+  // A reference to another program's list does not enumerate the options.
+  if (/\bcourses listed in requirement \d+ of the\b/i.test(text)) return { kind: "text", text };
   const worded = dropRecommended(normalizeCreditUnits(normalizeCourseCodes(text.trim())))
+    // A seminar is any course in the stated pool apart from the exception.
+    .replace(/^Seminars? in [A-Za-z ]+ at the [A-D]-level \(([\d.]+ credits?)\):? All ([A-Z]{3} [A-D]-level courses) are considered ["“]seminars,?["”],? with the exception of ([A-Z]{4}\d{2}[HY]3)\s*\.?$/i, "$1 from $2 excluding $3")
+    .replace(/\. Additional courses [^.]*\bwill not count towards? your program:.*$/i, "")
+    .replace(/\s*Please note:\s*[^.:]*\bwill not be accepted as substitutions\.?$/i, "")
     // ERMAJ1056: "2.0 credits to be chosen among ...: A, B ; C ; 1.5 credits". One
     // list, whose semicolons only separate departments, runs to the next amount.
     .replace(
