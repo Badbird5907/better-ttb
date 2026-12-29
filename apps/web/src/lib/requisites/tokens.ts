@@ -253,6 +253,7 @@ function continuesName(before: string, next: string): boolean {
   if (/^(?:e\.g\.|such as\b)/i.test(next) || /\b(?:such as|e\.g\.)(?: |$)/i.test(before)) return true;
   if (/\b(?:application|approval|permission|consent)\b/i.test(next.split(",")[0]!)) return false;
   if (!/^(?:(?:or|and) (?:the )?)?[A-Z][a-z]/.test(next)) return false;
+  if (/\bcourse in [A-Z][a-z]+$/.test(before) && /^[A-Z][a-z]+ and [A-Z][a-z]+\.?$/.test(next)) return true;
   return /\b(?:enrol+ment|registration|restricted to students|major|specialist|centre for|department of)\b/i.test(before) ||
     /\barea of focus\b/i.test(next);
 }
@@ -427,7 +428,7 @@ function creditProseEnd(text: string, start: number): number {
       // "BR= 1/ BR= 2" and "Major/Major Co-op" are one condition.
       const next = text.slice(i + 1).trimStart();
       if (startsRule(next) || NOT_A_SUBJECT.test(next)) return i;
-    } else if (ch === " " && i > start) {
+    } else if (ch === " " && i > 0) {
       const next = text.slice(i + 1);
       if (INCLUDING.test(next) || ANY_OF_MARKER.test(next) || joinsAnotherRule(text.slice(0, i), next)) return i;
     }

@@ -10,7 +10,7 @@ import {
   type RequisiteKind,
 } from "./ast";
 import { courseRequirements } from "./conditions";
-import { creditProgress, matchCredits } from "./credits";
+import { creditProgress, creditsFor, matchCredits } from "./credits";
 import type { EligibilityContext, EligibilityResult, EligibilityStatus, RuleResult } from "./eligibility-types";
 import { creditWeights, type RequisiteGraph } from "./graph";
 import { evaluateReq, type CompletedCourses } from "./satisfies";
@@ -113,6 +113,10 @@ function plannedCourses(course: Course, context: EligibilityContext, concurrent:
   return Object.keys(planned).length ? { ...planned, ...context.completed } : context.completed;
 }
 
+// Calendar and timetable can disagree on whether the boundary itself is allowed.
+// Only completed credits count at enrolment, never projected courses.
+const ENROLMENT_LIMIT = /^(?:please note you may only enroll? in this course if you )?have completed (?:less than|no more than) (\d+(?:\.\d+)?) (?:degree credits|credits towards a degree program) at the time of enrolment\.?$/i;
+
 function checker(course: Course, graph: RequisiteGraph, context: EligibilityContext) {
   const { completed, historyComplete } = context;
   const weights = creditWeights(graph);
@@ -128,6 +132,8 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
     if (node.type === "text") {
       if (node.concurrentWith) return check(node.concurrentWith, true);
       if (node.condition === "permission" && context.permissions.has(course.code)) return result("met");
+      const limit = node.text.match(ENROLMENT_LIMIT);
+      if (limit && creditsFor(Object.keys(completed), weights) > Number(limit[1])) return result("missing", [node.text]);
       return result("review", [node.text]);
     }
 

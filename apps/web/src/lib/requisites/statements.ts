@@ -160,7 +160,10 @@ export function readStatements(lines: readonly string[], source?: RequisiteKind)
     const note = text.match(NOTE_TO_END);
     const rules = note ? text.slice(0, note.index! + note[1]!.length) : text;
 
-    for (const sentence of splitSentences(rules)) {
+    // "Of these 1.5 credits" narrows the preceding pool, not the whole transcript.
+    const nested = rules.replace(/(\b(\d+\.\d+) credits from courses that count towards? [a-z ,()]+ programs of study)\. Of these \2 credits, (?=at least )/i,
+      "$1, including ");
+    for (const sentence of splitSentences(nested)) {
       for (const part of splitAudiences(sentence)) {
         statements.push(...classify(part, kind, statements.length === 0));
       }

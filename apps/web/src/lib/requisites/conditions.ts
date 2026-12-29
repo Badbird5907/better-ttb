@@ -56,7 +56,7 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
       const possible = parsed.notes.filter((line) =>
         /\b(?:additional (?:[\w-]+ )?prerequisite requirements|additional prerequisites may be required|portfolio submission may be required)\b/i.test(line),
       );
-      root = withClauses(root, "or", notes.alternatives);
+      root = withAlternatives(root, notes.alternatives);
       root = withClauses(root, "and", [...notes.mandatory, ...possible]);
       if (root && notes.alongside.size) root = alongsideOptions(root, notes.alongside);
       if (root && exempt) root = { type: "or", children: [{ ...root, exceptFaculties }] };
@@ -79,6 +79,19 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
     sourceAvailable: info != null,
     permission: hasPermission(prereq.root) || hasPermission(coreq.root),
   };
+}
+
+/** A substitute course can replace a named inclusion without waiving the total. */
+function withAlternatives(root: ReqNode | null, alternatives: string[]): ReqNode | null {
+  if (root?.type === "and" && root.children.length === 2 && alternatives.length &&
+      alternatives.every((note) => /^other courses may meet the prerequisite\b/i.test(note))) {
+    const [total, named] = root.children;
+    if (total?.type === "credits" && total.includes && named &&
+        (named.type === "course" || (named.type === "or" && named.children.every((child) => child.type === "course")))) {
+      return { ...root, children: [total, withClauses(named, "or", alternatives)!] };
+    }
+  }
+  return withClauses(root, "or", alternatives);
 }
 
 function withClauses(root: ReqNode | null, type: "and" | "or", clauses: string[]): ReqNode | null {
@@ -148,6 +161,14 @@ const APPROVER = /^(?:(?:with|by|the) )?(?:[\w’'-]+ ){0,3}(?:instructor|chair|
 
 /** Only an explicit permission clause may be satisfied by self-report. */
 function prose(text: string): ReqNode {
+  // The offering-specific check keeps the audience and the judgement of relevance.
+  const pertinent = text.match(/^[Aa]ny pertinent ([A-Z]{3} course at the \d00\+? level)\.?$/);
+  if (pertinent) {
+    return { type: "and", children: [
+      { type: "credits", raw: "one " + pertinent[1] },
+      { type: "text", text, condition: "review" },
+    ] };
+  }
   const concurrent = text.match(CONCURRENT_PERMISSION);
   if (concurrent) {
     const concurrentWith = parseRequisite(concurrent[1]).root;
