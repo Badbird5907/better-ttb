@@ -19,8 +19,16 @@ export interface Exclusion {
   rule: ReqNode;
   /** The courses that wording such as "Any PHY course" covers. */
   pool?: CreditPool;
-  /** Set when it only counts if it was taken first. Taking it later is fine. */
-  first?: true;
+  /** Set when only this order counts. Taking it later is fine. */
+  order?: "before" | "before or with";
+  /** What the calendar adds to the code without limiting it, such as its title. */
+  note?: string;
+}
+
+/** The course the exclusions belong to. */
+export interface ExclusionContext {
+  code?: string | undefined;
+  name?: string | undefined;
 }
 
 // "VIS306H" leaves out the campus digit, and "VPHA46" the "H3".
@@ -28,6 +36,7 @@ const WRITTEN_CODE = "(?:[A-Z]{3,4}\\d{2,3}[HY]\\d?|[A-Z]{3}[A-D]\\d{2})(?![A-Za
 const COURSE = new RegExp(`^${WRITTEN_CODE}`);
 const ONLY_A_COURSE = new RegExp(`^${WRITTEN_CODE}$`);
 
+const FORMERLY = new RegExp(`\\(\\s*formerly\\s+(${WRITTEN_CODE})\\s*\\)`, "gi");
 const LEAD_IN = /^(?:exclusions?\s*:|also\s+excluded\s+are|in\s+addition,?|any\s+of(?=\s+[A-Z]{3}))\s*/i;
 // "CSCA08H3 may not be taken after or concurrently with CSCA48H3"
 const NOT_AFTER =
@@ -39,16 +48,22 @@ const TAKEN_FIRST =
 const JOIN = /^\s*(?:[,/&+]\s*)?(?:(?:and\/or|and|or(?!\s+(?:equivalent|higher)\b))\b\s*)?/i;
 const JOIN_AT_END = /\s*(?:(?:[,/&+]|\s(?:and\/or|and|or)\b)\s*)+$/i;
 const TERM = /^(?:offered|taken|if|when|fall|winter|summer|20\d\d)\b/i;
+// "PSYC85H3 (prior to 2025)" got a new code. "(if taken prior to 2025)" is a limit.
+const OLD_CODE = /^\(prior\s+to\s+20\d\d\)$/i;
+const TITLE = /^:\s*(\S.*)$/;
+// A title with a term, as in "ECO402H5 Special Topics: ... (20199)", is one topic of that code.
+const TOPIC = /\b(?:topics?|seminar|offered|taken|fall|winter|summer)\b|\b20\d{2,3}\b/i;
 
-export function parseExclusions(html: string | null | undefined, courseCode?: string): Exclusion[] {
+export function parseExclusions(html: string | null | undefined, course: ExclusionContext = {}): Exclusion[] {
   const exclusions = htmlToLines(html).flatMap((line) => {
     const note = line.match(NOTE_TO_END);
     const rules = (note ? line.slice(0, note.index! + note[1]!.length) : line)
       .replace(/(?<![.;])\s+(?=Not\s+open\s+to\b)/g, "; ")
       // "FSL200+ level courses"
-      .replace(/\b([A-Z]{3})(?=\d00\+)/g, "$1 ");
+      .replace(/\b([A-Z]{3})(?=\d00\+)/g, "$1 ")
+      .replace(FORMERLY, "/ $1");
     return [
-      ...splitSentences(rules).flatMap(splitParts).flatMap((part) => readPart(part, courseCode)),
+      ...splitSentences(rules).flatMap(splitParts).flatMap((part) => readPart(part, course)),
       ...(note ? [wording(note[2]!)] : []),
     ];
   });
@@ -56,7 +71,7 @@ export function parseExclusions(html: string | null | undefined, courseCode?: st
   const seen = new Set<string>();
   return exclusions.filter(({ rule }) => {
     const key = JSON.stringify(rule);
-    const repeated = seen.has(key) || (rule.type === "course" && isWrittenAs(rule.code, courseCode));
+    const repeated = seen.has(key) || (rule.type === "course" && isWrittenAs(rule.code, course.code));
     seen.add(key);
     return !repeated;
   });
@@ -78,17 +93,20 @@ function splitParts(sentence: string): string[] {
   return parts;
 }
 
-function readPart(part: string, courseCode: string | undefined): Exclusion[] {
+function readPart(part: string, course: ExclusionContext): Exclusion[] {
   const text = separateFullYear(part.replace(LEAD_IN, ""));
   if (!/[a-z0-9]/i.test(text) || NO_REQUIREMENT.test(text)) return [];
 
   const notAfter = text.match(NOT_AFTER);
-  const isAboutThisCourse = !notAfter?.[1] || /^this/i.test(notAfter[1]) || isWrittenAs(notAfter[1], courseCode);
+  const isAboutThisCourse = !notAfter?.[1] || /^this/i.test(notAfter[1]) || isWrittenAs(notAfter[1], course.code);
   if (notAfter && isAboutThisCourse) {
-    return readList(text.slice(notAfter[0].length)).map((exclusion) => ({ ...exclusion, first: true }));
+    const order = orderIn(notAfter[0]);
+    return readList(text.slice(notAfter[0].length), course).map((exclusion) => ({ ...exclusion, order }));
   }
-  return notAfter || talksAboutCourses(text) ? [wording(text)] : readList(text);
+  return notAfter || talksAboutCourses(text) ? [wording(text)] : readList(text, course);
 }
+
+const orderIn = (text: string) => (/\b(?:with|concurrently)\b/i.test(text) ? "before or with" : "before");
 
 // ---------------------------------------------------------------------------
 // Lists
@@ -103,7 +121,7 @@ interface Item {
 }
 
 /** Reads "A, B/ C (Topic: ...) offered in Fall 2024, native speakers". */
-function readList(text: string): Exclusion[] {
+function readList(text: string, course: ExclusionContext): Exclusion[] {
   const items = findItems(text);
   const result: Exclusion[] = [];
   let open: Item[] = [];
@@ -123,7 +141,8 @@ function readList(text: string): Exclusion[] {
     const takenFirst = item && text.slice(from, end).match(TAKEN_FIRST);
     if (takenFirst) {
       close();
-      result.forEach((exclusion) => (exclusion.first = true));
+      const order = orderIn(takenFirst[0]);
+      result.forEach((exclusion) => (exclusion.order = order));
       from += takenFirst[0].length;
     }
 
@@ -134,10 +153,14 @@ function readList(text: string): Exclusion[] {
 
     const isLimit = open.length > 0 && !/^\(?\s*or\b/i.test(prose) && (!separator.trim() || TERM.test(prose));
     if (isLimit) {
-      const start = limitStart(open, prose);
-      const limited = open.splice(start);
+      const limited = open.splice(limitStart(open, prose));
       close();
-      result.push(wording(text.slice(limited[0]!.start, from + gap.indexOf(prose) + prose.length)));
+      const note = noteOn(prose, course.name);
+      result.push(
+        ...(note === null
+          ? [wording(text.slice(limited[0]!.start, from + gap.indexOf(prose) + prose.length))]
+          : limited.map(({ rule }) => ({ rule, note }))),
+      );
       continue;
     }
 
@@ -227,14 +250,38 @@ function joinPairs(items: readonly Item[]): Item[] {
 
 /**
  * Index of the first course a limit covers. "NEW357H1/AFR357H1 (Special Topics:
- * ...)" is one course under two codes, and a closing "if ..." also covers "or".
+ * ...)" is one course under two codes, but "NEW214Y1/ NEW336H1 (Special Topics:
+ * ...)" is two courses. "POL496H1/POL497H1 (taken in the same session)" speaks
+ * of both, and a closing "if ..." also covers "or".
  */
 function limitStart(items: readonly Item[], limit: string): number {
+  const isShared = /^if\b|\b(?:both|same)\b/i.test(limit);
   const covers = /^if\b/i.test(limit) ? /^(?:\/|&|and|or)$/ : /^(?:\/|&|and)$/;
   let start = items.length - 1;
-  while (start > 0 && covers.test(items[start]!.join)) start -= 1;
+  while (start > 0 && covers.test(items[start]!.join) && (isShared || haveOneNumber(items[start - 1]!, items[start]!))) {
+    start -= 1;
+  }
   return start;
 }
+
+function haveOneNumber(one: Item, other: Item): boolean {
+  const numbers = [one, other].map(({ rule }) => (rule.type === "course" ? rule.code.slice(3) : null));
+  return numbers[0] !== null && numbers[0] === numbers[1];
+}
+
+/**
+ * The part to show when the wording after a code still excludes the course:
+ * its own title or an older year. A title that repeats the name of the course
+ * being read is a topic that later became this course, so it is a limit.
+ */
+function noteOn(prose: string, courseName = ""): string | null {
+  if (OLD_CODE.test(prose)) return prose;
+  const title = prose.match(TITLE)?.[1];
+  if (title === undefined || TOPIC.test(title) || lettersOf(courseName).includes(lettersOf(title))) return null;
+  return title;
+}
+
+const lettersOf = (text: string) => text.toLowerCase().replace(/[^a-z]/g, "");
 
 /** Whole subjects, and wording that stays as written. */
 function readProse(prose: string): Exclusion[] {
@@ -242,7 +289,7 @@ function readProse(prose: string): Exclusion[] {
   let rest = prose;
 
   for (let match = matchCoursePool(rest); match; match = matchCoursePool(rest)) {
-    result.push({ ...wording(rest.slice(0, match.length)), pool: match.pool, first: true });
+    result.push({ ...wording(rest.slice(0, match.length)), pool: match.pool });
     rest = rest.slice(match.length).replace(/^[,\s]+/, "");
   }
   return rest ? [...result, wording(rest)] : result;

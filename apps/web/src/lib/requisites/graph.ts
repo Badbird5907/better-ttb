@@ -133,7 +133,7 @@ export function buildRequisiteGraph(
       coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
       recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };
-    node.exclusions = parseExclusions(info?.exclusionsText, code);
+    node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name });
   }
 
   // Second pass: build edges (so out-of-catalog placeholders can be created
@@ -209,7 +209,7 @@ function exclusionsOf(graph: RequisiteGraph, code: string): Exclusion[] {
 /** Also true for half of a pair: BCH242Y1 covers both of "BCH210H1 and BCH311H1". */
 function lists(graph: RequisiteGraph, code: string, other: string): boolean {
   return exclusionsOf(graph, code).some(
-    ({ rule, first }) => !first && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),
+    ({ rule, order }) => !order && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),
   );
 }
 

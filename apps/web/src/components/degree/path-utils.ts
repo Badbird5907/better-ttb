@@ -142,7 +142,7 @@ export type UnlockStatus =
 
 export interface UnlockedCourse {
   code: string;
-  /** 100 to 400, or `null` when the code does not say. */
+  /** The hundreds level, such as 100 or 500, or `null` when the code does not say. */
   level: number | null;
   inCatalog: boolean;
   status: UnlockStatus;

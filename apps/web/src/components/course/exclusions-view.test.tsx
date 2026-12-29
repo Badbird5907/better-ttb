@@ -62,4 +62,28 @@ describe("ExclusionsView", () => {
     expect(links).toEqual(["BIOD95H3", "BIOD98Y3", "BIOD99Y3"]);
     expect(render("CSC108H1", "").text).toContain("None listed");
   });
+
+  it("shows the title beside a course FAH292H5 excludes", () => {
+    const { text, links } = render(
+      "FAH292H5",
+      "FAH248H5: Canadian Painting 1665-1960 (formerly FAH286H1) or VPHB60H3: Canadian Visual Art",
+      ["FAH248H5", "VPHB60H3"],
+    );
+    expect(links).toEqual(["FAH248H5", "VPHB60H3"]);
+    expect(text).toContain("FAH248H5 Canadian Painting 1665-1960");
+    expect(text).toContain("VPHB60H3 Canadian Visual Art");
+  });
+
+  it("says when only the order matters", () => {
+    const { text } = render(
+      "CSCA08H3",
+      "CSCA20H3, CSC108H. CSCA08H3 may not be taken after or concurrently with CSCA48H3.",
+      ["CSCA20H3", "CSC108H1", "CSCA48H3"],
+    );
+    expect(text).toContain("CSCA20H3 CSC108H1 If taken before or with this course: CSCA48H3");
+    expect(render("GER205H1", "GER300Y1 and GER301H1 taken previously.").text).toContain(
+      "If taken before this course: GER300Y1 GER301H1",
+    );
+    expect(render("CSC369H1", "CSC369H5, CSCC69H3").text).not.toContain("If taken");
+  });
 });

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { ReqNode } from "./ast";
 import { parseExclusions } from "./exclusions";
 
-/** Compact form, e.g. `A | all(B, C) | "wording"`, with `<` where order matters. */
-function outline(html: string, courseCode?: string): string {
+/** Compact form, e.g. `A | all(B, C) | "wording" | D {its title}`, with `<` where order matters. */
+function outline(html: string, code?: string, name?: string): string {
   const show = (node: ReqNode): string => {
     if (node.type === "course") return node.code;
     if (node.type === "text") return `"${node.text}"`;
@@ -12,8 +12,8 @@ function outline(html: string, courseCode?: string): string {
     const name = { and: "all", or: "any", nOf: "some" }[node.type];
     return `${name}(${node.children.map(show).join(", ")})`;
   };
-  return parseExclusions(html, courseCode)
-    .map(({ rule, first }) => (first ? "<" : "") + show(rule))
+  return parseExclusions(html, { code, name })
+    .map(({ rule, order, note }) => (order ? "<" : "") + show(rule) + (note ? ` {${note}}` : ""))
     .join(" | ");
 }
 
@@ -61,10 +61,50 @@ describe("parseExclusions", () => {
     ],
     ["LIN409H1", "LIN479H5 or LINC61H3 if the same language was analyzed.", '"LIN479H5 or LINC61H3 if the same language was analyzed"'],
     ["IDSC13H3", "IDSC10H3 if taken in Winter 2023; POLC90H3 if taken in Winter 2018, Winter 2019", '"IDSC10H3 if taken in Winter 2023" | "POLC90H3 if taken in Winter 2018, Winter 2019"'],
-    ["ENG338H5", "ENG373H5: Spoken Word Poetry", '"ENG373H5: Spoken Word Poetry"'],
     ["AFR491H1", "NEW490H1 [If taken before 2025]", '"NEW490H1 [If taken before 2025]"'],
   ])("shows the topic or term that limits an exclusion of %s", (code, html, expected) => {
     expect(outline(html, code)).toBe(expected);
+  });
+
+  it.each([
+    [
+      "RLG216H1",
+      "Religion and Philosophy",
+      "RLG239H1 (Special Topics: Introduction to Modern Philosophy of Religion), offered in Winter 2026; PHL235H1: Philosophy of Religion",
+      '"RLG239H1 (Special Topics: Introduction to Modern Philosophy of Religion), offered in Winter 2026" | PHL235H1 {Philosophy of Religion}',
+    ],
+    [
+      "FAH292H5",
+      "Canadian Art",
+      "FAH248H5: Canadian Painting 1665-1960 (formerly FAH286H1) or VPHB60H3: Canadian Visual Art",
+      "FAH248H5 {Canadian Painting 1665-1960} | FAH286H1 | VPHB60H3 {Canadian Visual Art}",
+    ],
+    ["PSY450H1", "History of Psychology", "PSYC01H3/ PSYC85H3 (prior to 2025)", "PSYC01H3 | PSYC85H3 {(prior to 2025)}"],
+  ])("still excludes the courses %s lists with their title or an older year", (code, name, html, expected) => {
+    expect(outline(html, code, name)).toBe(expected);
+  });
+
+  it.each([
+    // These topics courses once carried what is now a course of its own.
+    ["WGS397H1", "The Politics of Girlhood", "WGS335H1: The Politics of Girlhood"],
+    ["ENG338H5", "Creative Writing: Spoken Word Poetry", "ENG373H5: Spoken Word Poetry"],
+    ["RSM434H1", "Financial Trading Strategies", "RSM412H1 Financial Trading Strategies"],
+    [
+      "AFR389H1",
+      "The Geopolitics and Debates on Africa-China Economic Relations",
+      "NEW357H1/AFR357H1 (Special Topics in African Studies: The Geopolitics and Debates on Africa-China Economic Relations), offered in Fall 2020 and Fall 2021",
+    ],
+    ["POL499Y1", "Senior Thesis and Thesis Seminar", "POL495Y1/POL496H1/POL497H1 (taken in the same session)"],
+    ["COPC02H3", "Arts and Science Co-op Work Term 2", "COPC01H3 (if taken prior to 2025)"],
+  ])("keeps the exclusion of %s as one topic or term of the listed code", (code, name, html) => {
+    expect(outline(html, code, name)).toBe(`"${html}"`);
+  });
+
+  it("does not stretch a topic over a different course before it", () => {
+    // BPM381H1
+    const topic =
+      "NEW336H1 (Special Topics in Buddhism, Psychology and Mental Health: Buddhist Perspectives on Current Social Issues), offered in Winter 2020 or Winter 2021";
+    expect(outline(`NEW214Y1/ ${topic}`)).toBe(`NEW214Y1 | "${topic}"`);
   });
 
   it.each([
@@ -84,6 +124,19 @@ describe("parseExclusions", () => {
     expect(outline("FSL121Y or equivalent. Cannot be taken concurrently or after FREA01H3.", "FREA99H3")).toBe(
       'FSL121Y | "or equivalent" | <FREA01H3',
     );
+  });
+
+  it("tells \"taken previously\" from \"previously or concurrently\"", () => {
+    const orders = (html: string) => parseExclusions(html).map(({ order }) => order);
+    // GER205H1, AST101H1 and CSCB20H3
+    expect(orders("GER300Y1 and GER301H1 taken previously.")).toEqual(["before", "before"]);
+    expect(orders("AST121H1. Also excluded are AST221H1 if taken previously or concurrently.")).toEqual([
+      undefined,
+      "before or with",
+    ]);
+    expect(orders("This course may not be taken after - or concurrently with - any C- or D-level CSC course.")).toEqual([
+      "before or with",
+    ]);
   });
 
   it("reads whole subjects", () => {

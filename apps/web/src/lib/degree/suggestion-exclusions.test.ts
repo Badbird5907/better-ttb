@@ -9,7 +9,7 @@ import { planningTerms, suggestCourses } from "./suggestions";
 
 const FIRST_YEAR_SEMINARS = "PHY196H1/ PHY197H1/ PHY198H1/ PHY199H1";
 
-const TEXTS: Record<string, { prereq?: string; excludes?: string }> = {
+const TEXTS: Record<string, { name?: string; prereq?: string; excludes?: string }> = {
   PHY100H1: {
     excludes: `Any PHY course taken previously or concurrently (except ${FIRST_YEAR_SEMINARS}/ PHY202H1/ PHY205H1/ PHY207H1)`,
   },
@@ -22,13 +22,26 @@ const TEXTS: Record<string, { prereq?: string; excludes?: string }> = {
   CSC469H1: { prereq: "CSC369H1/ CSC369H5/ CSCC69H3" },
   ANT100Y1: {},
   ANTA01H3: { excludes: "ANT100Y, ANT101H" },
+  PSY450H1: { name: "History of Psychology", excludes: "PSYC01H3/ PSYC85H3 (prior to 2025)" },
+  RLG216H1: { name: "Religion and Philosophy", excludes: "PHL235H1: Philosophy of Religion" },
+  BPM381H1: {
+    name: "Socially Engaged Buddhism",
+    excludes:
+      "NEW214Y1/ NEW336H1 (Special Topics in Buddhism, Psychology and Mental Health: Buddhist Perspectives on Current Social Issues), offered in Winter 2020 or Winter 2021",
+  },
+  WGS397H1: { name: "The Politics of Girlhood", excludes: "WGS335H1: The Politics of Girlhood" },
+  AFR389H1: {
+    name: "The Geopolitics and Debates on Africa-China Economic Relations",
+    excludes:
+      "NEW357H1/AFR357H1 (Special Topics in African Studies: The Geopolitics and Debates on Africa-China Economic Relations), offered in Fall 2020 and Fall 2021",
+  },
 };
 
 const courses = Object.entries(TEXTS).map(
-  ([code, { prereq, excludes }]) =>
+  ([code, { name, prereq, excludes }]) =>
     ({
       code,
-      name: code,
+      name: name ?? code,
       sectionCode: code.includes("Y") ? "Y" : "F",
       maxCredit: code.includes("Y") ? 1 : 0.5,
       breadths: [],
@@ -74,5 +87,23 @@ describe("suggestions and exclusions", () => {
   it("does not offer ANT100Y1 after ANTA01H3, which excludes \"ANT100Y\"", () => {
     expect(isSuggested("ANT100Y1", "ANTA01H3")).toBe(false);
     expect(isSuggested("ANT100Y1")).toBe(true);
+  });
+
+  it.each([
+    ["PSY450H1", "PSYC01H3"],
+    ["PSY450H1", "PSYC85H3"],
+    ["RLG216H1", "PHL235H1"],
+    ["BPM381H1", "NEW214Y1"],
+  ])("does not offer %s after %s, whatever title or term stands beside it", (code, taken) => {
+    expect(isSuggested(code, taken, ...THREE_YEARS)).toBe(false);
+    expect(isSuggested(code, ...THREE_YEARS)).toBe(true);
+  });
+
+  it.each([
+    ["WGS397H1", "WGS335H1"],
+    ["AFR389H1", "NEW357H1"],
+    ["AFR389H1", "AFR357H1"],
+  ])("still offers %s after %s, where only one topic is excluded", (code, taken) => {
+    expect(isSuggested(code, taken, ...THREE_YEARS)).toBe(true);
   });
 });

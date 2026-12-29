@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { isCourseNode, mapCourses, type ReqNode } from "@/lib/requisites/ast";
+import { collectCourseCodes, isCourseNode, mapCourses, type ReqNode } from "@/lib/requisites/ast";
 import { parseExclusions, type Exclusion } from "@/lib/requisites/exclusions";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { CourseChip, ReqNodeView, RequisiteSection } from "@/components/course/requisite-view";
@@ -13,9 +13,13 @@ interface ExclusionLinks {
 export function ExclusionsView({
   html,
   courseCode,
+  courseName,
   ...links
-}: ExclusionLinks & { html: string | null; courseCode: string }) {
-  const exclusions = React.useMemo(() => parseExclusions(html, courseCode), [html, courseCode]);
+}: ExclusionLinks & { html: string | null; courseCode: string; courseName?: string | undefined }) {
+  const exclusions = React.useMemo(
+    () => parseExclusions(html, { code: courseCode, name: courseName }),
+    [html, courseCode, courseName],
+  );
 
   return (
     <RequisiteSection title="Exclusions" html={html} isEmpty={exclusions.length === 0}>
@@ -24,18 +28,37 @@ export function ExclusionsView({
   );
 }
 
-/** Single courses as chips, then pairs, whole subjects and limits in the calendar's words. */
-export function ExclusionList({
-  exclusions,
-  graph,
-  onOpenCourse,
-}: ExclusionLinks & { exclusions: readonly Exclusion[] }) {
-  const rules = exclusions.map(({ rule }) => rule);
-  const courses = rules.filter(isCourseNode).flatMap(({ code }) => catalogCodes(code, graph));
-  const others = rules.filter((rule) => !isCourseNode(rule));
+const ORDERS = [undefined, "before", "before or with"] as const;
 
+/** The plain exclusions, then the ones that only count in one order. */
+export function ExclusionList({ exclusions, ...links }: ExclusionLinks & { exclusions: readonly Exclusion[] }) {
   return (
     <div className="space-y-2">
+      {ORDERS.map((order) => {
+        const group = exclusions.filter((exclusion) => exclusion.order === order);
+        return (
+          group.length > 0 && (
+            <React.Fragment key={order ?? "any"}>
+              {order && <p className="text-xs text-muted-foreground">If taken {order} this course:</p>}
+              <ExclusionGroup exclusions={group} {...links} />
+            </React.Fragment>
+          )
+        );
+      })}
+    </div>
+  );
+}
+
+/** Single courses as chips, then courses with a title, pairs, whole subjects and limits. */
+function ExclusionGroup({ exclusions, graph, onOpenCourse }: ExclusionLinks & { exclusions: readonly Exclusion[] }) {
+  const isChip = ({ rule, note }: Exclusion) => isCourseNode(rule) && note === undefined;
+  const courses = exclusions
+    .filter(isChip)
+    .flatMap(({ rule }) => collectCourseCodes(rule))
+    .flatMap((code) => catalogCodes(code, graph));
+
+  return (
+    <>
       {courses.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {[...new Set(courses)].map((code) => (
@@ -43,16 +66,19 @@ export function ExclusionList({
           ))}
         </div>
       )}
-      {others.map((rule, index) => (
-        <div key={index}>
-          <ReqNodeView
-            node={mapCourses(rule, ({ code }) => oneOf(catalogCodes(code, graph)))}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        </div>
-      ))}
-    </div>
+      {exclusions
+        .filter((exclusion) => !isChip(exclusion))
+        .map(({ rule, note }, index) => (
+          <div key={index} className={note && "flex flex-wrap items-center gap-1.5"}>
+            <ReqNodeView
+              node={mapCourses(rule, ({ code }) => oneOf(catalogCodes(code, graph)))}
+              graph={graph}
+              onOpenCourse={onOpenCourse}
+            />
+            {note && <span className="text-xs text-muted-foreground">{note}</span>}
+          </div>
+        ))}
+    </>
   );
 }
 

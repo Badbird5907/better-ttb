@@ -325,6 +325,7 @@ export function CourseDetailBody({
         <ExclusionsView
           html={info?.exclusionsText ?? null}
           courseCode={course.code}
+          courseName={course.name}
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
