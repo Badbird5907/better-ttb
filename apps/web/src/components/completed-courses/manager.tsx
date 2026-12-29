@@ -8,6 +8,7 @@ import { useCatalogForSessions } from "@/lib/use-catalog";
 import { cn } from "@/lib/utils";
 import { useCatalogStore } from "@/stores/catalog";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { useTermStore } from "@/stores/term";
 import { CompletedCoursesList, type RemovedCourses } from "./list";
 import {
   isCourseList,
@@ -44,6 +45,7 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
   const clearAll = useCompletedCoursesStore((state) => state.clearAll);
   const catalogReady = useCatalogStore((state) => state.catalog !== null);
   const namesByCode = useCourseNamesByCode();
+  const faculty = useTermStore((state) => state.faculty);
 
   // Completed courses are persisted to localStorage, so the server render has
   // none of them; hold the list back until after hydration.
@@ -72,8 +74,8 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
   }, [recent]);
 
   const parsed = React.useMemo(
-    () => parseCourseText(pasted ?? query, namesByCode),
-    [namesByCode, pasted, query],
+    () => parseCourseText(pasted ?? query, namesByCode, faculty),
+    [faculty, namesByCode, pasted, query],
   );
   const reviewing = pasted !== null || isCourseList(parsed);
   const searching = !reviewing && query.trim() !== "";
@@ -130,7 +132,7 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
   function handlePaste(event: React.ClipboardEvent<HTMLInputElement>) {
     const text = event.clipboardData.getData("text");
 
-    if (!isCourseList(parseCourseText(text, namesByCode))) {
+    if (!isCourseList(parseCourseText(text, namesByCode, faculty))) {
       return;
     }
 
