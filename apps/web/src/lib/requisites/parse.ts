@@ -513,15 +513,12 @@ class Parser {
 
     if (token.kind === "creditList") {
       const { credits, entries, additional } = token;
-      const largest = Math.max(...entries.flat().map(({ code }) => courseCreditWeight(code) ?? 0));
+      const largest = Math.max(...entries.flatMap(collectCourseCodes).map((code) => courseCreditWeight(code) ?? 0));
       return {
         type: "nOf",
         n: Math.ceil(credits / largest),
         credits,
-        children: entries.map((entry): ReqNode => ({
-          type: "or",
-          children: entry.map(({ code, minGrade }) => courseNode(code, minGrade)),
-        })),
+        children: entries,
         ...(additional ? { additional: true } : {}),
       };
     }

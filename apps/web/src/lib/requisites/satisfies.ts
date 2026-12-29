@@ -109,7 +109,8 @@ function listStatus(
 
   const counted = node.children
     .filter((child) => evaluateReq(child, completed, weights) === "met")
-    .flatMap((child) => coursesUsed(child, completed));
+    // When either a half or a full credit is available, take the larger one.
+    .flatMap((child) => coursesUsed(child, completed, (codes) => -creditsFor(codes, weights)));
   if (creditsFor(counted, weights) < needed) return "unknown";
   if (!node.additional) return "met";
 
@@ -130,6 +131,7 @@ function listStatus(
 
 /** Every completed course that `node` names, on both sides of a choice. */
 function coursesDone(node: ReqNode, completed: CompletedCourses): string[] {
+  if (node.type === "and" && evaluateReq(node, completed) === "unmet") return [];
   if (isGroupNode(node)) return node.children.flatMap((child) => coursesDone(child, completed));
   return node.type === "course" && courseStatus(node.code, node.minGrade, completed) !== "unmet" ? [node.code] : [];
 }

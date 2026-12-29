@@ -48,3 +48,56 @@ describe("credit amounts with other conditions", () => {
     expect(status(raw, credits(7))).toBe("unmet");
   });
 });
+
+describe("choices inside credit lists", () => {
+  it("keeps ESS363H1's bracketed calculus choice inside its slash list", () => {
+    const raw =
+      "8.0 credits including JEG100H1/ESS223H1/ESS262H1/ESS261H1 and 1.0 credit from: PHY131H1/ PHY132H1/ CHM135H1/ CHM136H1/ (MAT130H1/ MAT135H1)/ MAT136H1";
+    const geology = `JEG100H1 ${credits(7)}`;
+    expect(status(raw, `${geology} MAT130H1 MAT135H1`)).toBe("unknown");
+    expect(status(raw, `${geology} MAT135H1 MAT136H1`)).toBe("met");
+    expect(status(raw, `${geology} PHY131H1 PHY132H1`)).toBe("met");
+    expect(status(raw, `${geology} MAT135H1`)).toBe("unmet");
+    const calculus = "1.0 credit from: (MAT130H1/ MAT135H1)/ MAT136H1";
+    expect(status(calculus, "MAT136H1")).toBe("unmet");
+    expect(status(calculus, "MAT130H1 MAT135H1")).toBe("unknown");
+  });
+
+  it("reads PSY430H5's list through the last course despite the missing closing bracket", () => {
+    const raw =
+      "(PSY220H5 or PSY230H5) and 1.0 credit from (PSY311H5 or PSY320H5 or PSY321H5 or PSY324H5 or PSY325H5 or PSY327H5 or PSY331H5 or PSY333H5";
+    expect(status(raw, "PSY220H5 PSY311H5 PSY333H5")).toBe("met");
+    expect(status(raw, "PSY220H5 PSY311H5 PSY312H5")).toBe("unmet");
+    expect(status(raw, "PSY311H5 PSY333H5")).toBe("unmet");
+    expect(status(`${raw} or`, "PSY220H5 PSY311H5 PSY333H5")).toBe("unknown");
+  });
+
+  it("counts GGR432H1's repeated course once", () => {
+    const raw = "1.0 credit from GGR221H1, GGR251H1, GGR343H1, GGR324H1, GGR343H1, JPA331H1, ANT341H1";
+    expect(status(raw, "GGR343H1", "recprep")).toBe("unmet");
+    expect(status(raw, "GGR343H1 ANT341H1", "recprep")).toBe("met");
+  });
+
+  it("keeps MUN221H1's two lists separate from each other and the intervening options", () => {
+    const raw =
+      "POL101Y1/ 1.0 credit from POL101H1, POL106H1, POL107H1 or POL109H1/ MUN105Y1/ (MUN101H1, MUN102H1)/ TRN160Y1/ TRN161Y1/ 1.0 credit from VIC181H1, VIC183H1, VIC184H1 or VIC185H1";
+    for (const done of ["POL101H1 POL109H1", "MUN105Y1", "MUN101H1 MUN102H1", "VIC181H1 VIC185H1"]) {
+      expect(status(raw, done, "recprep")).toBe("met");
+    }
+    expect(status(raw, "POL101H1 VIC181H1", "recprep")).toBe("unmet");
+    expect(status(raw, "POL101H1 MUN101H1", "recprep")).toBe("unmet");
+  });
+
+  it("counts SOCB60H3's nested pair only together and preserves the enrolment alternative", () => {
+    const raw =
+      "[Completion of 1.0 credit from the following courses: [SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)], ANTA02H3, GGRA02H3, GASA01H3/HISA06H3, GASA02H3, HISA04H3, or HISA05H3] or [any 4.0 credits and enrolment in the Minor in Critical Migration Studies]";
+    for (const done of ["SOCA01H3 SOCA02H3", "SOCA03Y3", "SOCA05H3 SOCA03Y3", "SOCA05H3 ANTA02H3", "ANTA02H3 GGRA02H3"]) {
+      expect(status(raw, done)).toBe("met");
+    }
+    expect(status(raw, "SOCA05H3")).toBe("unmet");
+    expect(status(raw, "SOCA01H3 ANTA02H3")).toBe("unmet");
+    expect(status(raw, "GASA01H3 HISA06H3")).toBe("unknown");
+    expect(status(raw, credits(4))).toBe("unknown");
+    expect(status(raw, credits(3))).toBe("unmet");
+  });
+});
