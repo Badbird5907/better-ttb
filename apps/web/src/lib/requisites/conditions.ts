@@ -1,0 +1,190 @@
+import type { Course } from "@better-ttb/shared";
+
+import {
+  containsStructuralLeaf,
+  containsTextLeaf,
+  isGroupNode,
+  mapCourses,
+  type ParsedRequisite,
+  type ReqNode,
+  type RequisiteKind,
+  type RuleAnnotations,
+} from "./ast";
+import { facultyFor } from "./audience";
+import { CODE, CODE_LIST } from "./codes";
+import type { RequisiteGraph } from "./graph";
+import { offeringNotes } from "./offering-notes";
+import { parseRequisite } from "./parse";
+import { EQUIVALENT, PERMISSION } from "./patterns";
+import { prerequisiteExemptions } from "./statements";
+
+type CourseRequirements = Record<RequisiteKind, ParsedRequisite> & {
+  sourceAvailable: boolean;
+  permission: boolean;
+};
+
+/** Timetable notes and even the calendar fields can differ between sections. */
+export function courseRequirements(course: Course, graph: RequisiteGraph): CourseRequirements {
+  const info = course.cmCourseInfo;
+  const node = graph.nodes.get(course.code);
+  // The graph only stores one parse per code. The parser's own cache is keyed
+  // by the exact wording and course, including for non-preferred offerings.
+  const sameSource = node?.offerings.every((other) => other.cmCourseInfo === info);
+  const notes = offeringNotes(course);
+  const exemptions = prerequisiteExemptions(info?.corequisitesText ?? "");
+  const exceptFaculties = exemptions.flatMap(({ text }) => {
+    const name = text.split(/do not apply to (?:the )?/i)[1]?.split(/ who |[.]/i)[0];
+    return (name && facultyFor(name)) || [];
+  });
+
+  function read(kind: RequisiteKind, html: string | null | undefined): ParsedRequisite {
+    const extra = notes[kind];
+    const exempt = kind === "prereq" && exceptFaculties.length > 0;
+    const cached = sameSource && !extra.rules.length && !exempt && node?.requisites[kind];
+    const source = extra.rules.length
+      ? [extra.replaces ? "" : html, ...extra.rules].join("<br>")
+      : html;
+    const parsed = cached || parseRequisite(source, {
+      courseCode: course.code,
+      kind,
+      corequisitesText: kind === "prereq" && !exempt ? info?.corequisitesText : null,
+    });
+    let root = parsed.root;
+    if (kind === "prereq") {
+      const possible = parsed.notes.filter((line) =>
+        /\b(?:additional (?:[\w-]+ )?prerequisite requirements|additional prerequisites may be required|portfolio submission may be required)\b/i.test(line),
+      );
+      root = withClauses(root, "or", notes.alternatives);
+      root = withClauses(root, "and", [...notes.mandatory, ...possible]);
+      if (root && notes.alongside.size) root = alongsideOptions(root, notes.alongside);
+      if (root && exempt) root = { type: "or", children: [{ ...root, exceptFaculties }] };
+    }
+    const details = [...parsed.notes, ...extra.source];
+    if (exempt) details.push(...exemptions.map((statement) => statement.text));
+    if (root) root = annotate(root);
+    if (root === parsed.root && details.length === parsed.notes.length) return parsed;
+    const confidence = containsTextLeaf(root)
+      ? (containsStructuralLeaf(root) ? "partial" : "none")
+      : parsed.confidence;
+    return { ...parsed, root, confidence, notes: [...new Set(details)] };
+  }
+
+  const prereq = read("prereq", info?.prerequisitesText);
+  const coreq = read("coreq", info?.corequisitesText);
+  const recprep = read("recprep", info?.recommendedPreparation);
+  return {
+    prereq, coreq, recprep,
+    sourceAvailable: info != null,
+    permission: hasPermission(prereq.root) || hasPermission(coreq.root),
+  };
+}
+
+function withClauses(root: ReqNode | null, type: "and" | "or", clauses: string[]): ReqNode | null {
+  if (clauses.length === 0) return root;
+  const items = [...new Set(clauses)].map((text): ReqNode => ({ type: "text", text }));
+  if (root) items.unshift(root);
+  return items.length === 1 ? items[0]! : { type, children: items };
+}
+
+function alongsideOptions(root: ReqNode, notes: ReadonlyMap<string, string>): ReqNode {
+  return mapCourses(root, (item) => {
+    const text = notes.get(item.code);
+    if (!text) return item;
+    const companion: ReqNode = { type: "text", text, concurrentWith: item };
+    const approval = text.match(/with (?:the )?(?:express )?((?:permission|consent|approval)\b.*)/i);
+    const route: ReqNode = approval
+      ? { type: "and", children: [companion, { type: "text", text: approval[1]! }] }
+      : companion;
+    return { type: "or", children: [item, route] };
+  });
+}
+
+function hasPermission(node: ReqNode | null): boolean {
+  return !!node && (node.condition === "permission" || (isGroupNode(node) && node.children.some(hasPermission)));
+}
+
+/** Never mutate shared graph entries or give a student a free choice of programs. */
+function annotate(node: ReqNode): ReqNode {
+  if (node.type === "text") {
+    if (node.concurrentWith) return node;
+    const parsed = prose(node.text);
+    if (node.faculties) parsed.faculties = node.faculties;
+    if (node.exceptFaculties) parsed.exceptFaculties = node.exceptFaculties;
+    return parsed;
+  }
+  if (!isGroupNode(node)) return node;
+  const children = node.children.map(annotate);
+  if (node.type === "and" && node.label && !node.faculties && node.minAverage === undefined) {
+    children.unshift({ type: "text", text: node.label, condition: "review" });
+  }
+  if (children.length === node.children.length && children.every((child, i) => child === node.children[i])) return node;
+  return { ...node, children };
+}
+
+const CAMPUS_CREDIT = new RegExp(
+  `^(UTM|UTSC) students who have completed (${CODE}) \\(exclusion to ${CODE}\\) (?:&|and) ` +
+    `(${CODE}) \\(exclusion to ${CODE}\\) will be permitted to enroll? in ${CODE}\\.?$`,
+  "i",
+);
+const CONCURRENT_PERMISSION = new RegExp(`^(${CODE_LIST}) as co-?requisites? with (permission)\\.?$`, "i");
+const CONCURRENT_ALTERNATIVE = new RegExp(`^students without these prerequisites .* if they are concurrently enrolled in (${CODE_LIST})\\.?$`, "i");
+const WITH_PERMISSION = new RegExp(`^(${CODE}) (?:may be|is) acceptable with (permission.*)$`, "i");
+const GPA = /\b(?:[ac]?gpa|grade point average)\b/i;
+const STANDING = /\b(?:standing|(?:first|second|third|fourth|final|[1-4](?:st|nd|rd|th))[- ]year|year [1-4])\b/i;
+const REQUEST = /\b(?:permission|consent|approval)\b/i;
+const DIRECT_PERMISSION =
+  /^(?:also,? )?(?:(?:all )?students (?:are advised that they )?(?:must|are required to) (?:(?:also|first) )?(?:have|obtain|get|receive) |(?:with |by )?special |have |obtain )?(?:permission|consent|approval)\b/i;
+const APPROVER = /^(?:(?:with|by|the) )?(?:[\w’'-]+ ){0,3}(?:instructor|chair|supervisor|administrator|director|coordinator|department|program)(?:['’]s)? (?:permission|approval|consent)(?: is required)?\.?$/i;
+
+/** Only an explicit permission clause may be satisfied by self-report. */
+function prose(text: string): ReqNode {
+  const transfer = text.match(CAMPUS_CREDIT);
+  if (transfer) {
+    return {
+      type: "and", label: transfer[1]! + " students", faculties: [facultyFor(transfer[1]!)!],
+      children: [{ type: "course", code: transfer[2]! }, { type: "course", code: transfer[3]! }],
+    };
+  }
+  const concurrent = text.match(CONCURRENT_PERMISSION);
+  if (concurrent) {
+    const concurrentWith = parseRequisite(concurrent[1]).root;
+    if (concurrentWith) {
+      return { type: "and", children: [{ type: "text", text, concurrentWith }, prose(concurrent[2]!)] };
+    }
+  }
+  const alternative = text.match(CONCURRENT_ALTERNATIVE);
+  if (alternative) {
+    const concurrentWith = parseRequisite("one of " + alternative[1]).root;
+    if (concurrentWith) return { type: "text", text, concurrentWith };
+  }
+  const substitute = text.match(WITH_PERMISSION);
+  if (substitute) {
+    return {
+      type: "and",
+      children: [{ type: "course", code: substitute[1]! }, { type: "text", text, condition: conditionFor(substitute[2]!) }],
+    };
+  }
+
+  // A tokenizer may leave several conditions together in one stretch of prose.
+  // E.g. "3.0 CGPA and permission of instructor", "standing or permission".
+  if (REQUEST.test(text)) {
+    const required = text.match(/^((?:permission|approval|consent) .+?) \((.+? required)\)\.?$/i);
+    if (required) return { type: "and", children: [prose(required[1]!), prose(required[2]!)] };
+    const pair = text.match(/^(.+?) (and|or) ((?:(?:have|with|the|by|special|prior|written|department|instructor) )*(?:permission|approval|consent)\b.*)$/i)
+      ?? text.match(/^((?:permission|approval|consent)\b.+?) (and|or) ((?:an? )?(?:enrol|minimum|[ac]?gpa|[\d.]+ [ac]?gpa|portfolio|completion|admission|standing|placement|interview|application|audition|(?:third|fourth)[- ]year).*)$/i);
+    if (pair && REQUEST.test(pair[1]!) !== REQUEST.test(pair[3]!)) {
+      return { type: pair[2]!.toLowerCase() === "or" ? "or" : "and", children: [prose(pair[1]!), prose(pair[3]!)] };
+    }
+    const multiple = text.match(/^((?:permission|approval|consent) [^.]+)\. (.+)$/i);
+    if (multiple) return { type: "and", children: [prose(multiple[1]!), prose(multiple[2]!)] };
+  }
+  return { type: "text", text, condition: conditionFor(text) };
+}
+
+function conditionFor(text: string): NonNullable<RuleAnnotations["condition"]> {
+  if (EQUIVALENT.test(text) || /\bor equivalent\b/i.test(text)) return "equivalence";
+  if (GPA.test(text)) return "gpa";
+  if (STANDING.test(text) && !/^approval to register/i.test(text)) return "standing";
+  if (/\b(?:not|without|if|unless|petition|waiver|application|portfolio|audition|equivalent|placement test|proposal|experience|permitted to|request|enroll?ment in|admission to|restricted|interview|test|exam|form|grade|completion|coursework)\b/i.test(text)) return "review";
+  return PERMISSION.test(text) || DIRECT_PERMISSION.test(text) || APPROVER.test(text) ? "permission" : "review";
+}

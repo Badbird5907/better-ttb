@@ -1,6 +1,6 @@
 import type { RequisiteKind } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
-import { matchGradePrefix, protectProse, startsRule } from "./patterns";
+import { matchGradePrefix, PERMISSION, protectProse, startsRule } from "./patterns";
 import { htmlToLines, LIST_END } from "./text";
 
 /**
@@ -40,8 +40,8 @@ const COURSES = new RegExp(CODE, "g");
 const HAS_COURSE = new RegExp(CODE);
 
 export const NO_REQUIREMENT =
-  /^(?:none|n\/?a|no pre-?requisites?|this course has no pre-?requisites|open to all students)\s*(?:[.;,]\s*|$)/i;
-const HEADING = /^\W*(?:pre-?requisites?|co-?requisites?)\s*:\s*/i;
+  /^(?:none|n\/?a|no (?:pre|co)-?requisites?|this course has no (?:pre|co)-?requisites|open to all students)\s*(?:[.;,]\s*|$)/i;
+const HEADING = /^\W*(?:additional )?(?:pre-?requisites?|co-?requisites?)\s*:\s*/i;
 const NOTE = /^\W*notes?\b(?:\s*:|\s+that\b)/i;
 export const NOTE_TO_END = /(^|\W)(notes?\s*:.*)$/i;
 
@@ -52,7 +52,7 @@ const AUDIENCE_LABEL = new RegExp(
   "^((?:(?:pre-?requisites?|co-?requisites?)\\s+)?for\\s+(?:students\\s+in\\s+[^:;.()]{3,80}(?=:)|" +
     "[^:;.()]{0,60}?\\b(?:students|majors?|specialists?|internships?)(?:/(?:majors?|specialists?))*)" +
     "|if\\s+enrolled\\s+in\\s+[^:;.()]{3,60}(?=:)" +
-    "|[A-Z]{2,4}\\s+students(?=:))" +
+    "|(?:[A-Z&]{2,5}|(?:Faculty of )?(?:Applied Science (?:and|&) )?Engineering|Arts (?:and|&) Science)\\s+students(?=:))" +
     `\\s*(?::\\s*|,\\s*(?=${CODE}|recommended)|\\s(?=${CODE})|(?=[(\\[]))`,
   "i",
 );
@@ -147,13 +147,12 @@ export function readStatements(lines: readonly string[], source?: RequisiteKind)
     if (!text) statements.push(...NOTHING_REQUIRED);
     for (const remark of remarks) {
       statements.push({ kind: "note", text: remark });
-      statements.push(...courseNotes(remark.replace(NOTE, "").trim()));
+      statements.push(...noteRules(remark, kind));
     }
     if (note) {
       statements.push({ kind: "note", text: note[2]!.replace(/\.\s*$/, "") });
       for (const sentence of splitSentences(note[2]!)) {
-        if (ANOTHER_WAY_IN.test(sentence)) statements.push({ kind: "alternative", text: sentence });
-        else statements.push(...courseNotes(sentence.replace(NOTE, "").trim()));
+        statements.push(...noteRules(sentence, kind));
       }
     }
   }
@@ -166,8 +165,35 @@ export function readStatements(lines: readonly string[], source?: RequisiteKind)
     : statements;
 }
 
+/** Keep the original remark as well as any rule it states. */
+function noteRules(raw: string, kind: RequisiteKind): Statement[] {
+  const text = raw.replace(NOTE, "").trim();
+  const changes = courseNotes(text);
+  if (changes.length) return changes;
+  if (ANOTHER_WAY_IN.test(text)) return [{ kind: "alternative", text }];
+  if (matchGradePrefix(text)) return [{ kind: "grades", text }];
+  if (
+    AUDIENCE_LABEL.test(text) || EVERYONE_MUST.test(text) || OR_START.test(text) ||
+    REQUIRED_LIST.test(text) || HEADING.test(text) || (/^(?:successful )?completion of /i.test(text) && startsRule(text))
+  ) {
+    return classify(text, kind, false);
+  }
+  if (mandatory(text)) return [{ kind: "condition", text }];
+  return [];
+}
+
+const REQUIRED_LIST = new RegExp(`^(${CODE_LIST}) (?:is|are) (?:also )?required\\.?$`, "i");
+const ACADEMIC_STATUS = /\b(?:[ac]?gpa|grade point average|standing|(?:final|fourth|third|second|[2-4](?:nd|rd|th))[- ]year)\b/i;
+
+function mandatory(text: string): boolean {
+  if (/\b(?:recommended|encouraged|not (?:required|needed)|may (?:apply|submit)|waiver request|petition)\b/i.test(text)) return false;
+  return PERMISSION.test(text) || ACADEMIC_STATUS.test(text) ||
+    /^(?:enroll?ment in|registration in|admission to|completion of|a portfolio|an application|an audition)\b/i.test(text) ||
+    /\b(?:must (?:(?:also|first) )?(?:obtain|have|be|submit|complete|pass|enroll?|register|provide)|(?:is|are) (?:also )?required|restricted to|mandatory|minimum (?:grade|mark))\b/i.test(text);
+}
+
 /** A corequisite paragraph can explicitly waive another faculty's prerequisites. */
-export function prerequisiteExemptions(corequisites: string): Statement[] {
+export function prerequisiteExemptions(corequisites: string): Extract<Statement, { kind: "alternative" }>[] {
   return htmlToLines(corequisites)
     .flatMap(splitSentences)
     .filter((text) => /\bpre-?requisite(?:s| requirements) do not apply to\b/i.test(text))
@@ -179,12 +205,12 @@ const REQUIRED_WITHOUT = new RegExp(
   "i",
 );
 const ALONGSIDE = new RegExp(
-  `^(${CODE}) (?:(?:can|may) be )?taken (?:concurrently(?: or previously)?|as a co-?requisite)\\.?$`,
+  `^(${CODE}) (?:\\s*\\(or equivalent\\) )?(?:(?:can|may) be )?taken (?:concurrently(?: or previously)?|as a co-?requisite)\\.?$`,
   "i",
 );
 const MAY_TAKE = new RegExp(`^students may take (${CODE}) alongside this course\\b`, "i");
 const CONCURRENT = new RegExp(
-  `^students who have completed (${CODE}) must enrol in (.+?) concurrently with ${CODE},? if they have not already completed\\b`,
+  `^students who have completed (${CODE}) must enroll? in (.+?) concurrently with (?:${CODE}|this course)(?:,? if they have not already completed\\b|\\.?$)`,
   "i",
 );
 const SUBSTITUTIONS = /^(students enrolled in [\w -]+) who have completed (at least [\d.]+ credits?) may substitute (.+)$/i;
@@ -293,6 +319,8 @@ function splitAudiences(sentence: string): string[] {
 
   for (const gap of sentence.matchAll(/([;,)\]\w])\s+(?:and\s+)?(?=[A-Zf]|students\b)/g)) {
     const before = sentence.slice(start, gap.index + 1);
+    // An audience name can itself end in a shorter heading ("Engineering students").
+    if (before.length < (sentence.slice(start).match(AUDIENCE_LABEL)?.[0].length ?? 0)) continue;
     const rest = sentence.slice(gap.index + gap[0].length);
     const mark = gap[1]!;
     const turns =
@@ -393,12 +421,18 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
     return [...NOTHING_REQUIRED, ...(rest ? classify(rest, kind, false) : [])];
   }
   if (NOTE.test(text)) return [{ kind: "note", text: text.replace(/^\W+/, "") }];
+  if (PERMISSION.test(text) && / (?:is )?not required\.?$/i.test(text)) return [{ kind: "note", text }];
 
   const label = text.match(AUDIENCE_LABEL) ?? (RECOMMENDED_LEAD.test(text) ? null : text.match(NAMED_LABEL));
   if (label) {
     const rule = text.slice(label[0].length).trim();
     return [{ kind: "branch", label: label[1]!.trim(), text: kind === "recprep" ? withoutRecommendedWord(rule) : rule }];
   }
+
+  const required = text.match(REQUIRED_LIST);
+  if (required) return [{ kind: "rule", text: required[1]! }];
+  const changes = isFirst ? [] : courseNotes(text);
+  if (changes.length) return [{ kind: "note", text }, ...changes];
 
   const special = coursesDropped(text) ?? audienceRule(text);
   if (special) return [special];
@@ -430,7 +464,7 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
     return [{ kind: "condition", text }];
   }
   if (ADVICE.test(text)) return [{ kind: "note", text }];
-  return [{ kind: CONDITION.test(text) ? "condition" : "note", text }];
+  return [{ kind: mandatory(text) || CONDITION.test(text) ? "condition" : "note", text }];
 }
 
 /** "Students must be in the final year of the Major in Ethics, Society, and Law." */
