@@ -1912,7 +1912,7 @@ class ReqParser {
       hadFromMarker = true;
     }
 
-    const groups = level || subjectPool || minimums.length ? null : this.compulsoryGroups(credits);
+    const groups = level || subjectPool || minimums.length ? null : this.courseGroups(credits);
     if (groups) return finish(groups);
 
     let from: ProgramReq[] = [];
@@ -2018,7 +2018,7 @@ class ReqParser {
    * each group, the list is worth just the stated amount. Only a comma or
    * semicolon separates groups, as a missing one can hide a longer list.
    */
-  private compulsoryGroups(credits: number): ProgramReq | null {
+  private courseGroups(credits: number): ProgramReq | null {
     const start = this.pos;
     const groups: ProgramReq[] = [];
     let isOrList = false;
@@ -2035,9 +2035,15 @@ class ReqParser {
       this.next();
     }
     const isComplete = this.atEnd() || this.tokens[this.pos + 1]?.k === "credits";
-    if (isComplete && !isOrList && groups.every(hasWorth) && groups.length > 1 && groups.some((group) => group.kind === "oneOf") &&
-        leastCredits({ kind: "allOf", items: groups }) === credits) {
-      return combine("allOf", groups);
+    if (isComplete && !isOrList && groups.every(hasWorth) && groups.length > 1 && groups.some((group) => group.kind === "oneOf")) {
+      const least = leastCredits({ kind: "allOf", items: groups });
+      if (least === credits) return combine("allOf", groups);
+      // "1.0 credit from A, B, C/D": students may skip a group, but C and D
+      // together still fill just one place. A slash-only list has no such groups.
+      if (this.atEnd() && least > credits && credits > 0.5 && groups.every((group) =>
+        group.kind === "course" || (group.kind === "oneOf" && group.items.every((item) => item.kind === "course")))) {
+        return { kind: "chooseCredits", credits, from: groups };
+      }
     }
     this.pos = start;
     return null;
@@ -2050,7 +2056,9 @@ class ReqParser {
     // "at least one of [A, B] and at least one of [C, D]".
     const isBracketed = this.peek()?.k === "lparen" && !this.isItemEnd(this.closeOf(this.pos) + 1);
     if (isBracketed) this.next();
-    const isOpen = token.list || isBracketed || before === undefined || before.k === "text";
+    // In "A; any two of: B, C, D; E", the same separator closes the list.
+    const embedded = before?.k === "op" && before.v === ";";
+    const isOpen = !embedded && (token.list || isBracketed || before === undefined || before.k === "text");
     const options = this.parseCountedOptions(token.count, isOpen);
     if (isBracketed && this.peek()?.k === "rparen") this.next();
     // "One of the following three options: A 1.0 credit from B, C" has options
@@ -2120,8 +2128,8 @@ class ReqParser {
   }
 
   /**
-   * `isOpen` is set when the clause or a colon opens the list, which then runs on
-   * past ";". Otherwise "one of A or B, C" ends at the comma.
+   * A list that opens the clause can use semicolons between options.
+   * Inside another rule, "one of A or B, C" ends at the comma.
    */
   private parseCountedOptions(count: number, isOpen: boolean): ProgramReq[] {
     const options: ProgramReq[] = [];

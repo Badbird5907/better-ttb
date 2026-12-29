@@ -85,8 +85,11 @@ describe("a number of courses to pick from a list", () => {
   });
 
   it("leaves the rules around the list alone (ASMAJ1068)", () => {
-    const text = "( PSL300H1 , PSL301H1 )/ PSL302Y1 ; CSB349H1 / PSL350H1 ; any two of: NFS382H1 , NFS386H1 ; NFS302H1";
-    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS386H1 NFS302H1")).toBe("met");
+    const text = "( PSL300H1 , PSL301H1 )/ PSL302Y1 ; CSB349H1 / PSL350H1 ; any two of: NFS382H1 , NFS386H1 , NFS301H1 ; NFS302H1";
+    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS382H1 NFS386H1 NFS302H1")).toBe("met");
+    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS386H1 NFS302H1")).toBe("partial");
+    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS386H1 NFS382H1")).toBe("partial");
+    expect(statusOf("One of PHL373H1 , ENV333H1 ; JGE321H1 , JGE331H1", "JGE321H1")).toBe("met"); // ASMIN1107
     expect(statusOf(text, "PSL302Y1 NFS386H1 NFS302H1 NFS382H1")).toBe("partial");
     expect(statusOf(text, "PSL302Y1 PSL350H1 NFS302H1")).toBe("partial");
   });
@@ -267,6 +270,13 @@ describe("an amount that every group of its list is needed for", () => {
   ])("leaves the student a choice when %s", (_reason, text, codes) => {
     expect(clauseOf(text).req).toMatchObject({ kind: "chooseCredits", credits: 1 });
     expect(statusOf(text, codes)).toBe("met");
+  });
+
+  it("counts a slash group only once in a longer pick list (ASFOC1689O, ASFOC1689P)", () => {
+    const options = "1.0 credit from the following: CSC317H1 / CSC320H1 , CSC311H1 , CSC343H1 , CSC457H1 / CSC458H1";
+    expect(statusOf(options, "CSC317H1 CSC320H1")).not.toBe("met");
+    expect(statusOf(options, "CSC317H1 CSC458H1")).toBe("met");
+    expect(statusOf("1.0 credit from CSC317H1 / CSC320H1 / CSC311H1", "CSC317H1 CSC320H1")).toBe("met");
   });
 
   it("does not add halves of two pairs together (ASSPE0271, ERSPE2470)", () => {
