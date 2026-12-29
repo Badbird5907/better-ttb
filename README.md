@@ -62,4 +62,12 @@ For accounts, set `BETTER_AUTH_SECRET` and configure Google OAuth or a Cloudflar
 
 Run `pnpm programs:refresh` for Arts & Science or `pnpm programs:engineering` for Engineering. To rebuild an Arts & Science archive, install Poppler and run `node tools/extract-program-archives.mjs 2025-26_ARTSCI_Calendar.pdf` with the matching [calendar PDF](https://artsci.calendar.utoronto.ca/archived-calendars).
 
+Manual checks are saved by row, so `programs:refresh` compares the new catalogue with the committed `programs.json` and keeps each check on its requirement. A reworded requirement needs checking again.
+
+To add the next Arts & Science calendar:
+
+1. Copy `apps/web/public/programs.json` to `apps/web/public/programs/2026-27.json`. Rebuilding that year from its PDF would move the rows that students have checked.
+2. Add the new year to the top of [`CALENDAR_YEARS`](apps/web/src/lib/degree/calendar-years.ts). Programs saved without a year stay on 2026–27.
+3. Run `pnpm programs:refresh`.
+
 The [catalog audit](docs/catalog-audit.md) covers known limitations. The [API notes](docs/api-notes.md) document data sources and refresh procedures.

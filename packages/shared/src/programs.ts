@@ -68,6 +68,8 @@ export interface ProgramClause {
   courses: string[];
   /** Notes / recommendations / consult-the-department prose. */
   advisory: boolean;
+  /** Saves a manual check when that isn't the row's position. See `keepCheckKeys`. */
+  checkKey?: string;
 }
 
 export interface ProgramReqSection {
@@ -2645,7 +2647,7 @@ export function evaluateProgram(
     section.clauses.forEach((clause, clauseIndex) => {
       if (clause.advisory) return;
       const key = programClauseKey(sectionIndex, clauseIndex);
-      let overrideKey = key;
+      let overrideKey = clause.checkKey ?? key;
       if (slots) {
         const identity = JSON.stringify([section.label, clause]);
         const slot = slots.get(identity) ?? 0;
