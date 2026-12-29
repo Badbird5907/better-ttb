@@ -119,7 +119,7 @@ export function projectProgramProgress(
   progress: ProgramProgress,
   projected: ProgramProgress | null,
 ): ProgramProjection {
-  if (projected === null) {
+  if (projected === null || progress.creditConfirmation?.confirmed) {
     return {
       earnedCredits: progress.earnedCredits,
       inProgressCredits: 0,

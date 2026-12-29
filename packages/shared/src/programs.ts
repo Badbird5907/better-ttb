@@ -6528,6 +6528,8 @@ export interface ClauseProgress {
 }
 
 export interface ProgramProgress {
+  /** Separate confirmation when the checklist cannot price every requirement. */
+  creditConfirmation?: { overrideKey: string; counted: number; confirmed: boolean };
   /** Optional display detail, keyed by the original course and pool nodes. */
   assignments?: ReadonlyMap<ProgramReq, readonly string[]>;
   totalCredits: number | null;
@@ -8055,12 +8057,27 @@ export function evaluateProgram(
     earnedCredits = totalCredits;
   }
 
+  // A manual check on an unpriced row cannot establish the remaining amount.
+  // Let the student verify the calendar total independently, only once every
+  // other rule is met. Bind this to the source and the actual gap, not a row.
+  let creditConfirmation: ProgramProgress["creditConfirmation"];
+  if (totalCredits !== null && earnedCredits < totalCredits && metClauses === totalClauses &&
+      !isEngineeringProgram(program.id) && Object.values(clauses).some((row) => row.manual)) {
+    const evidence = JSON.stringify([completion.rawHtml, totalCredits, earnedCredits]);
+    const digest = sha256(new TextEncoder().encode(evidence));
+    const overrideKey = "total:" + bytesToHex(digest.subarray(0, 16));
+    const confirmed = manualOverrides.has(overrideKey);
+    creditConfirmation = { overrideKey, counted: earnedCredits, confirmed };
+    if (confirmed) earnedCredits = totalCredits;
+  }
+
   // A clause of unknown worth can supply the whole total on its own. The
   // program is only finished once every clause is.
   const mostPercent = metClauses === totalClauses ? 100 : 99;
 
   return {
     ...(assignments && { assignments }),
+    ...(creditConfirmation && { creditConfirmation }),
     totalCredits,
     earnedCredits,
     percent:

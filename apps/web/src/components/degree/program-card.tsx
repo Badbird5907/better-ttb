@@ -214,7 +214,9 @@ export function ProgramCard({
   );
 
   // A saved check may belong to a previous version of the curriculum.
-  const overrideCount = Object.values(progress.clauses).filter((row) => row.manual).length;
+  const confirmation = progress.creditConfirmation;
+  const overrideCount = Object.values(progress.clauses).filter((row) => row.manual).length +
+    (confirmation?.confirmed ? 1 : 0);
 
   return (
     <article
@@ -338,9 +340,8 @@ export function ProgramCard({
             projectedPercent={projection.projectedPercent}
             metClauses={progress.metClauses}
             totalClauses={progress.totalClauses}
-            // Nothing was recovered from the calendar text, so there is no
-            // requirement count or progress to report — only the raw text below.
-            parsed={completion?.confidence !== "none"}
+            // Manual progress remains visible even without an automatic match.
+            parsed={completion?.confidence !== "none" || progress.metClauses > 0}
           />
         )}
       </header>
@@ -411,6 +412,24 @@ export function ProgramCard({
                     onToggleOverride={handleToggleOverride}
                   />
                 </ReqProvider>
+              )}
+
+              {confirmation && progress.totalCredits !== null && (
+                <label className="flex items-start gap-2 rounded-md border p-2.5 text-xs leading-relaxed">
+                  <input
+                    type="checkbox"
+                    className="mt-1 shrink-0 accent-primary"
+                    checked={confirmation.confirmed}
+                    onChange={() => handleToggleOverride(confirmation.overrideKey)}
+                  />
+                  <span>
+                    I verified all {formatCredits(progress.totalCredits)} credits against the calendar.
+                    <span className="block text-muted-foreground">
+                      The checklist accounts for {formatCredits(confirmation.counted)} {confirmation.counted === 1 ? "credit" : "credits"}.
+                      This confirmation applies only to this program.
+                    </span>
+                  </span>
+                </label>
               )}
 
               <Separator />

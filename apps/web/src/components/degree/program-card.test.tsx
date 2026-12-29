@@ -351,3 +351,44 @@ describe("Engineering program card", () => {
     expect(render(arts, {}, ["CIV191H1"])).toContain("+0.5 in progress");
   });
 });
+
+describe("manual requirements without individual credit amounts", () => {
+  const mixed = {
+    ...program,
+    completion: parseCompletionRequirements(
+      "<p>(4.0 credits)</p><p>1. PHL200Y1</p><p>2. Additional philosophy courses, to a total of 4.0 credits, or equivalent courses with approval.</p>",
+    ),
+  };
+  const run = (keys: string[], entry = mixed) => evaluateProgram(entry, { PHL200Y1: 1 }, new Set(keys));
+
+  it("requires a separate confirmation and ignores it for changed wording or an open rule", () => {
+    expect(run([]).creditConfirmation).toBeUndefined();
+    const all = run(["0.1"]);
+    expect(all).toMatchObject({ metClauses: 2, percent: 25, creditConfirmation: { confirmed: false, counted: 1 } });
+    const key = all.creditConfirmation!.overrideKey;
+    expect(run([key]).percent).toBe(25);
+    const confirmed = run(["0.1", key]);
+    expect(confirmed).toMatchObject({ earnedCredits: 4, percent: 100, creditConfirmation: { confirmed: true } });
+    expect(confirmed.clauses).toEqual(all.clauses);
+    const edited = { ...mixed, completion: { ...mixed.completion, rawHtml: mixed.completion.rawHtml + " (revised)" } };
+    expect(run(["0.1", key], edited).percent).toBe(25);
+  });
+
+  it("shows the verified total and the amount the checklist could account for", () => {
+    const initial = degreeStore.useDegreePlanStore.getInitialState();
+    const manualOverrides = { [mixed.id]: ["0.0", "0.1"] };
+    const plan = vi.spyOn(degreeStore, "useDegreePlanStore")
+      .mockImplementation((select) => select({ ...initial, manualOverrides }));
+    try {
+      const html = renderToStaticMarkup(
+        <TooltipProvider>
+          <ProgramCard program={mixed} defaultExpanded graph={null} onOpenCourse={() => {}} />
+        </TooltipProvider>,
+      );
+      expect(html).toContain("I verified all 4.0 credits against the calendar");
+      expect(html).toContain("checklist accounts for 1.0 credit.");
+    } finally {
+      plan.mockRestore();
+    }
+  });
+});

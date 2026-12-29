@@ -43,6 +43,14 @@ describe("pendingInProgressCodes", () => {
 });
 
 describe("projectProgramProgress", () => {
+  it("does not reopen a verified total when pins change the unallocated amount", () => {
+    const done = progress({ earnedCredits: 8, percent: 100, creditConfirmation: {
+      overrideKey: "total:example", counted: 6, confirmed: true,
+    } });
+    expect(projectProgramProgress(done, progress({ earnedCredits: 7, percent: 87.5 })))
+      .toMatchObject({ inProgressCredits: 0, projectedPercent: 100 });
+  });
+
   it("collapses onto completed figures when nothing is in progress", () => {
     const result = projectProgramProgress(
       progress({ earnedCredits: 2, percent: 25 }),
