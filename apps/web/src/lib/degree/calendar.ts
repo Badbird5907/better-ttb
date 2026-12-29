@@ -1,4 +1,4 @@
-import { isEngineeringProgram } from "@better-ttb/shared";
+import { isEngineeringProgram, type DegreeProgram } from "@better-ttb/shared";
 
 import { CALENDAR_YEARS } from "./calendar-years";
 
@@ -40,6 +40,32 @@ export function programYear(id: string): CalendarYear {
 export function programInYear(id: string, year: CalendarYear): string {
   const key = programKey(id);
   return year === UNDATED_CALENDAR || SINGLE_CATALOGUE.test(key) ? key : `${key}@${year}`;
+}
+
+const FOCUS_CODE = /\b[A-Z]{2}FOC\d{4}[A-Z0-9]*\b/gi;
+
+/** A focus's code. One shared by several programs has a code for each of them instead. */
+export function focusCodes({ type, code, enrolmentRawHtml }: DegreeProgram): string[] {
+  if (type !== "focus") return [];
+  return code ? [code] : enrolmentRawHtml?.match(FOCUS_CODE) ?? [];
+}
+
+/**
+ * The same program in the given year's catalogue. A shared focus is listed by
+ * page name, but some years list it by the code of one parent program.
+ */
+export function programEdition(
+  program: DegreeProgram,
+  year: CalendarYear,
+  catalogue: readonly DegreeProgram[],
+): DegreeProgram | undefined {
+  const id = programInYear(program.id, year);
+  const own = catalogue.find((entry) => entry.id === id);
+  if (own) return own;
+  const codes = focusCodes(program);
+  const listed = catalogue.filter((entry) => focusCodes(entry).some((code) => codes.includes(code)));
+  // With an entry for each parent, we can't tell which one applies.
+  return listed.length === 1 ? listed[0] : undefined;
 }
 
 export type CatalogKey = CalendarYear | "engineering";

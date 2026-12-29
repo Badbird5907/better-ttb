@@ -29,7 +29,8 @@ interface PersistedDegreePlanState {
 
 interface DegreePlanActions {
   addProgram: (id: string) => void;
-  setProgramYear: (id: string, year: CalendarYear) => void;
+  /** `entry` is the program's id in that year's catalogue, if it isn't the same. */
+  setProgramYear: (id: string, year: CalendarYear, entry?: string) => void;
   /** Removes the program but keeps its overrides, so re-adding restores them. */
   removeProgram: (id: string) => void;
   toggleOverride: (programId: string, clauseKey: string) => void;
@@ -61,10 +62,11 @@ export const useDegreePlanStore = create<DegreePlanStore>()(
         }),
       // Swap in place. A delayed download must not resurrect a removed program
       // or copy one edition's positional clause keys into a different edition.
-      setProgramYear: (id, year) =>
+      setProgramYear: (id, year, entry = id) =>
         set((state) => ({
-          selectedPrograms: state.selectedPrograms.map((key) =>
-            key === id ? programInYear(id, year) : key,
+          selectedPrograms: dedupeStrings(
+            state.selectedPrograms.map((key) => (key === id ? programInYear(entry, year) : key)),
+            programKey,
           ),
         })),
       removeProgram: (id) =>

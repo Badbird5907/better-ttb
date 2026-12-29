@@ -13,7 +13,7 @@ import {
   calendarLabel,
   CURRENT_CALENDAR,
   isEngineeringProgram,
-  programInYear,
+  programEdition,
   programKey,
   programYear,
   type CalendarYear,
@@ -145,9 +145,9 @@ function ProgramCalendar({ program }: { program: DegreeProgram }) {
     setError(null);
     try {
       const catalog = await loadProgramCatalog(next);
-      const id = programInYear(program.id, next);
-      if (catalog.programs.some((entry) => entry.id === id)) {
-        setYear(program.id, next);
+      const edition = programEdition(program, next, catalog.programs);
+      if (edition) {
+        setYear(program.id, next, edition.id);
       } else {
         setError(`No entry for ${program.code ?? program.name} in ${calendarLabel(next)}. Your calendar is unchanged.`);
       }
