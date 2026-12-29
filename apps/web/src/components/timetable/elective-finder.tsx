@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { isEngineeringProgram, programKey } from "@/lib/degree/calendar";
 import { programElectiveCodes } from "@/lib/degree/engineering-plan";
 import { useProgramCatalogs } from "@/lib/degree/use-programs";
+import { sectionTopic } from "@/lib/meeting-notes";
 import { createScheduleFitFinder } from "@/lib/schedule-fit";
 import { ENGINEERING_ELECTIVES, getEngineeringElectives } from "@/lib/search";
 import { TERM_LABELS, TERMS } from "@/lib/term";
@@ -328,6 +329,7 @@ function SectionPreview({ course, lists, find, term, onAdded }: {
         {sections.map((section) => (
           <p key={section.name}>
             <span className="mr-2 font-medium">{section.name}</span>
+            {sectionTopic(section) && <span className="mr-2">{sectionTopic(section)}</span>}
             <span className="text-muted-foreground">
               {activeMeetingsForTerm(section, previewTerm).map(meetingLabel).join(" · ") ||
                 unscheduledReason(section, previewTerm)}

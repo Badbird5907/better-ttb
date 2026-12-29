@@ -7,6 +7,7 @@ import type {
 } from "@better-ttb/shared";
 import MiniSearch from "minisearch";
 
+import { sectionTopic } from "@/lib/meeting-notes";
 import { stripHtml } from "@/lib/sanitize";
 import type { Faculty } from "@/stores/term";
 
@@ -14,6 +15,8 @@ export interface CourseSearchDocument {
   id: string;
   code: string;
   name: string;
+  /** Special-topics titles of its sections, such as "Distributed and Cloud Computing". */
+  topics: string;
   description: string;
 }
 
@@ -86,6 +89,7 @@ export function createCourseSearch(courses: Course[]): CourseSearchIndex {
     id: courseSearchId(course),
     code: course.code,
     name: course.name,
+    topics: courseTopics(course).join(". "),
     description: stripHtml(course.cmCourseInfo?.description ?? null),
   }));
   const byId = new Map<string, Course>();
@@ -95,11 +99,11 @@ export function createCourseSearch(courses: Course[]): CourseSearchIndex {
   });
 
   const index = new MiniSearch<CourseSearchDocument>({
-    fields: ["code", "name", "description"],
+    fields: ["code", "name", "topics", "description"],
     idField: "id",
     storeFields: ["code", "name"],
     searchOptions: {
-      boost: { code: 4, name: 2, description: 1 },
+      boost: { code: 4, name: 2, topics: 2, description: 1 },
       fuzzy: 0.2,
       prefix: true,
     },
@@ -113,6 +117,14 @@ export function createCourseSearch(courses: Course[]): CourseSearchIndex {
     byId,
     index,
   };
+}
+
+function courseTopics(course: Course): string[] {
+  const topics = course.sections
+    .filter((section) => section.cancelInd !== "Y")
+    .map(sectionTopic)
+    .filter(Boolean);
+  return [...new Set(topics)];
 }
 
 export function getSearchFaculty(

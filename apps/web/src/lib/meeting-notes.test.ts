@@ -20,6 +20,7 @@ import { demoCatalog } from "@/lib/demo/catalog";
 import { buildIcsCalendar } from "@/lib/ics";
 import { buildDayItinerary } from "@/lib/itinerary";
 import { applyAlternateWeekNotes } from "@/lib/meeting-notes";
+import { createCourseSearch, DEFAULT_SEARCH_FILTERS, searchCourses } from "@/lib/search";
 import {
   buildTermBlocks,
   meetingRecurrenceLabel,
@@ -402,6 +403,52 @@ describe("locations in the calendar export and on the map", () => {
     expect(
       generate([{ course: source }], { rules: [] }).candidates[0]?.extras.daysOnCampus.winter,
     ).toEqual([3]);
+  });
+});
+
+describe("section topics and notes", () => {
+  const topics = course("MAT488H5", "F", [
+    {
+      ...section("LEC0101", [meeting(2, 11, 13, FALL_2026)]),
+      subTitle: "Modules and Representations",
+      // CSC108H5 F LEC0101 carries this note.
+      notes: [
+        {
+          name: "Section Note",
+          type: "SECTION",
+          content:
+            "<ul><li>Thursday 19:00 to 21:00 is reserved for Tests/Quizzes for ALL sections on select dates.</li></ul>",
+        },
+      ],
+    },
+    {
+      ...section("LEC0102", [meeting(2, 11, 13, FALL_2026)]),
+      subTitle: "Elliptic Curves",
+      notes: [{ name: "Section Note", type: "SECTION", content: "<p>&nbsp;</p>" }],
+    },
+    {
+      ...section("LEC0103", [meeting(4, 11, 13, FALL_2026)]),
+      subTitle: "Withdrawn Geometry",
+      cancelInd: "Y",
+    },
+  ]);
+
+  it("shows each section's topic and note, and nothing for a blank note", () => {
+    const html = details(topics);
+    expect(html).toContain("Modules and Representations");
+    expect(html).toContain("Elliptic Curves");
+    expect(html).toContain("<li>Thursday 19:00 to 21:00 is reserved for Tests/Quizzes");
+    expect(html.match(/colSpan="5"|colspan="5"/g)).toHaveLength(1);
+  });
+
+  it("finds a course by the topic of a section that still runs", () => {
+    const index = createCourseSearch([topics, course("MAT223H5", "F", [section("LEC0101", [])])]);
+    const find = (query: string) =>
+      searchCourses(index, query, DEFAULT_SEARCH_FILTERS).map(({ code }) => code);
+
+    expect(find("Modules and Representations")[0]).toBe("MAT488H5");
+    expect(find("elliptic curves")).toEqual(["MAT488H5"]);
+    expect(find("withdrawn")).toEqual([]);
   });
 });
 

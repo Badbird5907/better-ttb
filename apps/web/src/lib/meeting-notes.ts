@@ -1,4 +1,4 @@
-import type { AlternateWeeks, Course, MeetingTime, Section } from "@better-ttb/shared";
+import type { AlternateWeeks, Course, MeetingTime, Note, Section } from "@better-ttb/shared";
 
 import { stripHtml } from "@/lib/sanitize";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
@@ -30,6 +30,16 @@ interface WeekRule {
   alternate: boolean;
   /** The dates after "week(s) of", such as "January 18th". */
   dates: string[];
+}
+
+/** The special-topics title that tells sections of one course apart. */
+export function sectionTopic(section: Pick<Section, "subTitle">): string {
+  return section.subTitle?.trim() ?? "";
+}
+
+/** A section's own notes, without the blank ones TTB attaches to most sections. */
+export function sectionNotes(section: Pick<Section, "notes">): Note[] {
+  return (section.notes ?? []).filter((note) => stripHtml(note.content).length > 0);
 }
 
 /**
