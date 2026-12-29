@@ -241,3 +241,50 @@ describe("an amount from each of several lists", () => {
     expect(statusOf(categories, "EEB401H1 EEB403H1")).not.toBe("met");
   });
 });
+
+describe("an amount that every group of its list is needed for", () => {
+  it.each([
+    ["ASSPE1361", "Logic: 1.0 credit from MAT309H1 / PHL348H1 , PHL345H1", "PHL348H1 PHL345H1", "MAT309H1 PHL348H1"],
+    ["ASMAJ0482", "1.0 credit from PSL372H1 , PSL350H1 / BCH311H1 / CSB349H1", "PSL372H1 CSB349H1", "PSL350H1 BCH311H1"],
+    ["ERMIN0305", "Second Year: 1.0 credit: ( GGR276H5 or STA256H5 ) and GGR278H5", "STA256H5 GGR278H5", "GGR276H5 STA256H5"],
+    ["ASMAJ2289", "2.0 to 2.5 credits from STA130H1 , CSC108H1 / CSC110Y1 / CSC148H1 , ( MAT130H1 / MAT135H1 , MAT136H1 )/ MAT137Y1",
+      "STA130H1 CSC108H1 MAT137Y1", "CSC108H1 CSC148H1 MAT137Y1"],
+    ["ASSPE2270", "2.0 to 2.5 credits from STA130H1 , ( CSC108H1 , CSC148H1 )/ ( CSC110Y1 , CSC111H1 ), ( MAT148H1 , MAT149H1 )/ MAT137Y1 . [( MAT148H1 , MAT149H1 )/ MAT137Y1 recommended]",
+      "STA130H1 CSC108H1 CSC148H1 MAT137Y1", "CSC108H1 CSC148H1 MAT137Y1"],
+  ])("needs a course from each group in %s", (_program, text, enough, short) => {
+    expect(statusOf(text, enough)).toBe("met");
+    expect(statusOf(text, short)).not.toBe("met");
+  });
+
+  it("is the smaller amount of a range when that covers the lightest courses", () => {
+    expect(clauseOf("2.0 to 2.5 credits from STA130H1 , CSC108H1 / CSC110Y1 , ( MAT135H1 , MAT136H1 )/ MAT137Y1").credits).toBe(2);
+  });
+
+  it.each([
+    ["the list is longer (ASFOC1689F)", "1.0 credit from the following: CSC343H1 , CSC367H1 , CSC457H1 / CSC458H1", "CSC343H1 CSC367H1"],
+    ["\"or\" joins its last course (ASFOC2270I)", "1.0 credit from JLP374H1 , JLP315H1 or JLP471H1", "JLP374H1 JLP315H1"],
+    ["a separator is missing (ASMAJ1469)", "1.0 credit from RLG209H1 / RLG309H1 or with permission of the Director: HIS304H1", "RLG209H1 HIS304H1"],
+  ])("leaves the student a choice when %s", (_reason, text, codes) => {
+    expect(clauseOf(text).req).toMatchObject({ kind: "chooseCredits", credits: 1 });
+    expect(statusOf(text, codes)).toBe("met");
+  });
+
+  it("does not add halves of two pairs together (ASSPE0271, ERSPE2470)", () => {
+    const calculus = "1.0 credit from ( MAT148H1 , MAT149H1 / MAT137Y1 )/ ( MAT158H1 , MAT159H1 / MAT157Y1 ) (( MAT148H1 , MAT149H1 / MAT137Y1 ) recommended)";
+    expect(statusOf(calculus, "MAT158H1 MAT159H1")).toBe("met");
+    expect(statusOf(calculus, "MAT148H1 MAT158H1")).not.toBe("met");
+    const statistics = "1.0 credit from the following combinations: ( PSY201H5 and PSY202H5 ), ( STA220H5 and STA221H5 ), (or equivalent)";
+    expect(statusOf(statistics, "STA220H5 STA221H5")).toBe("met");
+    expect(statusOf(statistics, "PSY201H5 STA220H5")).not.toBe("met");
+    // ASMAJ0135 lists single half courses too, so any two of them may count.
+    const gateway = "1.0 credit from American Studies ( AMS100H1 ), English ( ENG250H1 and ENG270H1 ), Geography ( GGR240H1 and GGR254H1 )";
+    expect(statusOf(gateway, "AMS100H1 GGR240H1")).toBe("met");
+  });
+
+  it("does not turn advice about a listed course into a rule (ASSPE1762, ASSPE1687)", () => {
+    expect(statusOf("( PHY131H1 , PHY132H1 )/ ( PHY151H1 , PHY152H1 ) [ PHY131H1 , PHY132H1 recommended]", "PHY151H1 PHY152H1")).toBe("met");
+    expect(statusOf("STA130H1 , MAT223H1 / MAT240H1 ( MAT240H1 is recommended)", "STA130H1 MAT223H1")).toBe("met");
+    // The advice names the only course that can count here (ASMAJ1376).
+    expect(statusOf("( CHM151Y1 strongly recommended)/( CHM135H1 and CHM136H1 )", "CHM151Y1")).toBe("met");
+  });
+});

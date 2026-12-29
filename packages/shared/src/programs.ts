@@ -1086,7 +1086,7 @@ const SUBSET_MARKER_RE = /^(?:including|of\s+which|(?:which\s+)?must\s+include|t
  * capitalised content ("Group A:", "Any 300-level ...") is never swallowed.
  */
 const FROM_FILLER_RE =
-  /^(?:selected|chosen|taken|from|of|in|among|amongst|the|following|list|lists|groups?|courses?|total|these|below|credit|credits)\b/;
+  /^(?:selected|chosen|taken|from|of|in|among|amongst|the|following|list|lists|groups?|combinations|courses?|total|these|below|credit|credits)\b/;
 
 /** The start of a list of courses. */
 const LIST_RE = new RegExp(`^\\s*[([]?\\s*${COURSE_CODE_SOURCE}`);
@@ -1897,21 +1897,13 @@ class ReqParser {
       hadFromMarker = true;
     }
 
+    const groups = level || subjectPool || minimums.length ? null : this.compulsoryGroups(credits);
+    if (groups) return finish(groups);
+
     let from: ProgramReq[] = [];
 
     for (;;) {
       const parts = this.parseListParts(true);
-      // "1.0 credit from A/B, C/D" requires one choice per group when
-      // the groups' unambiguous weights exhaust the stated quantity.
-      if (
-        !from.length &&
-        this.atEnd() &&
-        parts.length > 1 &&
-        parts.every((part) => part.kind === "oneOf")
-      ) {
-        const groups = combine("allOf", parts);
-        if (creditsForReq(groups) === credits) return finish(groups);
-      }
       from.push(...flattenOptions(combine("oneOf", parts)));
 
       if (this.takeOptionList(minimums)) {
@@ -1987,6 +1979,14 @@ class ReqParser {
       return finish({ ...only, credits });
     }
 
+    // "1.0 credit from (A, B) or (C, D)": every option is worth the whole amount,
+    // so half of one pair does not go with half of another.
+    const isWhole = (item: ProgramReq): boolean => (item.kind === "text" ? /^or\b/i.test(item.text)
+      : hasWorth(item) && leastCredits(item) === credits);
+    if (options.filter((item) => item.kind === "allOf").length > 1 && options.every(isWhole)) {
+      return finish(combine("oneOf", options));
+    }
+
     const pick: Extract<ProgramReq, { kind: "chooseCredits" }> = { kind: "chooseCredits", credits, from: options };
     for (const cap of this.caps.splice(0)) {
       const [, most, subjects = ""] = cap.match(CAPPED_SUBJECTS_RE) ?? [];
@@ -1996,6 +1996,36 @@ class ReqParser {
       } else conditions.push(cap);
     }
     return finish(pick);
+  }
+
+  /**
+   * "1.0 credit from A/B, C" leaves nothing to skip: with the lightest choice in
+   * each group, the list is worth just the stated amount. Only a comma or
+   * semicolon separates groups, as a missing one can hide a longer list.
+   */
+  private compulsoryGroups(credits: number): ProgramReq | null {
+    const start = this.pos;
+    const groups: ProgramReq[] = [];
+    let isOrList = false;
+    while (!this.atEnd() && this.peek()?.k !== "credits") {
+      const from = this.pos;
+      groups.push(this.parseOr(false));
+      // "1.0 credit from A, B or C" lists three options.
+      isOrList ||= /\bor\b/i.test(this.quote(from, this.pos).replace(/[([].*[)\]]/g, ""));
+      const separator = this.peek();
+      const isSeparated = separator?.k === "op" && (separator.v === "," || separator.v === ";") && !separator.or;
+      if (!isSeparated) break;
+      // Leave the separator to the requirement that follows this one.
+      if (this.tokens[this.pos + 1]?.k === "credits") break;
+      this.next();
+    }
+    const isComplete = this.atEnd() || this.tokens[this.pos + 1]?.k === "credits";
+    if (isComplete && !isOrList && groups.every(hasWorth) && groups.length > 1 && groups.some((group) => group.kind === "oneOf") &&
+        leastCredits({ kind: "allOf", items: groups }) === credits) {
+      return combine("allOf", groups);
+    }
+    this.pos = start;
+    return null;
   }
 
   /** "any two of A, B/C, D": each item of the list is one option. */
@@ -2402,9 +2432,15 @@ function describeAmounts(req: ProgramReq): ProgramReq {
   return req;
 }
 
+/** A stand-in for the options beside it: "or equivalent", the misprint "PSY425H". */
+const STAND_IN_RE = /^(?:or\b|[A-Z]{3,4}\d{2,3}[HY]?\b)/;
+
 /** The fewest credits that can meet a requirement. */
 function leastCredits(req: ProgramReq): number {
-  if (req.kind === "oneOf") return Math.min(...req.items.map(leastCredits));
+  if (req.kind === "oneOf") {
+    const known = req.items.filter((item) => item.kind !== "text" || !STAND_IN_RE.test(item.text));
+    return known.length ? Math.min(...known.map(leastCredits)) : 0;
+  }
   if (req.kind === "allOf") return round2(req.items.reduce((sum, item) => sum + leastCredits(item), 0));
   return creditsForReq(req) ?? 0;
 }
@@ -2821,7 +2857,7 @@ function creditsForClause(req: ProgramReq, text: string): number | null {
   ) {
     req = combine("allOf", req.items.slice(1));
   }
-  if (req.kind !== "allOf") return creditsForReq(req);
+  if (req.kind !== "allOf") return creditsForReq(req) ?? onlyAmount(text, req);
 
   const hasSubset = SUBSET_TEXT_RE.test(text);
   const isOverview = OVERVIEW_RE.test(text);
@@ -2839,7 +2875,28 @@ function creditsForClause(req: ProgramReq, text: string): number | null {
   const sum = hasSubset
     ? creditsForReq({ kind: "allOf", items }) ?? largestAmount(items)
     : creditsForReq(isAmount && !isOverview ? { kind: "allOf", items } : req);
-  return printedTotal(text, sum) ?? sum;
+  return printedTotal(text, sum) ?? sum ?? onlyAmount(text, req);
+}
+
+/** Does every part of it state what it is worth? */
+function hasWorth(req: ProgramReq): boolean {
+  if (req.kind === "allOf" || req.kind === "oneOf") return req.items.every(hasWorth);
+  return creditsForReq(req) !== null;
+}
+
+/** Is every part of it a named course, apart from labels? */
+function namesCourses(req: ProgramReq): boolean {
+  if (req.kind === "allOf" || req.kind === "oneOf") return req.items.every(namesCourses);
+  return req.kind === "course" || req.kind === "text";
+}
+
+/** "2.0 to 2.5 credits from A, B/(C, D)": the amount printed for courses that
+ * are not all worth the same, if it is the only one in the text. */
+function onlyAmount(text: string, req: ProgramReq): number | null {
+  if (!namesCourses(req)) return null;
+  const [amount, ...others] = normalizeCreditUnits(text).matchAll(/(\d+(?:\.\d+)?)(?:\s*(?:to|[-–])\s*(\d+(?:\.\d+)?))?\s*credits?\b/gi);
+  const least = leastCredits(req);
+  return amount && !others.length && amount.slice(1).some((bound) => Number(bound) === least) ? least : null;
 }
 
 const COURSE_CODE_IN_TEXT = new RegExp(COURSE_CODE_SOURCE);
@@ -3523,8 +3580,18 @@ function parsePickedOptions(text: string): ProgramReq | null {
   return null;
 }
 
+const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are )?(?:strongly )?recommended\s*[)\]]/gi;
+
+/** "(A, B)/ (C, D) [C, D recommended]" gives advice about courses it already lists. */
+function dropRecommended(text: string): string {
+  return text.replace(RECOMMENDED_ASIDE_RE, (aside: string, advice: string, start: number) => {
+    const codes = advice.match(COURSE_CODE_GLOBAL) ?? [];
+    return codes.length && codes.every((code) => text.slice(0, start).includes(code)) ? "" : aside;
+  });
+}
+
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = regroupOptions(normalizeCreditUnits(text.trim()))
+  const trimmed = regroupOptions(dropRecommended(normalizeCreditUnits(text.trim())))
     .replace(/\b(\d+\.\d) (?=from the following\b)/gi, "$1 credits ")
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     .replace(/^(?:(?:certificate|(?:academic )?program) requirements )?students must complete (?:a total of )?(?=[\d.]+ credits? (?:at|in|from)\b)/i, "")
@@ -3605,6 +3672,11 @@ function reparseClause(text: string): ProgramReq | null {
       if (creditsForReq(groups) === Number(subtotal[1])) return groups;
     }
     if (/\bor else\b/i.test(trimmed) || RESTRICTION_RE.test(trimmed)) return { kind: "text", text: trimmed };
+    // "2.0 to 2.5 credits from A, B/(C, D)": every group is needed when they add
+    // up to either amount.
+    const range = trimmed.match(/^\d+(?:\.\d+)? (?:to|[-–]) (\d+(?:\.\d+)?) (credits? from [^:]+)$/i);
+    const whole = range && reparseClause(`${range[1]} ${range[2]}`);
+    if (whole && namesCourses(whole) && leastCredits(whole) === Number(range[1])) return whole;
     const plain = plainSubjects(lowerAmounts(trimmed));
     // "1.0 credit from A and 0.5 credit from B, OR 0.5 credit from A and ...".
     // "students have two options: Complete 3.5 credits in GAS or Complete ...".
