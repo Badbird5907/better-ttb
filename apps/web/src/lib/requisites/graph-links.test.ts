@@ -91,8 +91,8 @@ describe("links between courses", () => {
   it.each([
     [
       "MUN368H1",
-      "10.0 credits, including 1.0 credit from MUN200H1/ MUN210H1/ MUN201H1 completed before MUN368H1 is taken, and an application/interview.",
-      ["MUN200H1", "MUN210H1", "MUN201H1"],
+      "10.0 credits, including 1.0 credit from MUN200H1/ MUN210H1/ MUN201H1/ MUN220H1/ MUN221H1 completed before MUN368H1 is taken, and an application/interview.",
+      ["MUN200H1", "MUN210H1", "MUN201H1", "MUN220H1", "MUN221H1"],
     ],
     ["MGY470H1", "BCH311H1/ MGY311Y1 (Note: CSB349H1 is acceptable with permission of the instructor)", ["BCH311H1", "MGY311Y1", "CSB349H1"]],
     // The closing bracket is missing in the calendar.
@@ -101,7 +101,7 @@ describe("links between courses", () => {
       "(PSY220H5 or PSY230H5) and 1.0 credit from (PSY311H5 or PSY320H5 or PSY333H5",
       ["PSY220H5", "PSY230H5", "PSY311H5", "PSY320H5", "PSY333H5"],
     ],
-  ])("links the courses %s names in wording that stays as text", (code, prereq, expected) => {
+  ])("links every course %s names around wording that needs a check", (code, prereq, expected) => {
     expect(sources(code, { prereq })).toEqual(expected);
   });
 

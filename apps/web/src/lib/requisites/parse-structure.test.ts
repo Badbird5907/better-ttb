@@ -188,6 +188,21 @@ describe("and, or, slashes and brackets", () => {
     expect(status("MIE231H1/MIE236H1, or", "")).toBe("unknown");
   });
 
+  it("offers AMS410H1's other research course beside the ones it names, never beside the credits", () => {
+    const raw = "10.0 credits and AMS300H1/ PCJ210H1/ MUN210H1 or another introductory research methods course.";
+    const ten = `${FOUR_CREDITS} HIS105Y1 HIS106Y1 HIS107Y1 HIS108Y1 HIS109Y1 HIS110Y1`;
+    expect(status(raw, `${ten} AMS300H1`)).toBe("met");
+    expect(status(raw, ten)).toBe("unknown");
+    expect(status(raw, "AMS300H1")).toBe("unmet");
+    expect(status(raw, "")).toBe("unmet");
+  });
+
+  it("lets MIE515H1's equivalents stand in for any of its courses", () => {
+    const raw = "MIE210H1,MIE312H1 and MIE313H1 (or equivalent courses).";
+    expect(status(raw, "MIE210H1 MIE312H1 MIE313H1")).toBe("met");
+    expect(status(raw, "MIE312H1 MIE313H1")).toBe("unknown");
+  });
+
   it("keeps an \"and permission\" condition required", () => {
     expect(status("CSC148H1 and permission of the instructor", "CSC148H1")).toBe("unknown");
     expect(status("CSC148H1 and permission of the instructor", "")).toBe("unmet");
@@ -305,8 +320,49 @@ describe("advice, exceptions and later sentences", () => {
     expect(result.notes).toHaveLength(1);
   });
 
+  it.each([
+    ["CHM110H5", "Recommended Corequisite: (MAT132H5 and MAT134H5) or (MAT135H5 and MAT136H5) or MAT137Y5"],
+    ["MGT420H5", "Highly Recommended: MGT421H5 and MGT422H5 and (MGT326H5 or MGT426H5) and MGT429H5"],
+  ])("does not require %s's recommended corequisites", (courseCode, raw) => {
+    const result = parseRequisite(raw, { courseCode, kind: "coreq" });
+    expect(result.root).toBeNull();
+    expect(result.notes).toEqual([raw]);
+  });
+
+  it("keeps MAT157H5's corequisite when only its term is recommended", () => {
+    const raw = "MAT102H5 (strongly recommended in the Fall term for students taking MAT157H5 in their first year).";
+    const context = { courseCode: "MAT157H5", kind: "coreq" } as const;
+    expect(status(raw, "MAT102H5", context)).toBe("met");
+    expect(status(raw, "", context)).toBe("unmet");
+    expect(parseRequisite(raw, context).notes).toEqual([
+      "MAT102H5 strongly recommended in the Fall term for students taking MAT157H5 in their first year",
+    ]);
+  });
+
   it("still lists the courses in recommended preparation", () => {
     expect(tree("MIE242H1 recommended", { kind: "recprep" })).toBe("MIE242H1");
+  });
+
+  it.each([
+    [
+      "CSCD95H3",
+      "CSCD94H3 Enrolment procedures: Project supervisor's note of agreement must be presented to the Supervisor of Studies, who must issue permission for registration.",
+      "CSCD94H3",
+    ],
+    [
+      "BCH479H1",
+      "<p>For BCH Majors: BCH340H1; BCH370H1</p> <p>For BCH Specialists: BCH340H1; BCH377H1</p> <p>Students in the BCH Majors and Specialists need to email the Department as well in order to enrol in this course.</p>",
+      "BCH340H1 BCH370H1",
+    ],
+    [
+      "VPHD42Y3",
+      "1.0 credit at the C-level in art history. Students are advised that they must obtain consent from the supervising instructor before registering for these courses.",
+      "VPHC49H3 VPHC52H3",
+    ],
+  ])("keeps the consent %s needs besides its courses", (_course, raw, done) => {
+    expect(status(raw, done)).toBe("unknown");
+    expect(status(raw, "")).toBe("unmet");
+    expect(tree(raw)).toMatch(/text\[.*(Enrolment procedures|email the Department|obtain consent)/);
   });
 
   it("keeps a later sentence that restricts who can enrol", () => {
@@ -403,6 +459,15 @@ describe("rules for different students", () => {
     const result = parseRequisite(raw);
     expect(outline(result.root)).toBe(expected);
     expect(result.confidence).toBe("full");
+  });
+
+  it("asks which of RSM466H1's two rules applies, and needs the credits either way", () => {
+    const raw =
+      "<p>RC students: Completion of 9.0 credits</p> <p>or Enrolment in ASMAJ1254/ASMIN1254 and completion of 9.0 credits</p>";
+    const nine = `${FOUR_CREDITS} HIS105Y1 HIS106Y1 HIS107Y1 HIS108Y1 HIS109Y1`;
+    expect(status(raw, nine)).toBe("unknown");
+    expect(status(raw, FOUR_CREDITS)).toBe("unmet");
+    expect(tree(raw)).toContain("text[Only for RC students]");
   });
 
   it("asks FSC481Y5's extra course only of the students it names", () => {

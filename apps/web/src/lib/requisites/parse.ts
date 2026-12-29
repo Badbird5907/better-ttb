@@ -14,7 +14,7 @@ import {
   type RequisiteContext,
 } from "./ast";
 import { CODE } from "./codes";
-import { canEvaluateCredits, INCLUDING, rulesUsingCredits } from "./credits";
+import { canEvaluateCredits, INCLUDING, rulesBeside, rulesUsingCredits } from "./credits";
 import { EQUIVALENT, withoutUnaskedCourses } from "./patterns";
 import { readStatements, type Statement } from "./statements";
 import { completeCampusDigits, htmlToLines, regroupBrackets } from "./text";
@@ -42,7 +42,7 @@ function computeParsedRequisite(
   html: string | null | undefined,
   context: RequisiteContext,
 ): ParsedRequisite {
-  const lines = completeCampusDigits(htmlToLines(html).join("\n")).split("\n").filter(Boolean);
+  const lines = completeCampusDigits(htmlToLines(html, true).join("\n")).split("\n").filter(Boolean);
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
@@ -66,7 +66,7 @@ function computeParsedRequisite(
 
     return { root, confidence, notes, courseCodes, ruleCodes };
   } catch {
-    const text = lines.join(" ");
+    const text = htmlToLines(html).join(" ");
     return {
       root: text.length > 0 ? { type: "text", text } : null,
       confidence: "none",
@@ -114,7 +114,19 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
   for (const { code, after } of of("dropped")) if (root) root = dropCourse(root, code, after);
 
   const branches = of("branch");
-  if (root === null && branches.length === 1) {
+  const others = of("otherwise");
+  if (others.length > 0) {
+    // "RC students: 9.0 credits, or enrolment in ASMAJ1254 and 9.0 credits":
+    // being one of those students is part of the first option.
+    root = joinNodes("or", [
+      ...(root ? [root] : []),
+      ...branches.map(({ label, text }): ReqNode => ({
+        type: "and",
+        children: [{ type: "text", text: `Only for ${studentsIn(label)}` }, parseRule(text)],
+      })),
+      ...others.map((statement) => parseRule(statement.text)),
+    ]);
+  } else if (root === null && branches.length === 1) {
     root = onlyFor(branches[0]!.label, branches[0]!.text);
   } else if (branches.length > 0) {
     root = joinNodes("or", [
@@ -138,15 +150,18 @@ function joinNodes(type: "and" | "or", children: ReqNode[]): ReqNode | null {
 
 /** A rule for some students. The app does not know who is one of them. */
 function onlyFor(audience: string, rule: string): ReqNode {
-  const students = audience
+  return {
+    type: "or",
+    children: [parseRule(rule), { type: "text", text: `Only needed by ${studentsIn(audience)}` }],
+  };
+}
+
+function studentsIn(audience: string): string {
+  return audience
     .replace(/^for\s+/i, "")
     .replace(/^if\s+enrolled/i, "students enrolled")
     .replace(/\s+only$/i, "")
     .replace(/^Students\b/, "students");
-  return {
-    type: "or",
-    children: [parseRule(rule), { type: "text", text: `Only needed by ${students}` }],
-  };
 }
 
 /** Puts stated grades on the courses already listed, and adds any that are not. */
@@ -195,6 +210,10 @@ function withoutCourse(root: ReqNode | null, code: string): ReqNode | null {
 function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqNode {
   if (node.type === "credits") {
     const besides = rulesUsingCredits(node, siblings);
+    return besides.length > 0 ? { ...node, besides } : node;
+  }
+  if (node.type === "nOf" && node.additional) {
+    const besides = rulesBeside(siblings);
     return besides.length > 0 ? { ...node, besides } : node;
   }
   if (!isGroupNode(node)) return node;
@@ -489,13 +508,17 @@ class Parser {
     }
 
     if (token.kind === "creditList") {
-      const { credits, courses } = token;
-      const largest = Math.max(...courses.map(({ code }) => courseCreditWeight(code) ?? 0));
+      const { credits, entries, additional } = token;
+      const largest = Math.max(...entries.flat().map(({ code }) => courseCreditWeight(code) ?? 0));
       return {
         type: "nOf",
         n: Math.ceil(credits / largest),
         credits,
-        children: courses.map(({ code, minGrade }) => courseNode(code, minGrade)),
+        children: entries.map((entry): ReqNode => ({
+          type: "or",
+          children: entry.map(({ code, minGrade }) => courseNode(code, minGrade)),
+        })),
+        ...(additional ? { additional: true } : {}),
       };
     }
 
@@ -670,6 +693,7 @@ function leafKey(node: ReqNode): string | null {
 
 function containsUnknownCredits(node: ReqNode): boolean {
   if (node.type === "credits") return !canEvaluateCredits(node);
+  if (node.type === "nOf" && node.additional && !node.besides) return true;
   return isGroupNode(node) && node.children.some(containsUnknownCredits);
 }
 

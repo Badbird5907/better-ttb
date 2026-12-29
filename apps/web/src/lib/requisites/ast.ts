@@ -10,13 +10,25 @@ export interface CreditsNode {
   besides?: ReqNode[];
 }
 
+/** "two of A, B, C", or "1.0 credit from A, B, C". */
+export interface CountNode {
+  type: "nOf";
+  /** With `credits`, only the fewest courses it can take. */
+  n: number;
+  credits?: number;
+  children: ReqNode[];
+  /** Set for "an additional 0.5 credit from A, B", which comes on top of `besides`. */
+  additional?: true;
+  /** The rules beside it, when it is `additional`. */
+  besides?: ReqNode[];
+}
+
 export type ReqNode =
   | { type: "course"; code: string; minGrade?: number } // minGrade = percent, e.g. 70
   // `label` names the students a branch is for, e.g. "For Specialist".
   | { type: "and"; children: ReqNode[]; label?: string }
   | { type: "or"; children: ReqNode[] }
-  // `credits` is set for "1.0 credit from A, B, C". `n` is then only the fewest courses it can take.
-  | { type: "nOf"; n: number; credits?: number; children: ReqNode[] }
+  | CountNode
   | CreditsNode
   | { type: "text"; text: string }; // free-text leaf
 
@@ -144,7 +156,7 @@ export function groupLabel(node: GroupNode): string {
   if (node.type === "nOf") {
     return node.credits === undefined
       ? `${node.n} of`
-      : `${formatCredits(node.credits)} credit${node.credits > 1 ? "s" : ""} from`;
+      : `${formatCredits(node.credits)} ${node.additional ? "additional " : ""}credit${node.credits > 1 ? "s" : ""} from`;
   }
   if (node.label === undefined) return "All of";
   return node.children.length > 1 ? `${node.label}: all of` : node.label;

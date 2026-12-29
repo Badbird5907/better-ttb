@@ -7,15 +7,19 @@ import { EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
 
 const BLOCK_TAG = /<\/?(?:p|div|li|ul|ol|br|h\d|table|tr|td)\b[^>]*>/gi;
 
+/** A line of its own where a list closes, so that the paragraph after it is not read as one more item. */
+export const LIST_END = "\u0004";
+
 /**
  * One line of text per paragraph, list item or line break. Other tags are
  * dropped without adding a space, because some sit inside a course code.
  */
-export function htmlToLines(html: string | null | undefined): string[] {
+export function htmlToLines(html: string | null | undefined, markListEnds = false): string[] {
   if (html === null || html === undefined) return [];
 
   return String(html)
     .replace(/\r?\n/g, " ")
+    .replace(/<\/(?:ul|ol)>/gi, markListEnds ? `\n${LIST_END}\n` : "\n")
     .replace(BLOCK_TAG, "\n")
     .replace(/<[^>]+>/g, "")
     // "STA215H5 *STA215H5 will no longer be accepted" adds a footnote
@@ -107,8 +111,6 @@ export function regroupBrackets(text: string): string {
       .replace(new RegExp(`\\s*([([])including\\s+(?=${CODE})`, "g"), ", including $1")
       // "12.0 credits (including 1.0 EEB credit)", "5.5 credits (with at least 2.0 at the 300 level)"
       .replace(/\s*\((including\s+\d[^()]*|with\s+at\s+least\s+\d[^()]*)\)/g, ", $1")
-      // "3.5 credits in PHL courses, including [PHLC10H3 and 0.5 credit at the C-level]"
-      .replace(/(credits in ([A-Z]{3}) courses, including \[.*\d credit at the [A-D]-level)\]/g, "$1 in $2]")
       // "PSY201H5 (or equivalent)", "MIE222H1, (or MSE120H1 and MSE222H1)"
       .replace(/(?<=[\d)\]]|credits?)\s*[,/]?\s*\(\s*or\s+([^()]*)\)/gi, (_whole, option: string) => {
         if (EVERY_EQUIVALENT.test(option)) return `, or ${protectProse(option)}`;

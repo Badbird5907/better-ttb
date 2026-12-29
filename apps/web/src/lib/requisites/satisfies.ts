@@ -1,5 +1,12 @@
-import { isGroupNode, type CreditsNode, type ReqNode } from "./ast";
-import { coversBoth, creditProgress, creditsFor, isAdditional, type CreditWeights } from "./credits";
+import { isGroupNode, type CountNode, type CreditsNode, type ReqNode } from "./ast";
+import {
+  coversBoth,
+  creditProgress,
+  creditsFor,
+  creditsTowards,
+  isAdditional,
+  type CreditWeights,
+} from "./credits";
 
 export type ReqStatus = "met" | "unmet" | "unknown";
 export type CompletedCourses = Readonly<Record<string, number | null>>;
@@ -78,21 +85,53 @@ export function evaluateReq(
     return "unknown";
   }
 
-  // "1.0 credit from A, B, C" adds up credits, and "2 of" counts courses.
-  const size = (status: ReqStatus): number => {
-    const matching = node.children.filter((_child, index) => childStatuses[index] === status);
-    return node.credits === undefined
-      ? matching.length
-      : creditsFor(matching.flatMap((child) => coursesUsed(child, completed)), weights);
-  };
-  const needed = node.credits ?? node.n;
-  const met = size("met");
+  if (node.credits !== undefined) {
+    return listStatus(node, node.credits, completed, weights);
+  }
 
-  if (met >= needed) {
+  const count = (status: ReqStatus) => childStatuses.filter((childStatus) => childStatus === status).length;
+  if (count("met") >= node.n) {
     return "met";
   }
 
-  return met + size("unknown") < needed ? "unmet" : "unknown";
+  return count("met") + count("unknown") < node.n ? "unmet" : "unknown";
+}
+
+/** Adds up the credits of "1.0 credit from A/B, C, D". */
+function listStatus(
+  node: CountNode,
+  needed: number,
+  completed: CompletedCourses,
+  weights?: CreditWeights,
+): ReqStatus {
+  // With both A and B done it may take only one of them, so that is not clear.
+  if (creditsFor(node.children.flatMap((child) => coursesDone(child, completed)), weights) < needed) return "unmet";
+
+  const counted = node.children
+    .filter((child) => evaluateReq(child, completed, weights) === "met")
+    .flatMap((child) => coursesUsed(child, completed));
+  if (creditsFor(counted, weights) < needed) return "unknown";
+  if (!node.additional) return "met";
+
+  // "An additional 0.5 credit from A, B": the rules beside it need their own courses.
+  const { besides = [] } = node;
+  const leavesEnough = (taken: readonly string[]) => {
+    const left = Object.fromEntries(Object.entries(completed).filter(([code]) => !taken.includes(code)));
+    return besides.every((rule) => evaluateReq(rule, left, weights) !== "unmet");
+  };
+  const canTake = (taken: readonly string[], from: number): boolean =>
+    creditsFor(taken, weights) >= needed
+      ? leavesEnough(taken)
+      : counted.slice(from).some((code, index) => canTake([...taken, code], from + index + 1));
+  if (besides.length > 0 && canTake([], 0)) return "met";
+  // On top of "14.0 credits", it may mean 14.0 or 14.5 in all.
+  return besides.length === 0 || besides.some(({ type }) => type === "credits") ? "unknown" : "unmet";
+}
+
+/** Every completed course that `node` names, on both sides of a choice. */
+function coursesDone(node: ReqNode, completed: CompletedCourses): string[] {
+  if (isGroupNode(node)) return node.children.flatMap((child) => coursesDone(child, completed));
+  return node.type === "course" && courseStatus(node.code, node.minGrade, completed) !== "unmet" ? [node.code] : [];
 }
 
 function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: CreditWeights): ReqStatus {
@@ -101,10 +140,9 @@ function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: 
   const besides = node.besides ?? [];
   if (status === "unmet" || besides.length === 0) return status === "met" && additional ? "unknown" : status;
 
-  const cost = (codes: readonly string[]) => creditProgress(node.raw, codes, weights)?.earned ?? 0;
+  const cost = (codes: readonly string[]) => creditsTowards(node.raw, codes, weights);
   const used = new Set(besides.flatMap((rule) => coursesUsed(rule, completed, cost)));
-  const left = Object.keys(completed).filter((code) => !used.has(code));
-  const alone = creditProgress(node.raw, left, weights)!.status;
+  const alone = creditProgress(node.raw, Object.keys(completed), weights, used)!.status;
   // Without "additional", the calendar does not say if a course counts for both.
   if (!additional) return alone === status ? status : "unknown";
   if (alone !== "met") return alone;

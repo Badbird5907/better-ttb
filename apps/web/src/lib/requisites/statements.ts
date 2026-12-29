@@ -1,6 +1,7 @@
 import type { RequisiteKind } from "./ast";
 import { CODE } from "./codes";
 import { matchGradePrefix, protectProse, startsRule } from "./patterns";
+import { LIST_END } from "./text";
 
 /**
  * Splits a requirement into statements and says what each one does, so advice,
@@ -15,6 +16,8 @@ export type Statement =
   | { kind: "rule"; text: string }
   /** A complete rule for the students named in `label`. */
   | { kind: "branch"; label: string; text: string }
+  /** A complete rule for everyone else, after the one for a named group. */
+  | { kind: "otherwise"; text: string }
   /** An extra rule that only applies to `audience`. */
   | { kind: "onlyFor"; audience: string; text: string }
   /** Minimum grades for courses the rule already names. */
@@ -33,8 +36,8 @@ const HAS_COURSE = new RegExp(CODE);
 export const NO_REQUIREMENT =
   /^(?:none|n\/a|no pre-?requisites?|this course has no pre-?requisites|open to all students)\s*(?:[.;,]\s*|$)/i;
 const HEADING = /^\W*(?:pre-?requisites?|co-?requisites?)\s*:\s*/i;
-const NOTE = /^\W*(?:notes?\b(?:\s*:|\s+that\b)|enrolment\s+procedures\s*:)/i;
-export const NOTE_TO_END = /(^|\W)((?:notes?|enrolment\s+procedures)\s*:.*)$/i;
+const NOTE = /^\W*notes?\b(?:\s*:|\s+that\b)/i;
+export const NOTE_TO_END = /(^|\W)(notes?\s*:.*)$/i;
 
 // "Prerequisite for Faculty of Applied Science and Engineering students:",
 // "For Specialist:", "RC students:", "For FASE students,", "For Physics
@@ -79,10 +82,14 @@ const ADVICE =
 const CONDITION =
   /\b(?:must|required?|requires|need(?:s|ed)?|permission|approval|consent|restricted|only|limited\s+to|minimum|at\s+least|application|invitation|never|commitment|mandatory|acceptance|cannot)\b/i;
 
-// "Further prerequisites vary from year to year, consult the department." and
-// "Students are required to take a diagnostic test" are more than advice.
+// "Further prerequisites vary from year to year, consult the department.",
+// "Students are required to take a diagnostic test", "Students are advised that
+// they must obtain consent" and "need to email the Department as well in order
+// to enrol" are more than advice.
 const MORE_REQUIRED =
-  /^(?:(?:further|possible\s+additional)\s+(?:[\w-]+\s+)?prerequisites|students\s+are\s+required\s+to)\b/i;
+  /^(?:(?:further|possible\s+additional)\s+(?:[\w-]+\s+)?prerequisites|students\s+are\s+required\s+to)\b|\b(?:must|needs?\s+to)\s+(?:obtain|receive)\b|\bneeds?\s+to\b.*\bin\s+order\s+to\s+enrol\b/i;
+
+const OR_START = /^or\b\s*/i;
 
 /** A verb after the courses means the sentence talks about them, not lists them. */
 const TALKS_ABOUT = /\b(?:may|can|will|would|should|do|does|must|is|are)\b/i;
@@ -128,17 +135,22 @@ export function readStatements(lines: readonly string[], kind: RequisiteKind): S
 
 /**
  * Puts a list back with the line that introduces it. A line starting with "or"
- * also belongs to the one before.
+ * also belongs to the one before, unless that is only for a group of students.
  */
 function joinContinuedLines(lines: readonly string[]): string[] {
   const joined: string[] = [];
   let inList = false;
 
   for (const line of lines) {
+    if (line === LIST_END) {
+      inList = false;
+      continue;
+    }
     const previous = joined.at(-1);
     const introduced = previous !== undefined && /(?::|\bfrom)$/i.test(previous);
+    const continues = previous !== undefined && OR_START.test(line) && !AUDIENCE_LABEL.test(previous);
 
-    if (introduced || (previous !== undefined && /^or\b/i.test(line))) {
+    if (introduced || continues) {
       joined[joined.length - 1] = `${previous} ${line}`;
     } else if (inList && !AUDIENCE_LABEL.test(line)) {
       joined[joined.length - 1] = `${previous}; ${line}`;
@@ -205,6 +217,7 @@ function splitAudiences(sentence: string): string[] {
 // Bracketed remarks
 // ---------------------------------------------------------------------------
 
+const RECOMMENDED_WORD = /^(?:(?:strongly|highly)\s+)?recommended\b/i;
 const REMARK = new RegExp(
   "^(?:notes?\\s*:|students\\s+must\\b|only\\b.*\\baccepted\\b|exceptions?\\s+for\\b" +
     `|(?:${CODE}\\s+)?(?:can|may)\\s+be\\s+taken\\b|taken\\s+concurrently\\b)`,
@@ -229,11 +242,13 @@ function liftRemarks(line: string, kind: RequisiteKind): { text: string; remarks
     }
 
     const course = line.slice(0, line.indexOf(group)).match(new RegExp(`(${CODE})\\s*$`));
-    const remark = course && !HAS_COURSE.test(body) ? `${course[1]} ${body}` : body;
-    remarks.push(remark);
-    // "BCH370H1 (recommended)" is advice as a whole, but one recommended
-    // option in a list still counts as an option.
-    if (onlyRecommended && course && text.replace(/\.$/, "").trim() === `${course[1]} ${group}`) {
+    const aboutCourse = RECOMMENDED_WORD.test(body) || !HAS_COURSE.test(body);
+    remarks.push(course && aboutCourse ? `${course[1]} ${body}` : body);
+    // "BCH370H1 (recommended)" is advice as a whole, but one recommended option
+    // in a list still counts, and so does a course that is "(strongly
+    // recommended in the Fall term)", which only says when to take it.
+    const isAdvice = onlyRecommended && body.replace(RECOMMENDED_WORD, "") === "";
+    if (isAdvice && course && text.replace(/\.$/, "").trim() === `${course[1]} ${group}`) {
       return { text: "", remarks };
     }
     text = text.replace(group, "");
@@ -274,12 +289,13 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
   const text = kind === "recprep" ? withoutRecommendedWord(heading) : heading;
 
   if (NO_REQUIREMENT.test(text)) {
-    const rest = text.replace(NO_REQUIREMENT, "").trim();
+    // "Open to all students, but the completion of EDS100H5 is recommended"
+    const rest = text.replace(NO_REQUIREMENT, "").trim().replace(/^but\s+([a-z])/i, (_but, first: string) => first.toUpperCase());
     return [...NOTHING_REQUIRED, ...(rest ? classify(rest, kind, false) : [])];
   }
   if (NOTE.test(text)) return [{ kind: "note", text: text.replace(/^\W+/, "") }];
 
-  const label = text.match(AUDIENCE_LABEL) ?? text.match(NAMED_LABEL);
+  const label = text.match(AUDIENCE_LABEL) ?? (RECOMMENDED_LEAD.test(text) ? null : text.match(NAMED_LABEL));
   if (label) {
     const rule = text.slice(label[0].length).trim();
     return [{ kind: "branch", label: label[1]!.trim(), text: kind === "recprep" ? withoutRecommendedWord(rule) : rule }];
@@ -297,6 +313,9 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
       ];
     }
   }
+
+  // Lines that start with "or" were joined to the one before, except after a group's own rule.
+  if (OR_START.test(text)) return [{ kind: "otherwise", text: text.replace(OR_START, "") }];
 
   // The first statement is the rule itself, unless it is one sentence of prose.
   if (APPROVAL_NEEDED.test(text) || (isFirst && isPlainSentence(text, kind))) return [{ kind: "condition", text }];

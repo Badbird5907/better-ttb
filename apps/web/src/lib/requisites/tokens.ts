@@ -1,5 +1,13 @@
 import { CODE } from "./codes";
-import { INCLUDING, matchCreditList, matchCredits, type CreditAmount, type CreditList } from "./credits";
+import {
+  INCLUDING,
+  matchCreditList,
+  matchCredits,
+  withSubjectsOf,
+  type CreditAmount,
+  type CreditList,
+  type ListedCourse,
+} from "./credits";
 import {
   ANY_OF_MARKER,
   leadInLength,
@@ -23,7 +31,7 @@ import {
 export type Token =
   | { kind: "course"; code: string; minGrade?: number }
   | { kind: "credits"; raw: string; includes?: true }
-  | { kind: "creditList"; credits: number; courses: CreditList["courses"] }
+  | { kind: "creditList"; credits: number; entries: CreditList["entries"]; additional: boolean }
   | { kind: "text"; text: string }
   | { kind: "minGrade"; minGrade: number; wholeList: boolean }
   | { kind: "op"; value: ";" | "," | "/" }
@@ -87,7 +95,7 @@ export function tokenize(input: string): Token[] {
     }
   }
 
-  return applyGradePrefixes(tokens);
+  return applySubjects(applyGradePrefixes(tokens));
 }
 
 /** Consumes one course, credit total, join or stretch of prose. */
@@ -201,7 +209,8 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   // a condition in prose and anything after prose also apply on their own.
   // "Plus" always adds to the option it follows.
   const adds = readable && /^(?:plus|\+)/i.test(join[1]!);
-  if (!adds && (separator || !readable || left?.kind === "text" || matchCredits(following) !== null)) {
+  const applyAlone = !readable || left?.kind === "text" || matchCredits(following) !== null || opensWithTotal(tokens);
+  if (!adds && (separator || applyAlone)) {
     if (separator) tokens.pop();
     tokens.push({ kind: "op", value: ";" });
   } else {
@@ -211,12 +220,19 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   return join[0].length;
 }
 
+/** In "10.0 credits and AMS300H1 or another course" the choice does not replace the total. */
+function opensWithTotal(tokens: Token[]): boolean {
+  const before = tokens.at(-2);
+  return tokens.at(-1)?.kind === "credits" && (before === undefined || before.kind === "lparen" || (before.kind === "op" && !isSlash(before)));
+}
+
 /** An alternative in prose, kept as one piece up to where the next rule starts. */
 function consumeAlternative(following: string, separator: ";" | "," | null, tokens: Token[]): number {
   const kept = following.match(PROTECTED_PROSE);
   const length = kept ? kept[0].length : proseEnd(following, true);
   const text = kept ? kept[1]! : following.slice(0, length).trim();
-  const next = following.slice(length).trimStart()[0];
+  // "(or equivalent courses)." ends there, full stop or not.
+  const next = following.slice(length).replace(/^\s*\.?\s*$/, "").trimStart()[0];
   const closesGroup = next === undefined || next === ")" || next === "]";
   const coversList =
     PERMISSION.test(text) || EVERY_EQUIVALENT.test(text) || (separator !== null && EQUIVALENT.test(text));
@@ -288,7 +304,7 @@ function proseEnd(text: string, alternative: boolean): number {
 function consumeCredits(rest: string, amount: CreditAmount, tokens: Token[]): number {
   const list = matchCreditList(rest, amount);
   if (list) {
-    tokens.push({ kind: "creditList", credits: list.credits, courses: list.courses });
+    tokens.push({ kind: "creditList", credits: list.credits, entries: list.entries, additional: amount.additional });
     return list.length;
   }
 
@@ -313,9 +329,36 @@ function consumeCredits(rest: string, amount: CreditAmount, tokens: Token[]): nu
   return end;
 }
 
+/**
+ * "2.5 credits in WST courses, including [WSTB05H3 and 0.5 credit at the
+ * C-level]" means a C-level credit in WST.
+ */
+function applySubjects(tokens: Token[]): Token[] {
+  const result = [...tokens];
+
+  tokens.forEach((total, index) => {
+    // The brackets open after the comma that stands for "including".
+    if (total.kind !== "credits" || !total.includes || tokens[index + 2]?.kind !== "lparen") return;
+    for (let i = index + 2, depth = 0; i < tokens.length; i += 1) {
+      const token = result[i]!;
+      if (token.kind === "lparen") depth += 1;
+      else if (token.kind === "rparen") depth -= 1;
+      else if (token.kind === "credits") result[i] = { ...token, raw: withSubjectsOf(total.raw, token.raw) };
+      if (depth === 0) return;
+    }
+  });
+  return result;
+}
+
+// "in Mathematics, Physics, Engineering, or Computer Science" names fields rather than separate rules.
+const FIELD = "(?!permission|approval|consent|equivalent|enrol)[A-Za-z][A-Za-z'\u2019 -]*?";
+const FIELD_LIST = new RegExp(`^\\s+(?:in|from)\\s+${FIELD}(?:,\\s+${FIELD})+,?\\s+(?:and/or|or)\\s+${FIELD}(?=\\s*(?:$|[.;,)\\]]))`, "i");
+
 /** Where a credit phrase ends, with any wording about it that cannot be checked. */
 function creditsEnd(text: string, amount: CreditAmount): number {
   if (amount.complete) return amount.length;
+  const fields = text.slice(amount.length).match(FIELD_LIST);
+  if (fields) return amount.length + fields[0].length;
   // One credit from a tangled list cannot be split into slash alternatives,
   // which could bypass the minimum.
   if (NAMED_LIST.test(text.slice(amount.unitEnd))) return listEnd(text, amount.unitEnd);
@@ -391,7 +434,9 @@ function joinsAnotherRule(credits: string, next: string): boolean {
 
 function setGrade(token: Token, minGrade: number): void {
   if (token.kind === "course") token.minGrade ??= minGrade;
-  if (token.kind === "creditList") token.courses = token.courses.map((course) => ({ minGrade, ...course }));
+  if (token.kind === "creditList") {
+    token.entries = token.entries.map((entry) => entry.map((course): ListedCourse => ({ minGrade, ...course })));
+  }
 }
 
 /** Reads a grade written after a course or bracket and puts it on what it covers. */

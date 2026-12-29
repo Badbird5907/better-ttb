@@ -91,15 +91,17 @@ const EXCLUDED = new RegExp(
   "i",
 );
 
+/** "4.0 credits, with 2.0 at the B-level", "with at least 1.5 in philosophy" */
+const WITH_AMOUNT = "with(?=\\s+(?:(?:at\\s+least|a\\s+minimum\\s+of)\\s+)?\\d\\.\\d)";
 /** Where an amount can end with nothing left unread. */
-const AMOUNT_END = /^\s*(?:$|[.;:,/)\]]|(?:and|or|plus|including|which|of\s+which|with\s+at\s+least)\b)/i;
+const AMOUNT_END = new RegExp(`^\\s*(?:$|[.;:,/)\\]]|(?:and|or|plus|including|which|of\\s+which|with\\s+at\\s+least)\\b|${WITH_AMOUNT})`, "i");
 /** "in ENG and DRE courses" could mean either subject or some of each. */
 const AND_SUBJECT = new RegExp(`^\\s*,?\\s*and\\s+${SUBJECT}`);
 
 /** Introduces what a total has to contain. */
 export const INCLUDING = new RegExp(
   "^\\s*,?\\s*(?:including\\b|(?:and\\s+)?which\\s+(?:must\\s+)?includes?\\b|of\\s+which\\b" +
-    `|with(?=\\s+(?:at\\s+least|a\\s+minimum\\s+of)\\s+\\d\\.\\d)|(?=${AMOUNT}\\s+of\\s+which\\b))\\s*:?\\s*`,
+    `|${WITH_AMOUNT}|(?=${AMOUNT}\\s+of\\s+which\\b))\\s*:?\\s*`,
   "i",
 );
 
@@ -245,8 +247,14 @@ function letterLevel(letter: string): number {
 
 export interface CreditList {
   credits: number;
-  courses: Array<{ code: string; minGrade?: number }>;
+  /** The entries of the list. "A/B, C, D" gives a choice between A and B. */
+  entries: ListedCourse[][];
   length: number;
+}
+
+export interface ListedCourse {
+  code: string;
+  minGrade?: number;
 }
 
 // "from any of the following courses:", "in", or prose that ends in a colon
@@ -262,6 +270,8 @@ const LIST_OPTION = new RegExp(`^${OPTION}`);
 const CLOSED_BY_OR = new RegExp(`^(?:${OPTION}\\s*[;,/]\\s*)+or\\s+${OPTION}`);
 const LIST_JOIN = /^\s*(?:\/|[;,]?\s*(?:(?:and\/or|or|and)\b)?)\s*/;
 const LIST_END = /^\s*(?:$|[.;)\]]|,(?!\s*(?:or\s+)?[([])|(?:and|or|plus)\b(?!\s*[([]))/;
+// "1.0 credit from A/ B completed before MUN368H1 is taken"
+const COMPLETED = new RegExp(`^\\s+completed(?:\\s+before\\s+${CODE}\\s+is\\s+taken)?(?=\\s*(?:$|[.;,)\\]]))`, "i");
 const GRADED_COURSE = new RegExp(`(${CODE})\\s*\\)?(?:\\s*\\(\\s*(\\d+)\\s*%)?`, "g");
 const BRACKETED_LIST_END = /^\s*(?:$|[.;,/)\]]|(?:and|or|plus)\b)/;
 
@@ -274,7 +284,18 @@ export function matchCreditList(text: string, amount: CreditAmount): CreditList 
   const start = amount.unitEnd + intro[0].length;
   const open = text.slice(start).match(/^[([]\s*/)?.[0].length;
   const list = (open && readList(text, start + open, credits, true)) || readList(text, start, credits, false);
-  return list && creditsFor(list.courses.map(({ code }) => code)) >= credits ? { credits, ...list } : null;
+  if (!list) return null;
+
+  // Where every course is needed to make up the amount, a slash only separates them.
+  const most = (entries: ListedCourse[][]) =>
+    creditsFor(entries.map((entry) => entry.reduce((best, course) => (weightOf(course) > weightOf(best) ? course : best)).code));
+  const separate = list.entries.flat().map((course) => [course]);
+  if (most(separate) < credits) return null;
+  return { credits, entries: most(list.entries) < credits ? separate : list.entries, length: list.length };
+}
+
+function weightOf({ code }: ListedCourse): number {
+  return courseCreditWeight(code) ?? 0;
 }
 
 function readList(
@@ -283,7 +304,8 @@ function readList(
   credits: number,
   bracketed: boolean,
 ): Omit<CreditList, "credits"> | null {
-  const courses = new Map<string, { code: string; minGrade?: number }>();
+  const entries: ListedCourse[][] = [];
+  const seen = new Set<string>();
   const joins: string[] = [];
   const closedByOr = CLOSED_BY_OR.test(text.slice(start));
   let end = start;
@@ -291,9 +313,12 @@ function readList(
   for (let at = start; ; ) {
     const option = text.slice(at).match(LIST_OPTION)?.[0];
     if (!option) break;
-    for (const [, code, grade] of option.matchAll(GRADED_COURSE)) {
-      courses.set(code!, grade ? { code: code!, minGrade: Number(grade) } : { code: code! });
-    }
+    const courses = [...option.matchAll(GRADED_COURSE)]
+      .map(([, code, grade]): ListedCourse => (grade ? { code: code!, minGrade: Number(grade) } : { code: code! }))
+      .filter(({ code }) => !seen.has(code));
+    for (const { code } of courses) seen.add(code);
+    if (joins.at(-1)?.trim() === "/") entries.at(-1)!.push(...courses);
+    else entries.push(courses);
     end = at + option.length;
 
     const join = text.slice(end).match(LIST_JOIN)![0];
@@ -303,18 +328,21 @@ function readList(
     // In "from A, B, C; D" the D stands alone if there is enough before it.
     // In "from A; B, C; D" the list needs more than A, so it takes all four.
     if (join.includes(";") && !closedByOr && !joins.some((other) => other.includes(";"))) {
-      if (creditsFor(courses.keys()) >= credits) break;
+      if (creditsFor(seen) >= credits) break;
     }
     joins.push(join);
     at = end + join.length;
   }
 
   const close = bracketed ? text.slice(end).match(/^\s*[)\]]/) : null;
-  if (courses.size === 0 || (bracketed && !close)) return null;
+  if (seen.size === 0 || (bracketed && !close)) return null;
   end += close?.[0].length ?? 0;
-  return (bracketed ? BRACKETED_LIST_END : LIST_END).test(text.slice(end))
-    ? { courses: [...courses.values()], length: end }
-    : null;
+  end += text.slice(end).match(COMPLETED)?.[0].length ?? 0;
+  if (!(bracketed ? BRACKETED_LIST_END : LIST_END).test(text.slice(end))) return null;
+
+  // "from A/ B/ C" is a plain list written with slashes.
+  const separated = joins.every((join) => join.trim() === "/") ? entries.flat().map((course) => [course]) : entries;
+  return { entries: separated.filter((entry) => entry.length > 0), length: end };
 }
 
 // ---------------------------------------------------------------------------
@@ -364,26 +392,45 @@ export function isAdditional(node: CreditsNode): boolean {
   return creditRule(node.raw)?.amounts[0]!.additional ?? false;
 }
 
+/** Adds the subjects of `total` to an amount inside it that names none, and so can only mean those. */
+export function withSubjectsOf(total: string, raw: string): string {
+  const subjects = creditRule(total)?.amounts.flatMap(({ pool }) => (pool.subjects ? [pool.subjects] : [])).at(-1);
+  const inside = creditRule(raw);
+  const namesNone = inside?.complete && inside.amounts.length === 1 && !inside.amounts[0]!.pool.subjects;
+  return subjects && namesNone ? `${raw} in ${subjects.join("/")}` : raw;
+}
+
 /**
  * The rules beside a credit amount that use up courses it could also count:
  * LIN101H1 in "LIN101H1, and 1.0 credit in LIN". A plain total counts every
  * course, and so does "1.0 credit in GGR, including GGR223H1".
  */
 export function rulesUsingCredits(node: CreditsNode, siblings: readonly ReqNode[]): ReqNode[] {
-  const amount = creditRule(node.raw)?.amounts[0];
-  if (!amount || node.includes) return [];
+  const amounts = creditRule(node.raw)?.amounts;
+  if (!amounts || node.includes) return [];
+  if (amounts[0]!.additional) return rulesBeside(siblings);
 
+  const limited = amounts.filter((amount) => !countsEveryCourse(amount));
+  return siblings.filter((sibling) =>
+    collectCourseCodes(sibling).some((code) => limited.some(({ pool }) => accepts(pool, code))),
+  );
+}
+
+/** The rules an "additional" amount can come on top of. */
+export function rulesBeside(siblings: readonly ReqNode[]): ReqNode[] {
   const named = siblings.filter((sibling) => collectCourseCodes(sibling).length > 0);
-  if (!amount.additional) {
-    return isAnyCourse(amount.pool)
-      ? []
-      : named.filter((sibling) => collectCourseCodes(sibling).some((code) => accepts(amount.pool, code)));
-  }
   return [...named, ...siblings.filter((sibling) => sibling.type === "credits" && !sibling.includes)];
 }
 
-function isAnyCourse({ subjects, levels, minLevel }: CreditPool): boolean {
-  return !subjects && !levels && minLevel === undefined;
+/** A plain total, which also counts the courses that other rules use. */
+function countsEveryCourse({ pool, additional }: CreditAmount): boolean {
+  return !additional && !pool.subjects && !pool.levels && pool.minLevel === undefined;
+}
+
+/** What `codes` are worth to the most limited part of an amount, such as the VCC credit in "13.0 credits including 1.0 VCC credit". */
+export function creditsTowards(raw: string, codes: readonly string[], weights?: CreditWeights): number {
+  const amounts = creditRule(raw)?.amounts ?? [];
+  return creditsFor(codes.filter((code) => amounts.every(({ pool }) => accepts(pool, code))), weights);
 }
 
 /** Whether there are enough credits for both rules without counting a course twice. */
@@ -422,10 +469,12 @@ export interface CreditProgress {
   earned: number | null;
 }
 
+/** Courses in `used` only count towards plain totals. */
 export function creditProgress(
   raw: string,
   completed: Iterable<string>,
   weights?: CreditWeights,
+  used: ReadonlySet<string> = new Set(),
 ): CreditProgress | null {
   const rule = creditRule(raw);
   if (!rule) return null;
@@ -433,9 +482,10 @@ export function creditProgress(
   let codes = [...completed];
   let met = true;
   let earned = 0;
-  for (const { credits, max = Infinity, pool } of rule.amounts) {
+  for (const amount of rule.amounts) {
+    const { credits, max = Infinity, pool } = amount;
     codes = codes.filter((code) => accepts(pool, code));
-    earned = creditsFor(codes, weights);
+    earned = creditsFor(countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code)), weights);
     if (earned < credits || earned > max) met = false;
   }
 
