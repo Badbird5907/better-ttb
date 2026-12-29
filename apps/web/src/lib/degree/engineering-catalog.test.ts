@@ -135,8 +135,8 @@ describe("2026–27 Engineering calendar", () => {
       expect(rules(id)).toMatch(/APS490Y1.*Biomedical Engineering minor/);
       expect(manual(id)).toContain("600 hours");
       expect(program(id).courseCodes).toContain("ECE344H1");
-      // Only the capstone is complete. Two kernel courses don't settle breadth or depth.
-      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(1);
+      // The capstone and a free ECE elective. Two kernel courses don't settle breadth or depth.
+      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(2);
       expect(progress(id, "ECE191H1", "ECE201H1").earnedCredits).toBe(0.3);
     },
   );
@@ -243,7 +243,7 @@ describe("2026–27 Engineering calendar", () => {
 
   it("keeps cohort and term exceptions with the requirements they modify", () => {
     expect(required("AEMECBASC")).not.toContain("MIE491Y1");
-    expect(progress("AEMECBASC", "MIE491Y1").earnedCredits).toBe(0);
+    expect(progress("AEMECBASC", "MIE491Y1")).toMatchObject({ metClauses: 0, earnedCredits: 1 });
     expect(manual("AEMECBASC")).toMatch(/2025-2026: MIE491Y1.*Bioengineering.*MIE439H1, MIE458H1/);
     const old = clauses("AEMECBASC").find((c) => c.text.startsWith("Old curriculum only"));
     expect(old?.advisory).toBe(true);
@@ -251,7 +251,8 @@ describe("2026–27 Engineering calendar", () => {
     expect(rules("AEESCBASER")).toMatch(/CHE374H1: .*prior to Fall 2025/);
     expect(progress("AEESCBASEJ", "CIV401H1").metClauses).toBe(1);
     expect(progress("AEESCBASEJ", "CIV301H1").metClauses).toBe(0);
-    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(0);
+    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(1);
+    expect(manual("AEESCBASER")).toContain("prior to Fall 2025");
     expect(rules("AEESCBASER")).toMatch(/Two \(2\) ECE Electives.*BME498Y1.*only one/);
     expect(rules("AEESCBASEP")).toMatch(/Group A Electives.*Winter Session.*Fall Session.*5\.75/);
   });
@@ -268,7 +269,7 @@ describe("2026–27 Engineering calendar", () => {
     expect(required("AECERPHEN")).toEqual(["APS470H1"]);
     expect(progress("AECERPHEN", "HST209H1", "HST211H1").earnedCredits).toBe(0.5);
     expect(progress("AECERBUS", "CHE249H1", "ECE472H1", "JRE300H1", "JRE410H1").earnedCredits).toBe(1.5);
-    expect(manual("AECERJEDI")).toContain("at least one course must be FASE affiliated");
+    expect(rules("AECERJEDI")).toContain("at least one course must be FASE affiliated");
     expect(rules("AECERCYSE")).toContain("approval of Director");
     expect(required("AECERCYSE")).toEqual(["ECE381H1"]);
   });

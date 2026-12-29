@@ -136,6 +136,32 @@ describe("manual checks after a calendar refresh", () => {
     expect(ticked(next, "0.1")).toHaveLength(1);
   });
 
+  it("stay on an Engineering rule that is only read differently", () => {
+    // AECERCYSE. Engineering saves a hash of the whole rule, not its position.
+    const text = "Choose two: APS360H1, ECE361H1, ECE444H1, ECE484H1, ECE568H1";
+    const rules = (...texts: string[]): DegreeProgram => {
+      const entry = program(page(...texts), "AECERCYSE");
+      entry.completion!.sections[0]!.label = "Course requirements";
+      return entry;
+    };
+    const shipped = rules(text, CORE);
+    shipped.completion!.sections[0]!.clauses[0]!.req = { kind: "text", text };
+    const saved = keyOf(shipped, "Choose two");
+    expect(saved).toMatch(/^ae:[0-9a-f]{32}$/);
+
+    const next = rules(ADDED, text, CORE);
+    expect(ticked(next, saved)).toEqual([]);
+    expect(keepCheckKeys([shipped], [next])).toBe(1);
+    expect(ticked(next, saved)).toEqual([expect.stringContaining("Choose two")]);
+    // Refreshing again keeps the key, and new wording gives it up.
+    const again = rules(text, CORE);
+    keepCheckKeys([next], [again]);
+    expect(ticked(again, saved)).toHaveLength(1);
+    const reworded = rules(text.replace("two", "three"), CORE);
+    keepCheckKeys([again], [reworded]);
+    expect(ticked(reworded, saved)).toEqual([]);
+  });
+
   it("leave an unchanged catalogue exactly as it was", () => {
     const { programs } = shippedCatalogue();
     expect(keepCheckKeys(programs, programs)).toBe(0);

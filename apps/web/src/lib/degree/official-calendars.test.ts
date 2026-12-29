@@ -4,6 +4,7 @@ import {
   courseCreditWeight,
   evaluateProgram,
   parseCompletionRequirements,
+  programCheckKeys,
   type ProgramCompletion,
   type DegreeProgram,
 } from "@better-ttb/shared";
@@ -100,18 +101,39 @@ describe("saved checks", () => {
   // `saved-checks.json` has the key and a hash of the wording of every rule a
   // student could tick when these catalogues first shipped. A refresh can retire
   // a key, but a tick must never end up on a different rule.
-  it("never move to another rule in the current calendars", () => {
-    const shipped: Record<string, string> = readJson("./__fixtures__/saved-checks.json");
-    const moved = [...current, ...engineering].flatMap(({ id, completion }) => {
-      const wording = new Map(completion?.sections.flatMap((section, i) =>
-        section.clauses.map((clause, j) => [clause.checkKey ?? `${i}.${j}`, clause.text] as const)));
-      return (shipped[id]?.split(" ") ?? []).filter((saved) => {
-        const [key, hash] = saved.split("=") as [string, string];
-        const text = wording.get(key);
-        return text !== undefined && createHash("sha256").update(text).digest("hex").slice(0, 6) !== hash;
-      }).map((saved) => `${id} ${saved}`);
+  const shipped: Record<string, string> = readJson("./__fixtures__/saved-checks.json");
+  const rules = [...current, ...engineering].map((program) => {
+    const keys = programCheckKeys(program);
+    const now = program.completion?.sections.flatMap((section, i) =>
+      section.clauses.flatMap((clause, j) => clause.advisory ? [] : [{
+        key: keys.get(`${i}.${j}`)!,
+        hash: createHash("sha256").update(clause.text).digest("hex").slice(0, 6),
+      }])) ?? [];
+    const was = (shipped[program.id]?.split(" ") ?? []).map((saved) => {
+      const [key, hash] = saved.split("=") as [string, string];
+      return { key, hash };
     });
+    return { id: program.id, now, was };
+  });
+
+  it("never move to another rule in the current calendars", () => {
+    const moved = rules.flatMap(({ id, now, was }) => was
+      .filter(({ key, hash }) => now.some((rule) => rule.key === key && rule.hash !== hash))
+      .map(({ key }) => `${id} ${key}`));
     expect(moved).toEqual([]);
+    const shared = rules.filter(({ now }) => new Set(now.map(({ key }) => key)).size < now.length);
+    expect(shared.map(({ id }) => id)).toEqual([]);
+  });
+
+  it("are not lost in the current calendars while the rule reads the same", () => {
+    const count = (list: { hash: string }[], hash: string) => list.filter((rule) => rule.hash === hash).length;
+    const lost = rules.flatMap(({ id, now, was }) => {
+      const kept = now.filter(({ key }) => was.some((rule) => rule.key === key));
+      return [...new Set(was.map(({ hash }) => hash))]
+        .filter((hash) => count(kept, hash) < Math.min(count(was, hash), count(now, hash)))
+        .map((hash) => `${id} ${hash}`);
+    });
+    expect(lost).toEqual([]);
   });
 
   // Students' manual checks in past calendars are saved by the position of the

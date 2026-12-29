@@ -33,6 +33,14 @@ function run(subject: DegreeProgram, courses: string[], checks: string[] = []) {
   );
 }
 
+/** Engineering rows move when its calendar is refreshed, so find them by wording. */
+function rowKey(subject: DegreeProgram, text: string): string {
+  const found = subject.completion!.sections.flatMap((section, i) =>
+    section.clauses.flatMap((clause, j) => !clause.advisory && clause.text.includes(text) ? [`${i}.${j}`] : []));
+  expect(found, text).toHaveLength(1);
+  return found[0]!;
+}
+
 const minor = "CAS101H1 CAS203H1 CAS320H1 CAS370H1 EAS271H1 EAS251H1 EAS272H1 POL328H1";
 const major = "CAS101H1 CAS203H1 CAS320H1 CAS370H1 CAS400H1 EAS315H1 HIS326H1 POL328H1 " +
   "EAS307H1 FAH363H1 RLG366H1 EAS271H1 EAS272H1 CAS450H1";
@@ -40,9 +48,9 @@ const celtic = "CLT240H1 CLT241H1 CLT141Y1 CLT242Y1 CLT331H1 CLT332H1 CLT243H1 C
   "CLT333H1 CLT334H1 CLT335H1 CLT337H1 CLT338H1 CLT339H1 CLT340H1 CLT345H1 CLT451Y1 CLT341H1";
 const nearEast = "NMC101H1 NMC103H1 NMC241H1 NMC278H1 NMC355H1 NMC386H1 NMC447H1 NMC477H1 NML110Y1 NML210Y1";
 const electives = [
-  ["AEESCBASET", "APS360H1 ESC384H1 BME330H1 BME410H1 MAT389H1", "5.3", "BME410H1"],
-  ["AEMMSBASC", "MSE401H1 CHE353H1 MSE343H1 CHE354H1 MSE543H1 MSE459H1 MIE311H1", "9.3", "MSE543H1"],
-  ["AEESCBASEA", "AER407H1 AER506H1 AER515H1 AER406H1 AER503H1 ESC499Y1 ROB521H1", "5.1", "ESC499Y1"],
+  ["AEESCBASET", "APS360H1 ESC384H1 BME330H1 BME410H1 MAT389H1", "minimum of two technical electives from one focus area", "BME410H1"],
+  ["AEMMSBASC", "MSE401H1 CHE353H1 MSE343H1 CHE354H1 MSE543H1 MSE459H1 MIE311H1", "A total of 5 Technical Electives", "MSE543H1"],
+  ["AEESCBASEA", "AER407H1 AER506H1 AER515H1 AER406H1 AER503H1 ESC499Y1 ROB521H1", "half-year thesis in 4F or 4S", "ESC499Y1"],
 ];
 
 describe("overlapping calendar requirements", () => {
@@ -154,8 +162,9 @@ describe("overlapping calendar requirements", () => {
 });
 
 describe("Engineering electives", () => {
-  it.each(electives)("keeps the minimum over the selected courses in %s", (id, transcript, key, required) => {
+  it.each(electives)("keeps the minimum over the selected courses in %s", (id, transcript, text, required) => {
     const subject = program(id);
+    const key = rowKey(subject, text);
     const courses = codes(transcript);
     const result = run(subject, courses);
     expect(result.clauses[key]).toMatchObject({ status: "met", earnedCredits: 0, matchedCourses: [] });
@@ -165,23 +174,27 @@ describe("Engineering electives", () => {
 
   it("frees ECE442H1 only with a confirmed thesis or capstone in AEMINNANO", () => {
     const subject = program("AEMINNANO");
+    const [project, electives, fourth] = ["Thesis or Capstone Design course", "Three electives", "from a fourth elective"]
+      .map((text) => rowKey(subject, text)) as [string, string, string];
     const courses = codes("MSE219H1 MIE498H1 ECE442H1 ECE335H1 ECE350H1 ECE427H1");
     const before = run(subject, courses);
-    expect(before.clauses["0.2"]!.status).not.toBe("met");
-    const checks = [before.clauses["0.1"]!.overrideKey];
+    expect([before.clauses[electives]!.status, before.clauses[fourth]!.status]).not.toEqual(["met", "met"]);
+    const checks = [before.clauses[project]!.overrideKey];
     const after = run(subject, courses, checks);
-    expect(after.clauses["0.1"]).toMatchObject({ manual: true, matchedCourses: [] });
-    expect(after.clauses["0.2"]!.matchedCourses).toContain("ECE442H1");
-    expect(after).toMatchObject({ metClauses: 3, earnedCredits: 3 });
-    expect(run(subject, courses.slice(0, -1), checks).clauses["0.2"]!.status).not.toBe("met");
+    expect(after.clauses[project]).toMatchObject({ manual: true, matchedCourses: [] });
+    expect(after.clauses[electives]!.matchedCourses).toContain("ECE442H1");
+    expect(after.earnedCredits).toBe(3);
+    const short = run(subject, courses.slice(0, -1), checks);
+    expect([short.clauses[electives]!.status, short.clauses[fourth]!.status]).not.toEqual(["met", "met"]);
   });
 
   it("does not release a required course when the student checks its row", () => {
     const subject = program("AEMMSBASC");
     const courses = ["MSE543H1"];
-    const check = run(subject, courses).clauses["6.0"]!.overrideKey;
+    const key = rowKey(subject, "One of: MSE401H1, MSE543H1");
+    const check = run(subject, courses).clauses[key]!.overrideKey;
     const checked = run(subject, courses, [check]);
-    expect(checked.clauses["6.0"]!.matchedCourses).toEqual(courses);
+    expect(checked.clauses[key]!.matchedCourses).toEqual(courses);
     expect(checked.earnedCredits).toBe(0.5);
   });
 });

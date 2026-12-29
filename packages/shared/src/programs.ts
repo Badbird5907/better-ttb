@@ -68,7 +68,7 @@ export interface ProgramClause {
   courses: string[];
   /** Notes / recommendations / consult-the-department prose. */
   advisory: boolean;
-  /** Saves a manual check when that isn't the row's position. See `keepCheckKeys`. */
+  /** Saves a manual check when `programCheckKeys` would name another key. See `keepCheckKeys`. */
   checkKey?: string;
   /** A coverage rule can name particular rows instead of the whole program. */
   coverageOf?: string[];
@@ -5701,6 +5701,33 @@ export function compactEngineeringCheck(key: string): string {
   return `ae:${bytesToHex(digest.subarray(0, 16))}`;
 }
 
+/**
+ * The key each row's manual check is saved under, by the row's position.
+ *
+ * Engineering checks are bound to the exact requirement and term, with separate
+ * slots for repeated rows such as two free electives, so one can never end up on
+ * another rule. Other calendars save the position itself. Either way a refresh
+ * can set `checkKey` to the key a requirement had before.
+ */
+export function programCheckKeys(program: DegreeProgram): Map<string, string> {
+  const slots = isEngineeringProgram(program.id) ? new Map<string, number>() : null;
+  const keys = new Map<string, string>();
+  program.completion?.sections.forEach((section, sectionIndex) => {
+    section.clauses.forEach(({ checkKey, ...clause }, clauseIndex) => {
+      const position = programClauseKey(sectionIndex, clauseIndex);
+      let own = position;
+      if (slots) {
+        const identity = JSON.stringify([section.label, clause]);
+        const slot = slots.get(identity) ?? 0;
+        slots.set(identity, slot + 1);
+        own = compactEngineeringCheck(`ae:${slot}:${identity}`);
+      }
+      keys.set(position, checkKey ?? own);
+    });
+  });
+  return keys;
+}
+
 function weightOf(
   code: string,
   completed: Readonly<Record<string, number | null>>,
@@ -6851,7 +6878,9 @@ function releaseConfirmedChoices(
     // A direct prose alternative (an approved thesis, for example)
     // can stand on its own. A tick on a total or an "and" cannot.
     if (entry.cap === null || !manualOverrides.has(entry.overrideKey)) continue;
-    if (entry.req.kind !== "oneOf" || !entry.req.items.some((item) => item.kind === "text")) continue;
+    // Engineering puts the row's name in front of its choice.
+    const [choice, ...rest] = entry.req.kind === "allOf" ? neededParts(entry.req.items) : [entry.req];
+    if (rest.length || choice?.kind !== "oneOf" || !choice.items.some((item) => item.kind === "text")) continue;
     const offer = claims.get(entry)!;
     if (!offer.claimed.length) continue;
     for (const other of ordered) {
@@ -6910,10 +6939,7 @@ export function evaluateProgram(
     };
   }
 
-  // Engineering refreshes in place. Bind checks to the exact requirement and
-  // term, with separate slots for repeated rows such as two free electives.
-  // A changed clause or a legacy positional check requires reconfirmation.
-  const slots = isEngineeringProgram(program.id) ? new Map<string, number>() : null;
+  const checkKeys = programCheckKeys(program);
   const entries: Entry[] = [];
   const coverage: Entry[] = [];
   let totalClauses = 0;
@@ -6924,13 +6950,7 @@ export function evaluateProgram(
     section.clauses.forEach((clause, clauseIndex) => {
       if (clause.advisory) return;
       const key = programClauseKey(sectionIndex, clauseIndex);
-      let overrideKey = clause.checkKey ?? key;
-      if (slots) {
-        const identity = JSON.stringify([section.label, clause]);
-        const slot = slots.get(identity) ?? 0;
-        slots.set(identity, slot + 1);
-        overrideKey = compactEngineeringCheck(`ae:${slot}:${identity}`);
-      }
+      const overrideKey = checkKeys.get(key)!;
       totalClauses += 1;
 
       if (clause.req === null) {
