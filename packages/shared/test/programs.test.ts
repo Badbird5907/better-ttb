@@ -250,18 +250,10 @@ describe("parseCompletionRequirements", () => {
     expect(clause.advisory).toBe(false);
   });
 
-  it("treats 'including' as a subset rather than an additional requirement", () => {
+  it("keeps the running total and its level minimum together for review", () => {
     const clause = clausesOf(parseCompletionRequirements(PHILOSOPHY_MINOR))[1]!;
-    // "to a total of 4.0 credits, including 1.0 credit at the 300+ level"
-    expect(clause.credits).toBe(4);
-    const req = clause.req as Extract<ProgramReq, { kind: "allOf" }>;
-    expect(req.kind).toBe("allOf");
-    // The calendar names no subject code, so the level minimum stays as text.
-    // As a pool it would take 1.0 credit of any department's courses.
-    expect(req.items).toEqual([
-      expect.objectContaining({ kind: "pool", credits: 4 }),
-      { kind: "text", text: "including 1.0 credit at the 300+ level" },
-    ]);
+    expect(clause.credits).toBeNull();
+    expect(clause.req).toEqual({ kind: "text", text: clause.text });
   });
 
   it("strips zero-width spaces from clause text", () => {
@@ -431,13 +423,11 @@ describe("parseCompletionRequirements", () => {
   });
 
   it("reports full confidence when every clause is structured", () => {
-    expect(parseCompletionRequirements(PHILOSOPHY_MINOR).confidence).toBe(
-      "full",
-    );
     expect(parseCompletionRequirements(GROUPED_CHOICE).confidence).toBe("full");
   });
 
   it("reports partial confidence when some clauses stay as text", () => {
+    expect(parseCompletionRequirements(PHILOSOPHY_MINOR).confidence).toBe("partial");
     const completion = parseCompletionRequirements(
       `<p>1. ${link("PHL200Y1")}</p> <p>2. 1.0 credit arranged with the graduate coordinator</p>`,
     );

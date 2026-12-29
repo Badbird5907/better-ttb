@@ -266,7 +266,7 @@ describe("an amount that every group of its list is needed for", () => {
   it.each([
     ["the list is longer (ASFOC1689F)", "1.0 credit from the following: CSC343H1 , CSC367H1 , CSC457H1 / CSC458H1", "CSC343H1 CSC367H1"],
     ["\"or\" joins its last course (ASFOC2270I)", "1.0 credit from JLP374H1 , JLP315H1 or JLP471H1", "JLP374H1 JLP315H1"],
-    ["a separator is missing (ASMAJ1469)", "1.0 credit from RLG209H1 / RLG309H1 or with permission of the Director: HIS304H1", "RLG209H1 HIS304H1"],
+    ["a separator is missing (ASMAJ1469)", "1.0 credit from RLG209H1 / RLG309H1 or with permission of the Director: HIS304H1", "RLG209H1 RLG309H1"],
   ])("leaves the student a choice when %s", (_reason, text, codes) => {
     expect(clauseOf(text).req).toMatchObject({ kind: "chooseCredits", credits: 1 });
     expect(statusOf(text, codes)).toBe("met");
@@ -504,8 +504,13 @@ describe("a rule about lists that courses alone cannot settle", () => {
     Group B: Cases JGE321H1 , JGE331H1 , ENV222H1 , ENV461H1
     Group C: Places GGR203H1 , GGR314H1 , GGR413H1 , GGR416H1`;
 
+  it("settles an explicit minimum from each of two printed groups (ASMIN1407)", () => {
+    const page = `1. 2.0 credits from Group A and B courses, with at least 1.0 credit from each group.\n${groups}`;
+    expect(firstStatus(page, all)).toBe("met");
+    expect(firstStatus(page, "HST209H1 HST250H1 HST330H1 HST440H1")).not.toBe("met");
+  });
+
   it.each([
-    ["ASMIN1407", "2.0 credits from Group A and B courses, with at least 1.0 credit from each group."],
     ["ASMAJ1141", "3.5 credits from Groups A, B, C (including one or more credits from at least two of the three groups)"],
     ["ASMAJ2207", "2.5 credits in at least two of the following groups, including at least 0.5 credit at the 300-level or above"],
     ["ASMAJ1252", "Any 3 courses (1.5 credits) from Group A; up to 1.0 credit can be from Group B; up to 0.5 credit can be from Group C."],

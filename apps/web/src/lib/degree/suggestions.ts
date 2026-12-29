@@ -795,7 +795,7 @@ function needsAll(req: Extract<ProgramReq, { kind: "chooseCredits" }>): boolean 
     0,
   );
 
-  return available <= req.credits;
+  return available <= req.credits || req.minCourses === req.from.length;
 }
 
 interface Choice {
