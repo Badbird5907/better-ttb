@@ -211,7 +211,7 @@ describe("and, or, slashes and brackets", () => {
   it("ends PHL340H1's \"one of\" list where a rule in prose follows", () => {
     const raw = "One of COG250Y1/PHL240H1, 7.5 courses (in any field) with at least 1.5 in philosophy";
     const enough = `${FOUR_CREDITS} PHL100Y1 PHL200Y1 PHL265H1`;
-    expect(status(raw, `COG250Y1 ${enough}`)).toBe("unknown");
+    expect(status(raw, `COG250Y1 ${enough}`)).toBe("met");
     expect(status(raw, "COG250Y1")).toBe("unmet");
     expect(status(raw, enough)).toBe("unmet");
     // BIO313H5
@@ -496,7 +496,8 @@ describe("rules for different students", () => {
       "Open to all students, but the completion of EDS100H5 or other EDS courses or experience that has directly supported an understanding of teaching and learning are recommended but not required.";
     const result = parseRequisite(raw, { courseCode: "EDS325H5", kind: "recprep" });
     expect(result.notes[0]).toMatch(/^The completion of EDS100H5 or other EDS courses/);
-    expect(result.root).toBeNull();
+    expect(status(raw, "EDS100H5", { kind: "recprep" })).toBe("met");
+    expect(parseRequisite(raw, { kind: "prereq" }).root).toBeNull();
   });
 
   it("does not read an ordinary heading as a group of students", () => {

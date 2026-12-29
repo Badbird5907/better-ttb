@@ -289,7 +289,9 @@ function readProse(prose: string): Exclusion[] {
   let rest = prose;
 
   for (let match = matchCoursePool(rest); match; match = matchCoursePool(rest)) {
-    result.push({ ...wording(rest.slice(0, match.length)), pool: match.pool });
+    const text = rest.slice(0, match.length);
+    const order = /\btaken (?:previously|concurrently)\b/i.test(text) ? orderIn(text) : undefined;
+    result.push({ ...wording(text), pool: match.pool, ...(order ? { order } : {}) });
     rest = rest.slice(match.length).replace(/^[,\s]+/, "");
   }
   return rest ? [...result, wording(rest)] : result;

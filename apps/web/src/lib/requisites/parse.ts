@@ -46,9 +46,8 @@ function computeParsedRequisite(
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
-    const kind = context.kind ?? "prereq";
-    const statements = readStatements(lines, kind);
-    if (html && kind === "prereq" && context.corequisitesText) {
+    const statements = readStatements(lines, context.kind);
+    if (html && (context.kind ?? "prereq") === "prereq" && context.corequisitesText) {
       statements.push(...prerequisiteExemptions(context.corequisitesText));
     }
     const hasMainRule = statements.some((statement) => statement.kind === "rule");
@@ -123,6 +122,11 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
   for (const { text: grades } of of("grades")) root = applyGrades(root, parseRule(grades));
   for (const { code, after } of of("dropped")) if (root) root = dropCourse(root, code, after);
 
+  for (const note of of("alongside")) {
+    if (root) root = mapCourses(root, (course) => course.code === note.code
+      ? { type: "or", children: [course, text(note)] }
+      : course);
+  }
   for (const note of [...of("concurrent"), ...of("substitute")]) {
     if (root) root = applyCourseNote(root, note);
   }
@@ -257,8 +261,13 @@ function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqN
   return { ...node, children };
 }
 
+// "A or another course if A is complete" needs the other course precisely
+// when A is already on the transcript. We cannot distinguish a concurrent A.
+const CONDITIONAL_FALLBACK = new RegExp(`^(${CODE}) or [^;]+ if \\1 (?:is (?:already )?complete|has been completed)\\.?$`, "i");
+
 /** Parses one rule. Text whose brackets do not match stays as written, after any opening total. */
 function parseRule(text: string): ReqNode {
+  if (CONDITIONAL_FALLBACK.test(text)) return { type: "text", text };
   const tokens = tokenize(regroupBrackets(text));
   if (bracketsBalanced(tokens)) return new Parser(tokens).parseSequence();
 

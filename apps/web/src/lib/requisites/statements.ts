@@ -1,5 +1,5 @@
 import type { RequisiteKind } from "./ast";
-import { CODE } from "./codes";
+import { CODE, CODE_LIST } from "./codes";
 import { matchGradePrefix, protectProse, startsRule } from "./patterns";
 import { htmlToLines, LIST_END } from "./text";
 
@@ -20,6 +20,8 @@ export type Statement =
   | { kind: "otherwise"; text: string }
   /** An extra rule that only applies to `audience`. */
   | { kind: "onlyFor"; audience: string; text: string }
+  /** A course that may be taken alongside instead of beforehand. */
+  | { kind: "alongside"; code: string; text: string }
   /** A course that triggers an additional concurrent enrolment requirement. */
   | { kind: "concurrent"; code: string; text: string }
   /** A replacement for one course, available only to the named students. */
@@ -105,7 +107,30 @@ export function talksAboutCourses(text: string): boolean {
   return TALKS_ABOUT.test(text.replace(/\([^()]*\)/g, ""));
 }
 
-export function readStatements(lines: readonly string[], kind: RequisiteKind): Statement[] {
+const RECOMMENDED_BEFORE = new RegExp(
+  `^it is (?:(?:highly|strongly) )?recommended that students (?:complete|take) (${CODE_LIST}) (?:prior to enrolment in|before taking) this course\\.?$`,
+  "i",
+);
+const RECOMMENDED_PREPARATION = new RegExp(
+  `^(${CODE_LIST}) (?:are|is) recommended as preparation(?: or taken concurrently)?\\.?$`,
+  "i",
+);
+
+/** Advice may be the entire recommended preparation, but never a mandatory rule. */
+function standaloneAdvice(line: string, kind: RequisiteKind | undefined): Statement[] | null {
+  const advice = line.replace(/^open to all students, but the completion of /i, "The completion of ");
+  const courses = advice.match(RECOMMENDED_BEFORE)?.[1] ?? advice.match(RECOMMENDED_PREPARATION)?.[1] ??
+    advice.match(/^the completion of ([^.;]+) (?:is|are) recommended but not required\.?$/i)?.[1];
+  if (!courses || !HAS_COURSE.test(courses) || !startsRule(courses)) return null;
+  const note: Statement = { kind: "note", text: advice };
+  return kind === "prereq" || kind === "coreq" ? [note] : [{ kind: "rule", text: courses }, note];
+}
+
+export function readStatements(lines: readonly string[], source?: RequisiteKind): Statement[] {
+  const advice = lines.length === 1 && standaloneAdvice(lines[0]!, source);
+  if (advice) return advice;
+
+  const kind = source ?? "prereq";
   const statements: Statement[] = [];
 
   for (const line of joinContinuedLines(lines)) {
@@ -120,7 +145,10 @@ export function readStatements(lines: readonly string[], kind: RequisiteKind): S
     }
 
     if (!text) statements.push(...NOTHING_REQUIRED);
-    statements.push(...remarks.map((remark): Statement => ({ kind: "note", text: remark })));
+    for (const remark of remarks) {
+      statements.push({ kind: "note", text: remark });
+      statements.push(...courseNotes(remark.replace(NOTE, "").trim()));
+    }
     if (note) {
       statements.push({ kind: "note", text: note[2]!.replace(/\.\s*$/, "") });
       for (const sentence of splitSentences(note[2]!)) {
@@ -146,6 +174,15 @@ export function prerequisiteExemptions(corequisites: string): Statement[] {
     .map((text) => ({ kind: "alternative", text }));
 }
 
+const REQUIRED_WITHOUT = new RegExp(
+  `^students (?:that|who) (?:did not take|have not completed) (${CODE}(?: (?:&|and) ${CODE})*) (?:would be required to|must) (.+)$`,
+  "i",
+);
+const ALONGSIDE = new RegExp(
+  `^(${CODE}) (?:(?:can|may) be )?taken (?:concurrently(?: or previously)?|as a co-?requisite)\\.?$`,
+  "i",
+);
+const MAY_TAKE = new RegExp(`^students may take (${CODE}) alongside this course\\b`, "i");
 const CONCURRENT = new RegExp(
   `^students who have completed (${CODE}) must enrol in (.+?) concurrently with ${CODE},? if they have not already completed\\b`,
   "i",
@@ -155,6 +192,15 @@ const REPLACEMENT = new RegExp(`^(.+?) for (${CODE})(?: and |\\.?$)`, "i");
 
 /** Read conditions that modify a named course while leaving the original note visible. */
 function courseNotes(sentence: string): Statement[] {
+  const without = sentence.match(REQUIRED_WITHOUT);
+  if (without) {
+    // The named courses waive this condition, not the preparation itself.
+    return [{ kind: "rule", text: `(${without[1]}) or ${protectProse(without[2]!)}` }];
+  }
+
+  const alongside = sentence.match(ALONGSIDE) ?? sentence.match(MAY_TAKE);
+  if (alongside) return [{ kind: "alongside", code: alongside[1]!, text: sentence }];
+
   const concurrent = sentence.match(CONCURRENT);
   if (concurrent && isPlainList(concurrent[2]!)) {
     return [{ kind: "concurrent", code: concurrent[1]!, text: concurrent[2]! }];
@@ -285,6 +331,10 @@ function liftRemarks(line: string, kind: RequisiteKind): { text: string; remarks
 
     // "BCH242Y1 (Note: BCH210H1 may be acceptable with permission)" names
     // another option for the course beside it.
+    if (/^exceptions? for .+ may be made\b/i.test(body)) {
+      text = text.replace(group, `or ${protectProse(body)}`);
+      continue;
+    }
     if (ANOTHER_WAY_IN.test(body)) {
       text = text.replace(group, `/ ${protectProse(body.replace(NOTE, "").trim())}`);
       continue;

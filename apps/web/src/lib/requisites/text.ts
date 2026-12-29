@@ -105,6 +105,11 @@ const FINAL_CHOICE = new RegExp(
   "gi",
 );
 
+// A permission route is for concurrent registration in the whole group.
+// Asking for prior completion of its courses would make the route useless.
+const CONCURRENT_GROUP = new RegExp(`\\[(${CODE_LIST} as co-?requisites? with permission)\\]`, "gi");
+const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken )?concurrently)\\.?$`, "gi");
+
 /**
  * Rewrites bracket shorthand into the plain list form the parser reads:
  * alternatives in brackets, renamed courses, and a slash or bracket that the
@@ -112,7 +117,9 @@ const FINAL_CHOICE = new RegExp(
  */
 export function regroupBrackets(text: string): string {
   return (
-    separateFullYear(groupNumberedOptions(text)).replace(FINAL_CHOICE, "$1, $2")
+    separateFullYear(groupNumberedOptions(repairOptions(text))).replace(FINAL_CHOICE, "$1, $2")
+      .replace(CONCURRENT_GROUP, (_group, body: string) => `[${protectProse(body)}]`)
+      .replace(CONCURRENT_LIST, (_list, join: string, body: string) => join + protectProse(body))
       // "LIN104H5 (formerly LIN208H5)": either code counts
       .replace(new RegExp(`\\(\\s*formerly\\s+(${CODE})\\s*\\)`, "gi"), "/ $1")
       // "4.0 ENG credits (including ENG202H1, ENG203H1)" also needs those two
@@ -127,6 +134,49 @@ export function regroupBrackets(text: string): string {
       // "CSCA67H3, (MATA67H3)": UTSC brackets the old code of the same course
       .replace(/\b([A-Z]{3}([A-D]\d{2}[HY]3)),\s*\(([A-Z]{3}\2)\)/g, "$1/ $3")
   );
+}
+
+/** Recover a single stray bracket only where the surrounding options show the grouping. */
+function repairOptions(text: string): string {
+  const opens: number[] = [];
+  let extra = -1;
+  for (const mark of text.matchAll(/[()[\]]/g)) {
+    if (/[([]/.test(mark[0])) opens.push(mark.index);
+    else if (opens.length && text[opens.at(-1)!] === (mark[0] === ")" ? "(" : "[")) opens.pop();
+    else if (extra < 0) extra = mark.index;
+    else return text;
+  }
+
+  if (extra >= 0 && !opens.length) {
+    const before = text.slice(0, extra);
+    const after = text.slice(extra + 1);
+    // "[A and B) or (C and D) ...]"
+    if (new RegExp(`^\\[${CODE} and ${CODE}$`, "i").test(before) && /^ or \(/i.test(after)) {
+      return `[(${text.slice(1)}`;
+    }
+    // "[A] and enrolment ...] or [B]" closes the whole first option.
+    if (/^\[.*\] and (?:enrolment|permission)\b/i.test(before) && /^ (?:or|and) \[/i.test(after)) {
+      return `[${text}`;
+    }
+    // "[[A] or B]]" or an extra ")" inside a slash chain.
+    if ((before.endsWith("]") && text[extra] === "]") ||
+        (new RegExp(`/ *${CODE}$`).test(before) && /^ *\//.test(after))) {
+      return before + after;
+    }
+  }
+  if (extra < 0 && opens.length === 1) {
+    const at = opens[0]!;
+    // "[Enrolment ... or [Enrolment ...]" has two parallel routes.
+    const next = text.search(/ or \[enrolment\b/i);
+    if (at === 0 && /^\[enrolment\b/i.test(text) && next > 0) {
+      return `${text.slice(0, next)}]${text.slice(next)}`;
+    }
+    // An outer pair, or the final option in "(...) or (...".
+    if ((at === 0 && /^\(\(.*\) and \(/i.test(text)) || /[)\]] or $/i.test(text.slice(0, at))) {
+      return text + (text[at] === "[" ? "]" : ")");
+    }
+  }
+  return text;
 }
 
 /** "one of the following: (1) A and B, (2) C, or (3) D" is ((A and B) or (C) or (D)). */

@@ -235,7 +235,8 @@ function consumeAlternative(following: string, separator: ";" | "," | null, toke
   const next = following.slice(length).replace(/^\s*\.?\s*$/, "").trimStart()[0];
   const closesGroup = next === undefined || next === ")" || next === "]";
   const coversList =
-    PERMISSION.test(text) || EVERY_EQUIVALENT.test(text) || (separator !== null && EQUIVALENT.test(text));
+    PERMISSION.test(text) || /^exceptions? for\b/i.test(text) ||
+    EVERY_EQUIVALENT.test(text) || (separator !== null && EQUIVALENT.test(text));
 
   if (coversList && (closesGroup || next === ";")) {
     const covers = closesGroup && !EVERY_EQUIVALENT.test(text) ? "group" : "list";
