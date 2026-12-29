@@ -308,12 +308,16 @@ export function CourseDetailBody({
         <RequisiteView
           title="Prerequisites"
           html={info?.prerequisitesText ?? null}
+          courseCode={course.code}
+          kind="prereq"
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
         <RequisiteView
           title="Corequisites"
           html={info?.corequisitesText ?? null}
+          courseCode={course.code}
+          kind="coreq"
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
@@ -327,6 +331,8 @@ export function CourseDetailBody({
         <RequisiteView
           title="Recommended preparation"
           html={info?.recommendedPreparation ?? null}
+          courseCode={course.code}
+          kind="recprep"
           graph={graph}
           onOpenCourse={onOpenCourse}
         />

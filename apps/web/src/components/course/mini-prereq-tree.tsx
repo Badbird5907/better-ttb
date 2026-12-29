@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Network } from "lucide-react";
 import * as React from "react";
 
-import { type GroupNode, type ReqNode } from "@/lib/requisites/ast";
+import { groupLabel, type GroupNode, type ReqNode } from "@/lib/requisites/ast";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq } from "@/lib/requisites/satisfies";
 import { cn } from "@/lib/utils";
@@ -143,9 +143,7 @@ function GroupBranch({
   const [extrasExpanded, setExtrasExpanded] = React.useState(false);
   const courses = useCompletedCoursesStore((state) => state.courses);
 
-  const n = node.type === "nOf" ? node.n : 0;
-  const label =
-    node.type === "and" ? "ALL OF" : node.type === "or" ? "ONE OF" : `${n} OF`;
+  const label = groupLabel(node);
   const satisfied = evaluateReq(node, courses) === "met";
 
   const isOutOfCatalog = React.useCallback(

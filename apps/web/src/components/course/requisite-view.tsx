@@ -1,12 +1,14 @@
 import * as React from "react";
 
 import {
+  groupLabel,
   isCourseNode,
   isCreditsNode,
   isGroupNode,
   isTextNode,
   type ParsedRequisite,
   type ReqNode,
+  type RequisiteContext,
 } from "@/lib/requisites/ast";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { preferredOffering } from "@/lib/requisites/use-graph";
@@ -26,6 +28,9 @@ import {
 interface RequisiteViewProps {
   title: string;
   html: string | null;
+  /** The course the text belongs to, and which of its requisites this is. */
+  courseCode?: RequisiteContext["courseCode"];
+  kind?: RequisiteContext["kind"];
   graph: RequisiteGraph | null;
   onOpenCourse?: ((code: string) => void) | undefined;
   flat?: boolean;
@@ -34,12 +39,17 @@ interface RequisiteViewProps {
 export function RequisiteView({
   title,
   html,
+  courseCode,
+  kind,
   graph,
   onOpenCourse,
   flat = false,
 }: RequisiteViewProps) {
   const [showOriginal, setShowOriginal] = React.useState(false);
-  const parsed = React.useMemo(() => parseRequisite(html), [html]);
+  const parsed = React.useMemo(
+    () => parseRequisite(html, { courseCode, kind }),
+    [html, courseCode, kind],
+  );
   const sanitized = React.useMemo(() => sanitizeHtml(html), [html]);
   const hasHtml = sanitized.length > 0;
 
@@ -52,6 +62,7 @@ export function RequisiteView({
   const isEmpty =
     !hasHtml ||
     (parsed.root === null &&
+      parsed.confidence === "full" &&
       parsed.notes.length === 0 &&
       (!flat || flatCodes.length === 0));
 
@@ -197,12 +208,6 @@ function RequisiteNotes({ notes }: { notes: string[] }) {
 // AST renderer (shared with mini-prereq-tree.tsx)
 // ---------------------------------------------------------------------------
 
-const GROUP_LABELS: Record<"and" | "or" | "nOf", (n: number) => string> = {
-  and: () => "ALL OF",
-  or: () => "ONE OF",
-  nOf: (n) => `${n} OF`,
-};
-
 const SATISFIED_COURSE_CLASSES =
   "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300";
 
@@ -252,8 +257,6 @@ export function ReqNodeView({
   }
 
   // Group node (and / or / nOf).
-  const n = node.type === "nOf" ? node.n : 0;
-  const label = GROUP_LABELS[node.type](n);
   const status = evaluateReq(node, courses);
   const allLeaves = node.children.every(
     (child) => isCourseNode(child) || isCreditsNode(child) || isTextNode(child),
@@ -261,7 +264,7 @@ export function ReqNodeView({
 
   return (
     <div className="space-y-1">
-      <GroupBadge label={label} satisfied={status === "met"} />
+      <GroupBadge label={groupLabel(node)} satisfied={status === "met"} />
       {allLeaves ? (
         <div className="flex flex-wrap items-center gap-1.5 pl-1">
           {node.children.map((child, index) => (

@@ -268,7 +268,8 @@ function eligibilityPill(
 ): { label: string; tone: string; icon: React.ReactNode } {
   const root = prereq?.root ?? null;
 
-  if (root === null) {
+  // A null root only means "none" when the whole text was understood.
+  if (root === null && prereq?.confidence !== "none") {
     return {
       label: "No prerequisites",
       tone: EMERALD_PILL,

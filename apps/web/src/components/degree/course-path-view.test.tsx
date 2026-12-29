@@ -121,6 +121,41 @@ describe("CoursePathView", () => {
     expect(unclear).toContain("1 unverified");
   });
 
+  it("only says there are no prerequisites when the text says so", () => {
+    const render = (code: string, rule: string) =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <CoursePathView code={code} courses={[course(code, "Course", rule)]} />
+        </TooltipProvider>,
+      );
+
+    expect(render("LIN104H5", "This course has no prerequisites.")).toContain("No prerequisites");
+    // The rule names only the course itself, so nothing is left to check.
+    const itself = render("HMB496Y1", "Placement in HMB496Y1");
+    expect(itself).toContain("Prerequisites need review");
+    expect(itself).not.toContain("No prerequisites");
+  });
+
+  it("names the students each list is for", () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <CoursePathView
+          code="BCH374Y1"
+          courses={[
+            course(
+              "BCH374Y1",
+              "Research Project in Biochemistry",
+              "For Specialist: BCH242Y1 (75% or higher); BIO230H1. For Major: BCH210H1 (80% or higher); BIO230H1.",
+            ),
+          ]}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(html).toContain("For Specialist: all of");
+    expect(html).toContain("For Major: all of");
+  });
+
   it("summarizes rows and unlocks against completed courses", () => {
     const graph = getRequisiteGraph(catalog);
     const rows = flattenRequirementRows(

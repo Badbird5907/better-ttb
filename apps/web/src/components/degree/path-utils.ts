@@ -1,6 +1,6 @@
 import type { SectionCode } from "@better-ttb/shared";
 
-import { isGroupNode, type ReqNode } from "@/lib/requisites/ast";
+import { groupLabel, isGroupNode, type ReqNode } from "@/lib/requisites/ast";
 import { descendants, type RequisiteGraph } from "@/lib/requisites/graph";
 import {
   evaluateReq,
@@ -32,25 +32,21 @@ export interface RequirementRow {
  * A top-level `and` becomes one row per child (that is the "checklist" shape:
  * every row must independently be satisfied). Nested `and`s one level down are
  * spliced in too, since `A and (B and C)` reads identically to `A, B, C`.
- * Anything else (a bare course, a single `or`, a credits blob) is a single row.
+ * Anything else (a bare course, a single `or`, a credits blob) is a single row,
+ * and so is a group labelled for some students, which would lose its label.
  */
 export function flattenRequirementRows(root: ReqNode | null): RequirementRow[] {
   if (root === null) {
     return [];
   }
 
-  const top = root.type === "and" ? root.children : [root];
-  const flat: ReqNode[] = [];
-
-  for (const child of top) {
-    if (child.type === "and") {
-      flat.push(...child.children);
-    } else {
-      flat.push(child);
-    }
-  }
+  const flat = spliceAnd(root).flatMap(spliceAnd);
 
   return flat.map((node, index) => ({ id: `${index}:${nodeKey(node)}`, node }));
+}
+
+function spliceAnd(node: ReqNode): ReqNode[] {
+  return node.type === "and" && node.label === undefined ? node.children : [node];
 }
 
 function nodeKey(node: ReqNode): string {
@@ -68,19 +64,7 @@ function nodeKey(node: ReqNode): string {
 
 /** Inline label for a requirement row's alternatives ("One of", "2 of", …). */
 export function rowLabel(node: ReqNode): string | null {
-  if (node.type === "or") {
-    return "One of";
-  }
-
-  if (node.type === "nOf") {
-    return `${node.n} of`;
-  }
-
-  if (node.type === "and") {
-    return "All of";
-  }
-
-  return null;
+  return isGroupNode(node) ? groupLabel(node) : null;
 }
 
 /** Children to render inline for a group row; `null` for leaf rows. */
