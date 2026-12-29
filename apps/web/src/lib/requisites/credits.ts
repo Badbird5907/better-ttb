@@ -41,6 +41,8 @@ export interface CreditAmount {
   /** A field such as Engineering has no single subject prefix. */
   openSubjects?: boolean;
   fields?: { names: string[]; codes: string[] };
+  /** An open-ended list can prove a match but cannot rule out other courses. */
+  examples?: string[];
   /** Set for "no more than 9.0 credits". */
   max?: number;
   pool: CreditPool;
@@ -225,8 +227,34 @@ const WORD_COUNT = /^(?:at least )?(one|two|three|four|six|any|an?)\s+(?:prior )
 const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, six: 6 };
 const COURSE_UNIT = /^\s*(?:half[ -])?(?:courses?|credits?)\b/i;
 
+// A course described by content cannot be identified by a code prefix.
+// Examples printed after the description are sufficient, never mandatory.
+const DESCRIBED_COURSE = new RegExp(
+  `^(?:undergraduate [a-z]+ course|course with [a-z ]+ content including ${CODE_LIST}` +
+    `|any (\\d00)-level or higher [a-z ]+ course or [a-z ]+ course \\(e\\.g\\.,? ${CODE_LIST}\\))`,
+  "i",
+);
+
 /** "Two HPS courses", "one other B-level course in Mathematics", "one half course". */
 function matchCourseCount(text: string): CreditAmount | null {
+  const described = text.match(DESCRIBED_COURSE);
+  if (described && AMOUNT_END.test(text.slice(described[0].length))) {
+    const length = described[0].length;
+    return {
+      credits: 1, countCourses: true, additional: false, complete: true, openSubjects: true,
+      examples: described[0].match(new RegExp(CODE, "g")) ?? [],
+      pool: { subjects: [], ...(described[1] ? { minLevel: Number(described[1]) } : {}) }, length, unitEnd: length,
+    };
+  }
+  const decade = text.match(/^([A-Z]{3}) (\d)0-series ([A-D])-level courses\b/);
+  if (decade) {
+    const prefix = decade[1]! + decade[3]! + decade[2]!;
+    const length = decade[0].length;
+    return {
+      credits: 1, countCourses: true, additional: false, complete: true,
+      pool: { between: [prefix + "0H3", prefix + "9H3"] }, length, unitEnd: length,
+    };
+  }
   const subfield = text.match(/^(?:[Aa]ny|[Oo]ne) (\d00)\+ ([A-Z]{3}) [A-Z][a-z]+(?:\/[A-Z][a-zA-Z ]+)+ course\b/);
   if (subfield) {
     const length = subfield[0].length;
@@ -826,7 +854,8 @@ export function creditProgress(
       (minGrade === undefined || grades[code] == null || grades[code] >= minGrade),
     );
     certain = certain.filter((code) =>
-      (accepts(direct, code) || (fields && includedCodes?.includes(code) && accepts(otherLimits, code))) && category(code) === true && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
+      (accepts(direct, code) || ((amount.examples?.includes(code) || (fields && includedCodes?.includes(code))) &&
+        accepts(otherLimits, code))) && category(code) === true && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
     );
     const available = (codes: string[]) => countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
     const tally = (codes: string[]) => amount.countCourses ? available(codes).length : creditsFor(available(codes), weights);

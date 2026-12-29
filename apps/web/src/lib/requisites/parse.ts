@@ -106,6 +106,7 @@ function scanCourseCodes(text: string): string[] {
 /** The wording that names courses to take, including typical preparation subject to approval. */
 function askedFor(statement: Statement, kind: RequisiteContext["kind"]): string {
   if (statement.kind === "none") return "";
+  if (statement.kind === "alternative" && statement.courses) return statement.courses;
   if (statement.kind !== "note") return statement.text;
   // Link the usual courses without treating examples as mandatory.
   if (/^typically,? this will require\b.*\bcourses such as\b/i.test(statement.text)) return statement.text;
@@ -163,7 +164,8 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
     ]);
   }
 
-  root = joinNodes("or", [...(root ? [root] : []), ...of("alternative").map(text)]);
+  root = joinNodes("or", [...(root ? [root] : []), ...of("alternative").map((route): ReqNode =>
+    route.courses ? { type: "and", children: [parseRule(route.courses), text(route)] } : text(route))]);
   root = joinNodes("and", [
     ...(root ? [root] : []),
     ...of("onlyFor").map((statement) => onlyFor(statement.audience, statement.text)),

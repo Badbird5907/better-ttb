@@ -248,6 +248,15 @@ function consumeAlternative(following: string, separator: ";" | "," | null, toke
   return length;
 }
 
+/** A comma inside a program name or a list of examples is not an AND. */
+function continuesName(before: string, next: string): boolean {
+  if (/^(?:e\.g\.|such as\b)/i.test(next) || /\b(?:such as|e\.g\.)(?: |$)/i.test(before)) return true;
+  if (/\b(?:application|approval|permission|consent)\b/i.test(next.split(",")[0]!)) return false;
+  if (!/^(?:(?:or|and) (?:the )?)?[A-Z][a-z]/.test(next)) return false;
+  return /\b(?:enrol+ment|registration|restricted to students|major|specialist|centre for|department of)\b/i.test(before) ||
+    /\barea of focus\b/i.test(next);
+}
+
 /**
  * Where a stretch of prose ends. Ordinary prose stops at the next separator or
  * readable rule. An alternative also names courses without requiring them
@@ -276,7 +285,8 @@ function proseEnd(text: string, alternative: boolean): number {
       // "enrolled in one of the following programs: A; B; C" and "registered in
       // ASMAJ0365, ASSPE0365" are each one condition.
       const next = text.slice(i + 1).trimStart();
-      const continuesList = /:\s/.test(text.slice(0, i)) || PROGRAM_CODE.test(next);
+      const before = text.slice(0, i);
+      const continuesList = /:\s/.test(before) || PROGRAM_CODE.test(next) || (ch === "," && continuesName(before, next));
       if (!continuesList || startsRule(next)) return i;
     } else if (ch === "/") {
       if (startsRequirement(text.slice(i + 1).trimStart())) return i;
@@ -411,6 +421,7 @@ function creditProseEnd(text: string, start: number): number {
     } else if (depth > 0) {
       continue;
     } else if (ch === ";" || ch === ",") {
+      if (ch === "," && continuesName(text.slice(0, i), text.slice(i + 1).trimStart())) continue;
       return i;
     } else if (ch === "/") {
       // "BR= 1/ BR= 2" and "Major/Major Co-op" are one condition.

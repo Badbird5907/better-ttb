@@ -136,10 +136,10 @@ describe("wording around a total", () => {
     expect(parseRequisite(raw).confidence).toBe("full");
   });
 
-  it("leaves SOC390Y1's sentence to the student once its credits are there", () => {
+  it("checks SOC390Y1's credits without counting the research course itself", () => {
     const raw =
       "Students must have completed 10.0 credits towards their degree, which includes a 0.5 credit SOC course at the 200+ level to be eligible for 300-level Independent Research.";
-    expect(status(raw, `SOC201H1 ${credits(10)}`)).toBe("unknown");
+    expect(status(raw, `SOC201H1 ${credits(10)}`)).toBe("met");
     expect(status(raw, credits(9))).toBe("unmet");
   });
 
@@ -284,13 +284,13 @@ describe("totals that include other rules", () => {
     expect(parseRequisite(raw).confidence).toBe("full");
   });
 
-  it("holds ENV341H1 back below its total even though the rest cannot be read", () => {
+  it("checks ENV341H1’s total and keeps enrolment on the BIO route", () => {
     // The calendar never closes this bracket.
     const raw =
       "Completion of 8.0 credits, including ENV221H1/ ENV222H1 or (BIO230H1/ BIO255H1, and enrolment in the HMB Specialist in Global Health.";
     expect(status(raw, "")).toBe("unmet");
     expect(status(raw, `ENV221H1 ${credits(7)}`)).toBe("unmet");
-    expect(status(raw, `ENV221H1 ${credits(8)}`)).toBe("unknown");
+    expect(status(raw, `ENV221H1 ${credits(8)}`)).toBe("met");
     // COG498H1
     expect(status("14.0 credits and a minimum cGPA of 3.0", credits(13))).toBe("unmet");
     expect(status("14.0 credits and a minimum cGPA of 3.0", credits(14))).toBe("unknown");

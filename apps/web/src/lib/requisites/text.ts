@@ -55,7 +55,7 @@ function repairTypos(line: string): string {
       .replace(new RegExp(`\\b(in|of|and|or)(?=${CODE})`, "g"), "$1 ")
       .replace(/([)\]])(and|or)(?=[\s([A-Z])/g, "$1 $2 ")
       // CHM361H5(UTM) and FOR425H1 (APSC), which say again where a course is from
-      .replace(new RegExp(`(${CODE})\\s?\\((?:UTM|UTSC|UTSG|APSC)\\)`, "g"), "$1")
+      .replace(new RegExp(`(${CODE})\\s?(?:\\((?:UTM|UTSC|UTSG|APSC)\\)|\\[(?:UTM|UTSC|UTSG|APSC)\\])`, "g"), "$1")
       // "1.0 VCCcredit" and "300//400 level"
       .replace(/\b([A-Z]{3})(?=credits?\b)/g, "$1 ")
       .replace(/\/\/(?=\d)/g, "/")
@@ -150,6 +150,8 @@ function expandCreditUnits(text: string): string {
 export function regroupBrackets(text: string): string {
   return (
     separateFullYear(groupNumberedOptions(repairOptions(expandCreditUnits(text)))).replace(FINAL_CHOICE, "$1, $2")
+      // An equivalent is a substitute for the preceding course.
+      .replace(new RegExp(`(${CODE}) equivalent(?= and )`, "g"), "$1/ equivalent")
       .replace(CONCURRENT_GROUP, (_group, body: string) => `[${protectProse(body)}]`)
       .replace(CONCURRENT_LIST, (_list, join: string, body: string) => join + protectProse(body))
       // "LIN104H5 (formerly LIN208H5)": either code counts
@@ -167,6 +169,8 @@ export function regroupBrackets(text: string): string {
       .replace(/\b([A-Z]{3}([A-D]\d{2}[HY]3)),\s*\(([A-Z]{3}\2)\)/g, "$1/ $3")
   );
 }
+
+const COURSE_PAIR_WITH_ENROLMENT = new RegExp(`^${CODE} */ *${CODE}, and enrolment in `, "i");
 
 /** Recover a single stray bracket only where the surrounding options show the grouping. */
 function repairOptions(text: string): string {
@@ -203,6 +207,12 @@ function repairOptions(text: string): string {
     if (at === 0 && /^\[enrolment\b/i.test(text) && next > 0) {
       return `${text.slice(0, next)}]${text.slice(next)}`;
     }
+    // A final credit minimum or enrolment route missing just its closing mark.
+    const tail = text.slice(at + 1);
+    if ((/ and $/i.test(text.slice(0, at)) && /^at least \d\.\d credits? at the /i.test(tail)) ||
+        (/ or $/i.test(text.slice(0, at)) && COURSE_PAIR_WITH_ENROLMENT.test(tail))) {
+      return text + (text[at] === "[" ? "]" : ")");
+    }
     // An outer pair, or the final option in "(...) or (...".
     if ((at === 0 && /^\(\(.*\) and \(/i.test(text)) || /[)\]] or $/i.test(text.slice(0, at))) {
       return text + (text[at] === "[" ? "]" : ")");
@@ -236,7 +246,13 @@ const HALVES_OR_FULL = new RegExp(
  * MAT137Y1, which cover the same material.
  */
 export function separateFullYear(text: string): string {
-  return text.replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
+  return text
+    // UTSC also prints the replacement full course in parentheses.
+    .replace(/\[([A-Z]{4}\d\dH3 and [A-Z]{4}\d\dH3)\/\(([A-Z]{4}\d\dY3)\)\]/g,
+      (whole, halves: string, full: string) => isOneSubjectSequence(halves, full) ? `[(${halves})/ ${full}]` : whole)
+    // Full-year options beside a pair and a placement route.
+    .replace(/(Y1\/\s*)([A-Z]{4}\d\dH3 and [A-Z]{4}\d\dH3)(?=\/\s*a placement\b)/g, "$1($2)")
+    .replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
     isOneSubjectSequence(halves, full) ? `(${halves})/ ${full}` : whole,
   );
 }

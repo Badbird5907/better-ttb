@@ -1,5 +1,8 @@
-import type { Course } from "@better-ttb/shared";
+import { parseCompletionRequirements, type Course, type DegreeProgram } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
+
+import { buildBreadthIndex } from "@/lib/degree/breadth";
+import { planningTerms, suggestCourses } from "@/lib/degree/suggestions";
 
 import type { RequisiteContext } from "./ast";
 import { buildRequisiteGraph, creditWeights } from "./graph";
@@ -225,4 +228,156 @@ describe("breadth and distribution", () => {
     expect(evaluateReq(root, transcript("ENGA01H3 ENGA02H3"), { get: () => 0.5, matchesCategory: () => true })).toBe("unknown");
     expect(evaluateReq(root, transcript("ENGB01H3 ENGB02H3"))).toBe("unmet");
   });
+});
+
+describe("the scope of a rule", () => {
+  it("BCH311H1 keeps the campus label out of the UTSC pair", () => {
+    const status = check("BCH311H1", "BCH210H1/(BIOC12H3 and BIOC13H3 [UTSC])");
+    expect(status("BIOC12H3 BIOC13H3")).toBe("met");
+    expect(status("BIOC13H3")).toBe("unmet");
+  });
+
+  it("BCH210H1 checks both chemistry courses before the student's campus", () => {
+    const status = check("BCH210H1", "(CHM135H1, CHM136H1)/CHM151Y1 NOTE: UTM students who have completed " +
+      "CHM110H5 (exclusion to CHM135H1) & CHM242H5 (exclusion to CHM136H1) will be permitted to enrol in BCH210H1.");
+    expect(status("CHM110H5")).toBe("unmet");
+    expect(status("CHM110H5 CHM242H5")).toBe("unknown");
+    expect(status("CHM151Y1")).toBe("met");
+  });
+
+  it("BCH479H1 keeps the enrolment email beside the major and specialist routes", () => {
+    const raw = "<p>For BCH Majors: BCH340H1; BCH370H1</p><p>For BCH Specialists: BCH340H1; BCH377H1</p>" +
+      "<p>Students in the BCH Majors and Specialists need to email the Department as well in order to enrol in this course.</p>";
+    expect(parseRequisite(raw).notes.join(" ")).toContain("email the Department");
+    expect(check("BCH479H1", raw)("BCH340H1 BCH377H1")).toBe("met");
+    expect(check("BCH479H1", raw)("BCH377H1")).toBe("unmet");
+  });
+
+  it("EAS214H1 accepts either full course or the pair and leaves the interview open", () => {
+    const status = check("EAS214H1", "EAS110Y1/ EAS211Y1/ LGGA10H3 and LGGA12H3/ a placement interview");
+    expect(status()).toBe("unknown");
+    expect(status("LGGA12H3")).toBe("unknown");
+    expect(status("LGGA10H3 LGGA12H3")).toBe("met");
+    expect(status("EAS211Y1")).toBe("met");
+  });
+
+  it("MGSC03H3 allows the retired full course in place of both halves", () => {
+    const status = check("MGSC03H3", "MGHB02H3 or [POLB56H3 and POLB57H3/(POLB50Y3)]");
+    expect(status("POLB50Y3")).toBe("met");
+    expect(status("POLB56H3 POLB57H3")).toBe("met");
+    expect(status("POLB57H3")).toBe("unmet");
+  });
+
+  it("PRT120H1 does not require the non-native option of everyone", () => {
+    const status = check("PRT120H1", "Native or advanced knowledge of Spanish, SPA320Y1/ SPA302H1 for non-native speakers of Spanish; no previous knowledge of Portuguese.");
+    expect(status()).toBe("unknown");
+    expect(status("SPA302H1")).toBe("unknown");
+  });
+
+  it("PSY403H5 treats an equivalent as a substitute", () => {
+    const status = check("PSY403H5", "PSY201H5 equivalent and 1.0 credit of PSY at 300-level");
+    expect(status("PSY320H5 PSY321H5")).toBe("unknown");
+    expect(status("PSY201H5 PSY320H5 PSY321H5")).toBe("met");
+    expect(status("PSY201H5")).toBe("unmet");
+  });
+
+  it("ENV341H1 keeps enrolment on the second route despite a missing bracket", () => {
+    const status = check("ENV341H1", "8.0 credits, including ENV221H1/ ENV222H1 or (BIO230H1/ BIO255H1, and enrolment in the HMB Specialist in Global Health.");
+    expect(status(full(8))).toBe("unmet");
+    expect(status(full(8) + " ENV221H1")).toBe("met");
+    expect(status(full(8) + " BIO230H1")).toBe("unknown");
+  });
+
+  it("ANTD06H3 still requires the C-level credit after a stray bracket", () => {
+    const status = check("ANTD06H3", "ANTB19H3 and ANTB20H3 and [at least 1.0 credit at the C-level in Socio-Cultural Anthropology.");
+    expect(status("ANTB19H3 ANTB20H3")).toBe("unmet");
+    expect(status("ANTB19H3 ANTB20H3 ANTC11H3 ANTC12H3")).toBe("unknown");
+  });
+
+  it("NROD98Y3 checks the decade and level of a series", () => {
+    const status = check("NROD98Y3", "[0.5 credits from the NRO C-level courses or PSY 50-series C-level courses or BIOC44H3]");
+    expect(status("PSYC50H3")).toBe("met");
+    expect(status("PSYC49H3 PSYB50H3")).toBe("unmet");
+  });
+
+  it("SOC390Y1 checks the included course without the purpose of the credit becoming a rule", () => {
+    const status = check("SOC390Y1", "Students must have completed 10.0 credits towards their degree, which includes a 0.5 credit SOC course at the 200+ level to be eligible for 300-level Independent Research.");
+    expect(status(full(10) + " SOC201H1")).toBe("met");
+    expect(status(full(10) + " SOC100H1")).toBe("unmet");
+  });
+
+  it("POL395H1 reads the minimum inside third-year standing", () => {
+    const status = check("POL395H1", "Available to students in their third year of study (who have completed at least 9.0 credits)");
+    expect(status(full(8))).toBe("unmet");
+    expect(status(full(9))).toBe("unknown");
+  });
+
+  it("NML110Y1 only states priority", () => {
+    const parsed = parseRequisite("Priority enrollment will be given to declared NMC majors/specialists.");
+    expect(parsed.root).toBeNull();
+    expect(parsed.notes[0]).toContain("Priority enrollment");
+  });
+
+  it.each([
+    ["ACMD91H3", "3.0 credits at the B-level in the Department of Arts, Culture and Media."],
+    ["SOCB44H3", "enrolment in the Minor in Culture, Creativity, and Cities, or the Major/Major Co-op in City Studies"],
+    ["CSCB20H3", "Some experience with programming in an imperative language such as Python, Java or C."],
+    ["RSM371H1", "Python for Business, e.g., http://apps.rotman.utoronto.ca/RotmanEvents/"],
+  ])("%s keeps commas inside one condition", (courseCode, raw) => {
+    expect(parseRequisite(raw, { courseCode }).root).not.toHaveProperty("children");
+  });
+});
+
+describe("examples and recommendations", () => {
+  it("APS510H1 cannot infer the content of undergraduate courses", () => {
+    const status = check("APS510H1", "Undergraduate economics course");
+    expect(status()).toBe("unmet");
+    expect(status("ECO105Y1")).toBe("unknown");
+  });
+
+  it("JFL388H1 allows a printed example without making the list exhaustive", () => {
+    const status = check("JFL388H1", "4.0 credits, and any 100-level or higher language course OR introductory linguistics course (e.g., LIN200H1, FRE272H1, ITA360H1)");
+    expect(status(full(4) + " LIN200H1")).toBe("met");
+    expect(status(full(4))).toBe("unknown");
+    expect(status("LIN200H1")).toBe("unmet");
+  });
+
+  it("HPS318H1 keeps the examples on the health care route", () => {
+    const status = check("HPS318H1", "0.5 HPS/ HIS credit, or course with health care content including ANT205H1, ANT345H1, SOC243H1.");
+    expect(status("HPS100H1")).toBe("met");
+    expect(status("ANT205H1")).toBe("met");
+    expect(status("BIO120H1")).toBe("unknown");
+  });
+
+  it.each([
+    ["APS521H1", "JRE300H1 - Foundations of Accounting and Finance", "JRE300H1"],
+    ["CLAB09H3", "CLAA04H3/HISA07H3 The Ancient Mediterranean", "HISA07H3"],
+    ["CLA400H1", "Preferably 1.0 CLA credit at the 300-level", "CLA305H1 CLA308H1"],
+    ["GRK428H1", "Usually 1.0 credit from 300-level GRK courses", "GRK343H1 GRK350H1"],
+    ["MAT332H1", "Students are encouraged to take MAT301H1 or MAT347Y1 concurrently or prior to undertaking this course.", "MAT301H1"],
+    ["CSC466H1", "If using MAT235H1 to meet prerequisites, completing MAT236H1 as well is recommended.", "MAT236H1"],
+    ["HPS370H1", "0.5 credit in HPS/PHL courses, HPS250H1 or another philosophy of science course would be particularly useful", "HPS100H1"],
+    ["HPS422H1", "1.5 credits in the history and/or philosophy of science, of which a 0.5 credit is at the 300-level; HPS390H1/ HPS391H1 would be ideal.", "HPS100H1 HPS250H1 HPS300H1"],
+  ])("%s reads the recommendation without requiring its explanation", (host, raw, courses) => {
+    const status = check(host, raw, { kind: "recprep" });
+    expect(status(courses)).toBe("met");
+    expect(status()).not.toBe("met");
+  });
+});
+
+it("CSC300H1 stays in suggestions with a check for a possible transfer", () => {
+  const courses = [{
+    code: "CSC300H1", name: "Computers", maxCredit: 0.5, sectionCode: "F", primaryTeachMethod: "LEC", breadths: [],
+    sections: [{ teachMethod: "LEC", currentEnrolment: 10, maxEnrolment: 100, enrolmentInd: "" }],
+    cmCourseInfo: { prerequisitesText: "0.5 credit in CSC" },
+  } as unknown as Course];
+  const program = { id: "P", name: "Major", completion: parseCompletionRequirements("<p>1. CSC300H1</p>") } as DegreeProgram;
+  const pick = (codes: string) => suggestCourses({
+    graph: buildRequisiteGraph(courses), programs: [{ program, overrides: new Set() }],
+    target: planningTerms("fall")[0], completed: transcript(codes), pinned: [],
+    breadthIndex: buildBreadthIndex(courses), breadthAssignments: {}, count: 1,
+  })[0];
+  expect(pick("CSC108H5")?.check).toContain("0.5 credit in CSC");
+  expect(pick("CSC108H1")?.check).toBeNull();
+  expect(pick("ENG140Y1")).toBeUndefined();
 });
