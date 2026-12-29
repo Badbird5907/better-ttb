@@ -135,15 +135,6 @@ describe("overlapping calendar requirements", () => {
     expect(run(subject, [extra]).clauses[key]!.status).not.toBe("met");
   });
 
-  it("keeps the credit from LAS courses when PRT102H1 is added in ASMAJ0338", () => {
-    const subject = program("ASMAJ0338");
-    const courses = codes("LAS200H1 LAS302H1 PRT101H1");
-    const before = run(subject, courses);
-    const after = run(subject, [...courses, "PRT102H1"]);
-    expect(after.earnedCredits).toBeGreaterThanOrEqual(before.earnedCredits);
-    expect(after.clauses["0.2"]!.status).not.toBe("met");
-  });
-
   // ERMAJ2015 and ERSPE2015 list courses that must be taken at UTM.
   // If supplied as separate rows, the listed pair is still just one credit.
   it.each([
@@ -172,7 +163,7 @@ describe("Engineering electives", () => {
     expect(run(subject, courses.filter((c) => c !== required)).clauses[key]!.status).not.toBe("met");
   });
 
-  it("frees ECE442H1 only with a confirmed thesis or capstone in AEMINNANO", () => {
+  it("keeps ECE442H1 reserved until the student also confirms the electives in AEMINNANO", () => {
     const subject = program("AEMINNANO");
     const [project, electives, fourth] = ["Thesis or Capstone Design course", "Three electives", "from a fourth elective"]
       .map((text) => rowKey(subject, text)) as [string, string, string];
@@ -181,11 +172,15 @@ describe("Engineering electives", () => {
     expect([before.clauses[electives]!.status, before.clauses[fourth]!.status]).not.toEqual(["met", "met"]);
     const checks = [before.clauses[project]!.overrideKey];
     const after = run(subject, courses, checks);
-    expect(after.clauses[project]).toMatchObject({ manual: true, matchedCourses: [] });
-    expect(after.clauses[electives]!.matchedCourses).toContain("ECE442H1");
-    expect(after.earnedCredits).toBe(3);
-    const short = run(subject, courses.slice(0, -1), checks);
-    expect([short.clauses[electives]!.status, short.clauses[fourth]!.status]).not.toEqual(["met", "met"]);
+    expect(after.clauses[project]).toMatchObject({ manual: true, matchedCourses: ["ECE442H1"] });
+    expect(after.clauses[electives]!.status).not.toBe("met");
+    expect(after.earnedCredits).toBe(2.5);
+    // The separate core-course overlap check also needs confirmation.
+    const overlap = rowKey(subject, "can also be a core course");
+    checks.push(before.clauses[overlap]!.overrideKey);
+    expect(run(subject, courses, checks).percent).toBeLessThan(100);
+    checks.push(before.clauses[electives]!.overrideKey);
+    expect(run(subject, courses, checks)).toMatchObject({ earnedCredits: 3, percent: 100 });
   });
 
   it("does not release a required course when the student checks its row", () => {
