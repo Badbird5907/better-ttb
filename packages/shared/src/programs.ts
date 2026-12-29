@@ -17,6 +17,14 @@ import { resolveProgramAlternatives, resolveLanguageComponents } from "./program
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { applyEngineeringElectives, type EngineeringCategory, type EngineeringElectives } from "./engineering-progress";
+import {
+  applyCreditRoute,
+  conditionalAlternative,
+  refineChoices,
+  streamMinimums,
+  trailingAlternative,
+  withoutEnrolmentNotes,
+} from "./program-choices";
 
 export type { EngineeringCategory, EngineeringElectives } from "./engineering-progress";
 
@@ -78,6 +86,8 @@ export interface ProgramClause {
   checkKey?: string;
   /** A minimum tied to the sole course chosen in a preceding labelled list. */
   sameGroup?: { credits: number; byCourse: Record<string, string[]> };
+  /** Choosing a year course moves credit between two linked selections. */
+  creditRoute?: { courses: string[]; credits: number };
   /** A coverage rule can name particular rows instead of the whole program. */
   coverageOf?: string[];
   /** A transcript condition that neither reserves courses nor adds credits. */
@@ -3298,6 +3308,12 @@ const DEGREE_CREDITS = 20;
  * level" is 4.0).
  */
 function creditsForClause(req: ProgramReq, text: string): number | null {
+  // "In addition, A or a breadth credit; and N credits from Groups ..."
+  // gives two independent amounts, even if A also appears in those groups.
+  if (req.kind === "allOf" && /^In addition, .+ or [\d.]+ credit from Breadth Category \d; and at least [\d.]+ credits? from Groups /.test(text) &&
+      req.items[0]?.kind === "text" && req.items[0].text === "In addition") {
+    return creditsForReq({ kind: "allOf", items: req.items.slice(1) });
+  }
   const heading = text.match(LIST_HEADING_RE);
   if (heading && /\b[A-Z]{4}\d\d[HY]3\b/.test(text.slice(heading[0].length)) &&
       !/^(?:program|students|the program|this stream|any |at least )/i.test(text)) {
@@ -3805,6 +3821,12 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
     const rules = levelMinimums(text.replace(NEXT_YEAR_MINIMUM_RE, ""));
     if (!rules.length) continue;
     counted.push(...rules);
+    const stream = clauses.length > 1 && streamMinimums(text, rules);
+    if (stream) {
+      clause.req = stream;
+      clause.credits = null;
+      continue;
+    }
     // With no separate course list the subject total is itself the rule.
     if (clauses.length === 1 && /^[\d.]+ credits? in [A-Z]{3} are required, including at least [\d.]+ credits? at the [\d/ -]+level\.?$/.test(text)) {
       const req = reparseClause(text.replace(" are required", ""));
@@ -4312,6 +4334,16 @@ export function parseCompletionRequirements(
   resolveProgramAlternatives(sections, wholeText, totalCredits, {
     creditsForReq, extractCourseCodes, markAsReference, reparseClause,
   });
+  // Some calendars repeat the numbered requirements in a suggested timetable.
+  const sequence = clauses.findIndex((row) => /^Recommended Sequence of Courses:$/i.test(row.text));
+  if (sequence >= 0) {
+    const required = new Set(clauses.slice(0, sequence).flatMap((row) => row.index ? row.courses : []));
+    for (const row of clauses.slice(sequence + 1)) {
+      if (row.index) break;
+      if (row.courses.length && row.courses.every((code) => required.has(code))) markAsReference(row);
+    }
+  }
+  for (const section of sections) refineChoices(section.clauses, creditsForReq);
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -5626,6 +5658,45 @@ function namedMinimum(
   return combine("allOf", [...items.slice(0, index), subset, ...(rest ? [{ ...pool, credits: rest }] : [])]);
 }
 
+const REDUCED_GROUP_RE = new RegExp(
+  "^([\\d.]+) credits? from (Group \\w) below\\. Note: Students taking " +
+  "([A-Z]{3}\\d{3}Y\\d) or ([A-Z]{3}\\d{3}Y\\d) for requirement (\\d+) " +
+  "only need to take ([\\d.]+) credits? from \\2 in requirement (\\d+)\\.$",
+);
+
+/** A longer course in one requirement can reduce the amount due in the
+ * next. Only link a pair when the course has no competing use, so choosing
+ * the longer route whenever available cannot take credit from another row. */
+function linkReducedGroup(
+  rows: ProgramClause[], index: number, groups: ReadonlyMap<string, NamedList | null>,
+): boolean {
+  const row = rows[index]!;
+  const rule = row.text.match(REDUCED_GROUP_RE);
+  if (!rule || row.advisory) return false;
+  const prior = rows[index - 1];
+  const group = groups.get(rule[2]!.toLowerCase());
+  const courses = [rule[3]!, rule[4]!];
+  const options = prior?.req?.kind === "chooseCredits" ? prior.req.from : [];
+  const available = courses.every((code) => options.some((item) => item.kind === "course" && item.code === code));
+  const shared = rows.some((other) => other !== prior && other !== row && other.req &&
+    courses.some((code) => requirementAccepts(other.req!, code)));
+  const credits = Number(rule[1]);
+  const reduced = Number(rule[6]);
+  if (!prior || prior.index !== rule[5] || row.index !== rule[7] ||
+      prior.credits !== 0.5 || credits - reduced !== 0.5 || !group?.codes.length || group.pools.length ||
+      !available || shared || courses.some((code) => group.codes.includes(code))) {
+    row.req = { kind: "text", text: row.text };
+    row.credits = null;
+    return true;
+  }
+  row.credits = credits;
+  row.courses = group.codes;
+  row.req = listedCredits(credits, group.codes);
+  prior.creditRoute = { courses, credits: 1 };
+  row.creditRoute = { courses, credits: reduced };
+  return true;
+}
+
 /** Match the labels in "the same tradition as was chosen from #3 above".
  * Retain unlabelled alternatives with empty lists so an ambiguous transcript
  * never silently selects the one label we recognize. */
@@ -5679,6 +5750,7 @@ function linkCourseLists(clauses: ProgramClause[]): void {
   const rules = new Map<ProgramClause, string>();
   const lists = namedLists(clauses, rules);
   for (const [i, clause] of clauses.entries()) {
+    if (linkReducedGroup(clauses, i, lists)) continue;
     linkMatchingGroup(clause, clauses[i - 1]);
     includePreviousList(clause, clauses[i - 1]);
     if (clause.advisory || !clause.req || definedGroup(clause)) continue;
@@ -6312,6 +6384,9 @@ function cappedStudy(text: string): ProgramReq | null {
 }
 
 function reparseClause(text: string): ProgramReq | null {
+  text = withoutEnrolmentNotes(text);
+  const alternative = conditionalAlternative(text, reparseClause) ?? trailingAlternative(text, reparseClause);
+  if (alternative) return alternative;
   // Several years run together on some UTSC pages. A single choice
   // cannot stand in for those independent yearly requirements.
   if (/^(?:Program Requirements Total requirements: )?[\d.]+ credits?\b/.test(text) &&
@@ -7984,6 +8059,9 @@ export function evaluateProgram(
       const overrideKey = checkKeys.get(key)!;
       totalClauses += 1;
 
+      if (clause.creditRoute) {
+        clause = applyCreditRoute(clause, (code) => code in completed && weightOf(code, completed) === 1);
+      }
       const req = matchingGroupRule(clause, completed);
       if (req === null || clause.checkOnly) {
         const manual = manualOverrides.has(overrideKey);
