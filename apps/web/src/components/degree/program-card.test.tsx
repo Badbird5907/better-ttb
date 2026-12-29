@@ -340,7 +340,7 @@ describe("Engineering program card", () => {
     expect(render(choice, {}, ["CIV100H1"])).not.toContain("cr in progress");
   });
 
-  it("keeps A&S code-based weights even when the graph has a different weight", () => {
+  it("uses the weight an A&S course code implies when the catalog has none", () => {
     const arts = {
       ...program,
       completion: parseCompletionRequirements("<p>1. CIV191H1</p>"),
