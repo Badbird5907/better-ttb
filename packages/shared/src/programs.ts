@@ -931,13 +931,20 @@ function tokenize(text: string): Token[] {
     }
 
     if (ch === ")" || ch === "]") {
-      // "ENGC78H3)/FLMC78H3" is missing its opening bracket. The list goes on
-      // after it, unlike after the label of an item such as "a)".
-      if (depth === 0 && /[A-Z]{3,4}\d{2,3}(?:[HY]\d)?\s*$/.test(text.slice(0, i))) {
-        i += 1;
-        continue;
+      if (depth === 0) {
+        // "ENGC78H3)/FLMC78H3" is missing its opening bracket. The list goes on.
+        if (/[A-Z]{3,4}\d{2,3}(?:[HY]\d)?\s*$/.test(text.slice(0, i))) {
+          i += 1;
+          continue;
+        }
+        if (!/\w/.test(text.slice(i))) break;
+        // "I) HIS476Y1 and a seminar; or II) ..." labels parts of a sentence.
+        const label = buffer.pop() ?? "";
+        flush();
+        tokens.push({ k: "text", text: label + text.slice(i) });
+        break;
       }
-      depth = Math.max(0, depth - 1);
+      depth -= 1;
       flush();
       tokens.push({ k: "rparen" });
       i += 1;
