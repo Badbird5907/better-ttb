@@ -258,6 +258,9 @@ function ClauseRow({
             {formatCredits(earnedCredits)} / {formatCredits(requiredCredits)} cr
           </span>
         )}
+        {progress?.evidence?.warning && (
+          <span className="shrink-0 text-xs font-medium text-destructive">Over limit</span>
+        )}
         {manual && (
           <span className="shrink-0 rounded-full border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300">
             manual
@@ -309,7 +312,18 @@ function ClauseRow({
           </div>
         )}
 
-        {showHint && (
+        {progress?.evidence && (
+          <p className={cn("text-xs", progress.evidence.warning ? "font-medium text-destructive" : "text-muted-foreground")}>
+            {progress.evidence.text}
+          </p>
+        )}
+
+        {showHint && progress?.evidence && !progress.evidence.warning && (
+          <p className="text-[11px] text-muted-foreground">
+            Verify any remaining conditions before marking this requirement complete.
+          </p>
+        )}
+        {showHint && !progress?.evidence && (
           <p className="text-[11px] text-muted-foreground">
             We can&apos;t check this one for you. Mark it done yourself once you
             have.

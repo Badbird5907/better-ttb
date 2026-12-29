@@ -15,6 +15,9 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { applyEngineeringElectives, type EngineeringCategory, type EngineeringElectives } from "./engineering-progress";
+
+export type { EngineeringCategory, EngineeringElectives } from "./engineering-progress";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -92,6 +95,7 @@ export interface ProgramCompletion {
   totalCredits: number | null;
   sections: ProgramReqSection[];
   confidence: ProgramParseConfidence;
+  engineeringElectives?: EngineeringElectives;
 }
 
 export interface DegreeProgram {
@@ -6452,6 +6456,8 @@ export interface ClauseProgress {
   overrideKey: string;
   /** True when the user manually marked this clause satisfied. */
   manual: boolean;
+  /** Supporting course counts, even when the row still needs confirmation. */
+  evidence?: { text: string; warning?: boolean };
 }
 
 export interface ProgramProgress {
@@ -7823,7 +7829,7 @@ export function evaluateProgram(
   program: DegreeProgram,
   completed: Readonly<Record<string, number | null>>,
   manualOverrides: ReadonlySet<string>,
-  options?: { includeAssignments?: boolean },
+  options?: { includeAssignments?: boolean; engineeringCategory?: EngineeringCategory },
 ): ProgramProgress {
   const assignments = options?.includeAssignments ? new Map<ProgramReq, string[]>() : undefined;
   const completion = program.completion;
@@ -7955,6 +7961,11 @@ export function evaluateProgram(
         manual,
       };
     }
+  }
+
+  if (completion.engineeringElectives) {
+    const added = applyEngineeringElectives(completion.engineeringElectives, clauses, completed, options?.engineeringCategory);
+    earnedCredits = round2(earnedCredits + added);
   }
 
   const totalCredits = completion.totalCredits;
