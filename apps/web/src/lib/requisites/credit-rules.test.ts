@@ -533,6 +533,8 @@ describe("published credit values", () => {
         graph,
         programs: [{ program, overrides: new Set() }],
         completed: completed(codes),
+        historyComplete: true,
+        permissions: new Set(),
         pinned: [],
         breadthIndex: buildBreadthIndex(courses),
         breadthAssignments: {},

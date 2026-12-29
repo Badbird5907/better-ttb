@@ -10,15 +10,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NextCoursesPanel } from "@/components/degree/next-courses";
 import { useBreadthIndex } from "@/components/degree/use-breadth";
-import { useActivePlan } from "@/lib/use-active-plan";
+import { useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import { buildRequisiteGraph } from "@/lib/requisites/graph";
 import { buildBreadthIndex } from "./breadth";
 import { FULL_LOAD, planningTerms, suggestCourses, type SuggestionInput } from "./suggestions";
 
 vi.mock("@/components/degree/use-breadth", () => ({ useBreadthIndex: vi.fn() }));
 vi.mock("@/lib/use-active-plan", () => ({
-  useActivePlan: vi.fn(),
   useCoursesByKey: () => new Map(),
+}));
+vi.mock("@/lib/requisites/use-eligibility", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/requisites/use-eligibility")>(),
+  useEligibilityContext: vi.fn(),
 }));
 vi.mock("@/stores/term", () => ({
   useTermStore: (selector: (state: { term: string }) => unknown) => selector({ term: "fall" }),
@@ -31,9 +34,10 @@ function course(
   sectionCode: SectionCode,
   {
     prereq = "",
+    coreq = "",
     excludes = "",
     sections = [["LEC", 10, 100]],
-  }: { prereq?: string; excludes?: string; sections?: SectionInfo[] } = {},
+  }: { prereq?: string; coreq?: string; excludes?: string; sections?: SectionInfo[] } = {},
 ): Course {
   return {
     code,
@@ -54,7 +58,7 @@ function course(
     })),
     cmCourseInfo: {
       prerequisitesText: prereq,
-      corequisitesText: "",
+      corequisitesText: coreq,
       exclusionsText: excludes,
       breadthRequirements: [],
     },
@@ -77,6 +81,8 @@ function suggest(
     graph: buildRequisiteGraph([...courses]),
     programs: [{ program: program(html), overrides: new Set() }],
     completed: Object.fromEntries(done.map((code) => [code, 80])),
+    historyComplete: true,
+    permissions: new Set(),
     pinned: [],
     breadthIndex: buildBreadthIndex(courses),
     breadthAssignments: {},
@@ -91,6 +97,155 @@ const programs = (...html: string[]) =>
 
 const codes = (...input: Parameters<typeof suggest>) => suggest(...input).map(({ code }) => code);
 const pin = (courseCode: string, sectionCode: SectionCode) => ({ courseCode, sectionCode, chosen: {} });
+
+describe("eligibility for the suggested offering", () => {
+  it("uses the winter rules for the pick and the courses that lead to it", () => {
+    const courses = [
+      course("CSC207H1", "F", { prereq: "CSC148H1" }),
+      course("CSC207H1", "S", { prereq: "CSC111H1", coreq: "CSC165H1" }),
+      course("CSC148H1", "S"),
+      course("CSC111H1", "S"),
+    ];
+    const needs = "<p>1. CSC207H1</p>";
+    expect(codes(courses, needs, { target: winter })).toEqual(["CSC111H1"]);
+    expect(codes(courses, needs, { target: winter, done: ["CSC148H1"] })).not.toContain("CSC207H1");
+    const input = { target: winter, done: ["CSC111H1"] };
+    expect(suggest(courses, needs, input)[0]).toMatchObject({
+      course: { sectionCode: "S" }, check: "Take it with CSC165H1",
+    });
+    expect(suggest(courses, needs, { ...input, pinned: [pin("CSC165H1", "S")] })[0]).toMatchObject({
+      check: null, eligibility: { status: "on-track" },
+    });
+  });
+
+  it("resolves CSC398H5's UTM timetable placeholder from the right course note", () => {
+    const prereq = "<p>Appropriate prerequisite requirement(s) will be available on the UTM timetable along with the topic title prior to course registration.</p>";
+    const offering = (term: SectionCode, content: string): Course => ({
+      ...course("CSC398H5", term, { prereq }),
+      notes: [{ name: "Course Note", type: "COURSE", content }],
+    });
+    const courses = [
+      offering("F", "<p>Prerequisites: A minimum of 8.0 credits, including CSC207H5</p>"),
+      offering("S", "<p>Prerequisite: CSC384H5</p>"),
+    ];
+    const needs = "<p>1. CSC398H5</p>";
+    const done = ["CSC384H5"];
+    expect(suggest(courses, needs, { done })).toEqual([]);
+    expect(suggest(courses, needs, { target: winter, done })[0]).toMatchObject({
+      course: { sectionCode: "S" }, check: null, eligibility: { status: "met" },
+    });
+    expect(suggest(courses, needs, { target: winter, done: ["CSC207H5"] })).toEqual([]);
+  });
+
+  it("offers CSC309H1 through the student's own faculty route", () => {
+    const prereq = '<p>CSC209H1/ CSC209H5/ CSCB09H3</p> <p><strong>Prerequisite for Faculty of Applied Science and Engineering students:</strong> <a href="https://engineering.calendar.utoronto.ca/course/ESC180H1">ESC180H1</a>/ <a href="https://engineering.calendar.utoronto.ca/course/ESC190H1">ESC190H1</a>/ (<a href="https://engineering.calendar.utoronto.ca/course/APS105H1">APS105H1</a>, <a href="https://engineering.calendar.utoronto.ca/course/ECE244H1">ECE244H1</a>)</p>';
+    const offering = { ...course("CSC309H1", "S", { prereq }), faculty: { code: "ARTSC", name: "Arts & Science" } };
+    const pick = (faculty: string | undefined, completed: SuggestionInput["completed"] = { ESC180H1: 75 }) =>
+      suggest([offering], "<p>1. CSC309H1</p>", { target: winter, completed, faculty })[0];
+    expect(pick("APSC")).toMatchObject({ check: null, eligibility: { status: "met" } });
+    expect(pick("ARTSC")).toBeUndefined();
+    expect(pick(undefined)).toMatchObject({ check: expect.any(String), eligibility: { status: "review" } });
+    expect(pick("APSC", { APS105H1: 80 })).toBeUndefined();
+    expect(pick("APSC", { APS105H1: 80, ECE244H1: 75 })?.check).toBeNull();
+    expect(pick("ARTSC", { CSC209H1: 75 })?.check).toBeNull();
+  });
+
+  it("applies CSC265H1's concurrent note to the CSC240H1 pathway", () => {
+    const prereq =
+      "<p>minimum of 70% in CSC240H1/ (minimum of 85% in CSC236H1/ minimum of 85% in CSC236H5/ minimum of 85% in CSCB36H3, MAT377H1/ STA237H1/ STA247H1/ STA255H1/ STA257H1) </p> " +
+      "<p>Notes: Students who have completed CSC240H1 must enrol in MAT377H1/ STA237H1/ STA247H1/ STA255H1/ STA257H1 concurrently with CSC265H1, if they have not already completed one of those courses. Students who have completed additional 200- or 300-level Mathematics courses may submit a prerequisite waiver request for permission to complete the statistics requirement as a co-requisite or to consider other courses as appropriate preparation for CSC265H1.</p>";
+    const courses = [course("CSC265H1", "F", { prereq })];
+    const needs = "<p>1. CSC265H1</p>";
+    const pick = (input: Partial<SuggestionInput>) =>
+      suggest(courses, needs, { completed: { CSC240H1: 75 }, ...input })[0];
+    const pinned = [pin("STA247H1", "F")];
+    expect(pick({})).toBeUndefined();
+    expect(pick({ pinned: [pin("STA247H1", "S")] })).toBeUndefined();
+    expect(pick({ pinned })?.eligibility.status).toBe("on-track");
+    expect(pick({ completed: { CSC240H1: 75, STA247H1: 70 } })?.eligibility.status).toBe("met");
+    expect(pick({ pinned, completed: { CSC236H1: 85 } })).toBeUndefined();
+    expect(pick({ completed: { CSC236H1: 85, STA247H1: 70 } })?.eligibility.status).toBe("met");
+    const picks = suggest([...courses, course("STA247H1", "F")], needs, { completed: { CSC240H1: 75 } });
+    expect(picks.map((pick) => pick.code)).toEqual(["STA247H1", "CSC265H1"]);
+    expect(picks[1]?.eligibility.status).toBe("on-track");
+  });
+
+  it("keeps CSC258H1's grade thresholds and its independent alternative", () => {
+    const prereq = "<p>(60% or higher in (CSC148H1/ CSC148H5/ CSCA48H3), 60% or higher in (CSC165H1/ CSC240H1/ MAT102H5/ MATA67H3/ CSCA67H3))/ 60% or higher in CSC111H1</p>";
+    const pick = (grade: number | null, input: Partial<SuggestionInput> = {}) =>
+      suggest([course("CSC258H1", "S", { prereq })], "<p>1. CSC258H1</p>", {
+        target: winter, completed: { CSC148H1: 65, CSC165H1: grade }, ...input,
+      })[0];
+    expect(pick(59)).toBeUndefined();
+    expect(pick(60)?.check).toBeNull();
+    expect(pick(null)?.check).toEqual(expect.any(String));
+    expect(pick(null, { completed: { CSC111H1: 60, CSC165H1: null } })?.check).toBeNull();
+    expect(pick(null, { completed: { CSC148H1: 65 }, assumed: ["CSC165H1"] })?.eligibility.status)
+      .toBe("grade-pending");
+  });
+
+  it("keeps earlier picks planned, even across the unpublished fall boundary", () => {
+    const courses = [course("CSC207H1", "F", { prereq: "CSC148H1" })];
+    const needs = "<p>1. CSC207H1</p>";
+    const next = { target: nextFall, assumed: ["CSC148H1"] };
+    expect(suggest(courses, needs, next)[0]?.eligibility.status).toBe("on-track");
+    expect(suggest(courses, needs, { target: nextFall, pinned: [pin("CSC148H1", "S")] })[0]?.eligibility.status)
+      .toBe("on-track");
+    expect(suggest([...courses, course("CSC148H1", "F")], needs, { target: nextFall }).map((p) => p.code))
+      .toEqual(["CSC148H1"]);
+  });
+
+  it("keeps an incomplete history visible for review behind a clear alternative", () => {
+    const courses = [course("CSC207H1", "F", { prereq: "CSC148H1" }), course("STA237H1", "F")];
+    const needs = "<p>1. CSC207H1/ STA237H1</p>";
+    const [pick] = suggest(courses, needs, { historyComplete: false });
+    expect(pick?.code).toBe("STA237H1");
+    expect(pick?.alternatives[0]).toMatchObject({
+      code: "CSC207H1", check: expect.any(String), eligibility: { status: "review" },
+    });
+    expect(suggest(courses, needs)[0]?.alternatives).toEqual([]);
+  });
+
+  it("does not pick two routes to the same future prerequisite", () => {
+    const courses = [
+      course("CSC207H1", "F", { prereq: "CSC148H1/ CSC111H1" }),
+      course("CSC148H1", "F"),
+      course("CSC111H1", "F"),
+    ];
+    const picks = suggest(courses, "<p>1. CSC207H1</p>");
+    expect(picks).toHaveLength(1);
+    expect(picks[0]?.leadsTo).toEqual(["CSC207H1"]);
+    expect(picks[0]?.alternatives).toHaveLength(1);
+  });
+
+  it("updates an earlier pick when another suggestion covers its corequisite", () => {
+    const courses = [course("STA130H1", "F", { coreq: "CSC108H1" }), course("CSC108H1", "F")];
+    const needs = "<p>1. STA130H1</p><p>2. CSC108H1/ CSC110Y1</p>";
+    expect(suggest(courses, needs, { count: 1 })[0]?.check).toBe("Take it with CSC108H1");
+    const picks = suggest(courses, needs, { count: 2 });
+    expect(picks.map((pick) => pick.code)).toEqual(["STA130H1", "CSC108H1"]);
+    expect(picks[0]).toMatchObject({ check: null, eligibility: { status: "on-track" } });
+  });
+
+  it("only applies a reported permission to the named course", () => {
+    const courses = [course("FIN110H1", "S", { prereq: "FIN100H1 or permission of instructor" })];
+    const pick = (code: string) => suggest(courses, "<p>1. FIN110H1</p>", {
+      target: winter, permissions: new Set([code]),
+    })[0];
+    expect(pick("FIN110H1")?.check).toBeNull();
+    expect(pick("FIN200H1")?.check).toEqual(expect.any(String));
+  });
+
+  it("distinguishes unavailable requirements from an empty listing", () => {
+    const fall = course("CSC207H1", "F");
+    const missing = { ...fall, cmCourseInfo: null };
+    const needs = "<p>1. CSC207H1</p>";
+    expect(suggest([missing], needs)[0]).toMatchObject({
+      check: expect.any(String), eligibility: { status: "review" },
+    });
+    expect(suggest([fall], needs)[0]).toMatchObject({ check: null, eligibility: { status: "none-listed" } });
+  });
+});
 
 describe("building on the picks for the term before", () => {
   // MAT235H1's prerequisite, for a Focus in Computer Vision (ASFOC1689D) student.
@@ -438,7 +593,9 @@ describe("a full-time winter", () => {
 
   /** The courses listed under each term, in order. */
   function columns(pinned: ReturnType<typeof pin>[] = []): [string[], string[]] {
-    vi.mocked(useActivePlan).mockReturnValue({ pinned } as unknown as ReturnType<typeof useActivePlan>);
+    vi.mocked(useEligibilityContext).mockReturnValue({
+      planned: pinned, completed: {}, historyComplete: true, permissions: new Set(),
+    });
     const markup = renderToStaticMarkup(
       createElement(NextCoursesPanel, {
         programs: [program(html)],

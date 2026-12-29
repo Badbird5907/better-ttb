@@ -30,6 +30,8 @@ function suggest(courses: Course[], needs: string, input: Partial<SuggestionInpu
     graph: buildRequisiteGraph(courses),
     programs: [{ program, overrides: new Set() }],
     completed: {},
+    historyComplete: true,
+    permissions: new Set(),
     pinned: [],
     breadthIndex: buildBreadthIndex(courses),
     breadthAssignments: {},
@@ -95,10 +97,13 @@ describe("corequisite history for the suggested offering", () => {
     expect(check({ target: planningTerms("winter")[1], pinned: [pin("MAT135H1", "S")] })).toBeNull();
   });
 
-  it("counts a winter pin for the full-year CHM151Y1 starting in fall", () => {
+  it("requires a companion by the fall start of full-year CHM151Y1", () => {
     const chemistry = course("CHM151Y1", "Y", "(MAT130H1/ MAT135H1, MAT136H1)/ MAT137Y1");
-    const input = { completed: { MAT135H1: 85 }, pinned: [pin("MAT136H1", "S")] };
-    expect(suggest([chemistry], "CHM151Y1", input)[0]?.check).toBeNull();
+    const check = (section: SectionCode) => suggest([chemistry], "CHM151Y1", {
+      completed: { MAT135H1: 85 }, pinned: [pin("MAT136H1", section)],
+    })[0]?.check;
+    expect(check("S")).toBe("Check its corequisites");
+    expect(check("F")).toBeNull();
   });
 });
 

@@ -30,6 +30,8 @@ function suggest(courses: Course[], needs: string, input: Partial<SuggestionInpu
     graph: buildRequisiteGraph(courses),
     programs: [{ program, overrides: new Set() }],
     completed: {},
+    historyComplete: true,
+    permissions: new Set(),
     pinned: [],
     breadthIndex: buildBreadthIndex(courses),
     breadthAssignments: {},

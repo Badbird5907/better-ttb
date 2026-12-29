@@ -74,6 +74,8 @@ function suggest(input: Partial<SuggestionInput> = {}) {
     graph: buildRequisiteGraph(courses),
     programs: [{ program, overrides: new Set() }],
     completed: {},
+    historyComplete: true,
+    permissions: new Set(),
     pinned: [],
     breadthIndex: buildBreadthIndex(courses),
     breadthAssignments: {},
