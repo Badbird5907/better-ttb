@@ -13,9 +13,10 @@
  * Guiding principle: prefer an honest "unknown" over a confident guess.
  */
 
-import { resolveProgramAlternatives, resolveLanguageComponents } from "./program-alternatives";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { alternativeTotal, resolveMajorAlternatives } from "./major-alternatives";
+import { resolveLanguageComponents, resolveSpecialistAlternatives } from "./specialist-alternatives";
 import { applyEngineeringElectives, type EngineeringCategory, type EngineeringElectives } from "./engineering-progress";
 import {
   applyCreditRoute,
@@ -56,7 +57,7 @@ export type ProgramReq =
       minCourses?: number;
       /** Nested minimums are part of the target, not extra credits. */
       minimums?: { level: number; credits: number; exact?: boolean; utscLevel?: true }[];
-      /** Shared maximum for a named subset of the options. */
+      /** Shared maximum for listed course codes or subject prefixes. */
       limit?: { courses: string[]; credits: number };
     }
   /** "any 300+ level CSC course", "additional PHL courses to a total of 4.0". */
@@ -97,6 +98,10 @@ export interface ProgramClause {
   substitution?: { whenCompleted: string; insteadOf: string; replacement: ProgramReq };
   /** Legacy check for another printed version of this same requirement. */
   alternativeCheckKey?: string;
+  /** Two linked slots split a year course or waive a missing half credit. */
+  sharedCourse?: { code: string; without?: string };
+  /** The program total changes with the length of this combination. */
+  variableTotal?: true;
 }
 
 export interface ProgramReqSection {
@@ -4334,7 +4339,7 @@ export function parseCompletionRequirements(
   subjectRanges(clauses);
   totalCredits = recoverArchivedRules(clauses, totalCredits);
   restoreSubtotals(sections, totalCredits);
-  resolveProgramAlternatives(sections, wholeText, totalCredits, {
+  resolveSpecialistAlternatives(sections, wholeText, totalCredits, {
     creditsForReq, extractCourseCodes, markAsReference, reparseClause,
   });
   // Some calendars repeat the numbered requirements in a suggested timetable.
@@ -4348,6 +4353,8 @@ export function parseCompletionRequirements(
   }
   for (const section of sections) refineChoices(section.clauses, creditsForReq);
   resolveSpecialistRules(sections);
+  if (variable) totalCredits ??= alternativeTotal(clauses, opening);
+  resolveMajorAlternatives(clauses);
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -5748,6 +5755,35 @@ function matchingGroupRule(clause: ProgramClause, completed: Readonly<Record<str
 /** A second route may name a specific appendix, not every list below. */
 const LANGUAGE_LIST_RE = /, or (?:([\d.]+ credits?) )?at any level (?:of|in) an? [A-Za-z ]+ language \(see ([A-Za-z ]+ Courses) below\)\.?$/i;
 
+const GROUP_ALTERNATIVES = new RegExp(
+  `^[\\d.]+ (?:additional )?credits? from:? (Group \\w),? (and/or|or) ${CODE_LIST_SOURCE} *\\.?$`,
+);
+
+/** A group followed by named exceptions can look settled even though
+ * only the exceptions survived. Only "and/or" explicitly permits mixing. */
+function linkGroupAlternatives(
+  clause: ProgramClause,
+  lists: ReadonlyMap<string, NamedList | null>,
+  clauses: ProgramClause[],
+): boolean {
+  const mixed = clause.text.match(GROUP_ALTERNATIVES);
+  if (!mixed || clause.req?.kind !== "chooseCredits" || !clause.req.from.every((item) => item.kind === "course")) return false;
+  const group = lists.get(mixed[1]!.toLowerCase());
+  if (!group?.codes.length || group.pools.length) return false;
+  const uncertain = clauses.filter((row) => row.text.includes("may not be available in Course " + mixed[1]));
+  const codes = group.codes.filter((code) => !uncertain.some((row) => row.courses.includes(code)));
+  const choice = listedCredits(clause.req.credits, codes);
+  for (const row of uncertain) choice.from.push({ kind: "text", text: row.text });
+  if (mixed[2] === "and/or") {
+    choice.from.push(...clause.req.from);
+    clause.req = choice;
+  } else {
+    clause.req = combine("oneOf", [choice, clause.req]);
+  }
+  clause.courses = [...new Set([...clause.courses, ...codes])];
+  return true;
+}
+
 /** Gives rules such as "2.0 credits from Group A or B" and "1.5 credits from the
  * list below" the courses of the lists they mean. */
 function linkCourseLists(clauses: ProgramClause[]): void {
@@ -5767,6 +5803,7 @@ function linkCourseLists(clauses: ProgramClause[]): void {
       if (codes) clause.courses = codes;
       continue;
     }
+    if (linkGroupAlternatives(clause, lists, clauses)) continue;
     const prefix = rules.get(clause);
     if (!prefix && isSettled(clause.req, clause.text)) continue;
     if (prefix) {
@@ -6401,6 +6438,12 @@ function reparseClause(text: string): ProgramReq | null {
   if (/^[\d.]+ credits? in [A-Za-z ]+ languages?: .*\bcomplementary elective courses \(optional\)/i.test(text)) {
     return { kind: "text", text };
   }
+  // A stream heading prices the following compulsory halves and
+  // electives together. Remove it only if those parts add up.
+  const stream = text.match(/([\d.]+) credits from [A-Za-z ]+ Stream courses: ((?:[A-Z]{3}\d{3}H\d *; )+)and ([\d.]+) credits of any of the following:/);
+  if (stream && extractCourseCodes(stream[2]!).length * 0.5 + Number(stream[3]) === Number(stream[1])) {
+    return reparseClause(text.replace(stream[0], "; " + stream[2] + "and " + stream[3] + " credits of any of the following:"));
+  }
   const inline = inlineDistribution(text);
   if (inline) return inline;
   // The course code cannot tell us which version the student took.
@@ -6413,7 +6456,7 @@ function reparseClause(text: string): ProgramReq | null {
   if (/^[Aa]dditional [a-z ]+ courses,? to a total of [\d.]+ credits?\b/.test(text)) return { kind: "text", text };
   // Keep the approved alternative together. Its codes and subjects are not
   // options in the unconditional list before it.
-  const conditional = text.match(/,?\s+(or with permission of [^:]+: .+|or any [A-Z]{3} course with [^.]+ approved by .+|Note: [\d.]+ credits? from .+ based on suitability .+approval by .+)$/i);
+  const conditional = text.match(/,?\s+(or with permission of [^:]+: .+|or any [A-Z]{3} course with [^.]+ approved by .+|Note: [\d.]+ credits? from .+ based on suitability .+approval by .+|Note: A [^.]+ may also be used to meet this requirement\. Please contact .+ if you wish to request a substitution .+)$/i);
   if (conditional && /^[\d.]+ credits? from\b/i.test(text)) {
     const free = reparseClause(text.slice(0, conditional.index));
     if (free?.kind !== "chooseCredits" || !reqCodes(free).length) return { kind: "text", text };
@@ -7268,7 +7311,8 @@ function claimConstrainedChoice(
   const sum = (parts: readonly AtLevel[]): number =>
     parts.reduce((total, part) => round2(total + part.credits), 0);
   const candidates = [...state.available].filter((code) => requirementAccepts(node, code)).sort();
-  const isLimited = (code: string): boolean => node.limit?.courses.includes(code) ?? false;
+  const isLimited = (code: string): boolean => !!node.limit &&
+    (node.limit.courses.includes(code) || node.limit.courses.includes(courseSubject(code) ?? ""));
   let remaining = round2(
     (node.limit?.credits ?? Infinity) - creditsOf(inside.filter(isLimited), completed),
   );
@@ -7561,6 +7605,8 @@ export function evaluateRequirement(
 interface Entry {
   key: string;
   overrideKey: string;
+  sharedCourse?: ProgramClause["sharedCourse"];
+  variableTotal?: true;
   coverageOf?: string[];
   req: ProgramReq;
   cap: number | null;
@@ -7701,13 +7747,14 @@ function allocateCourses(
     ]),
   );
   let claims = new Map<Entry, Claim>();
-  /** Which clauses use each course: one, unless they all require it. */
+  /** One holder per course, except for mandatory repeats and explicit sharing. */
   let holders = new Map<string, readonly Entry[]>();
 
   const isOpenTo = (entry: Entry, code: string): boolean => {
     const owners = shared.get(code);
     return (holders.get(code) ?? []).every((holder) =>
-      holder === entry || (owners?.includes(holder) && owners.includes(entry)));
+      holder === entry || (owners?.includes(holder) && owners.includes(entry)) ||
+      (holder.sharedCourse?.code === code && entry.sharedCourse?.code === code));
   };
   const claimFrom = (entry: Entry, available: readonly string[]): Claim =>
     claimMatches(entry.req, new Set(available), completed, entry.cap);
@@ -8092,11 +8139,17 @@ export function evaluateProgram(
 
       const range = req.kind === "allOf" &&
         clause.text.match(/^(\d+(?:\.\d+)?)\s*(?:to|[-–—])\s*(\d+(?:\.\d+)?) credits? from /i);
-      const upper = range && Number(range[1]) === clause.credits && namesCourses(req)
+      const upper = range && Number(range[1]) === clause.credits && (clause.variableTotal || namesCourses(req))
         ? Number(range[2]) : undefined;
+      const shared = clause.sharedCourse;
+      const canShare = shared && (shared.without
+        ? !(shared.without in completed) && weightOf(shared.code, completed) === 0.5
+        : weightOf(shared.code, completed) === 1);
       const entry: Entry = {
         key,
         overrideKey,
+        ...(canShare && { sharedCourse: shared }),
+        ...(clause.variableTotal && { variableTotal: true }),
         ...(clause.coverageOf && { coverageOf: clause.coverageOf }),
         req,
         cap: clause.credits,
@@ -8115,6 +8168,7 @@ export function evaluateProgram(
   });
 
   let earnedCredits = overrideCredits;
+  let totalCredits = completion.totalCredits;
 
   const ordered = [...entries].sort((a, b) =>
     Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit));
@@ -8129,13 +8183,26 @@ export function evaluateProgram(
     const { claimed, earned, status } = claimMatches(
       entry.req, new Set(claims.get(entry)!.claimed), completed, entry.upper ?? entry.cap, assignments,
     );
-    const repeated = claimed.filter((code) => credited.has(code));
+    const shared = entry.sharedCourse;
+    // Both halves of a split year course earn credit. Record its code
+    // only once so that coverage rules still count one course.
+    const split = shared && !shared.without ? shared.code : undefined;
+    const repeated = claimed.filter((code) => credited.has(code) && code !== split);
     const matchedCourses = claimed.filter((code) => !credited.has(code));
     for (const code of claimed) credited.add(code);
 
+    // Use the alternative total only when this allocation actually took
+    // the longer combination or used the accelerated course in both slots.
+    const longer = entry.variableTotal && entry.upper && earned === entry.upper && status === "met";
+    const cap = longer ? entry.upper! : entry.cap;
+    const waiver = shared?.without && repeated.includes(shared.code) ? 0.5 : 0;
+    const required = cap === null ? null : cap - waiver;
+    if (totalCredits !== null && required !== null && entry.cap !== null) {
+      totalCredits += required - entry.cap;
+    }
     // A single Y course may overshoot a 0.5-credit clause; the clause is
     // still only worth what it is worth.
-    const worth = entry.req.kind === "pool" ? entry.req.maxCredits ?? entry.cap : entry.cap;
+    const worth = entry.req.kind === "pool" ? entry.req.maxCredits ?? cap : cap;
     let clauseEarned = Math.max(
       0,
       round2(Math.min(earned, worth ?? Infinity) - creditsOf(repeated, completed)),
@@ -8144,8 +8211,8 @@ export function evaluateProgram(
     const manual = manualOverrides.has(entry.overrideKey);
     // A tick confirms the whole row. It cannot identify the alternative
     // the student used, so keep its courses reserved and top up only the gap.
-    if (manual && entry.cap !== null) {
-      clauseEarned = Math.max(clauseEarned, entry.cap);
+    if (manual && required !== null) {
+      clauseEarned = Math.max(clauseEarned, required);
     }
 
     earnedCredits = round2(earnedCredits + clauseEarned);
@@ -8154,7 +8221,7 @@ export function evaluateProgram(
       overrideKey: entry.overrideKey,
       status: manual ? "met" : clauseStatus(status),
       earnedCredits: clauseEarned,
-      requiredCredits: entry.cap,
+      requiredCredits: required,
       matchedCourses,
       manual,
     };
@@ -8183,7 +8250,6 @@ export function evaluateProgram(
     earnedCredits = round2(earnedCredits + added);
   }
 
-  const totalCredits = completion.totalCredits;
   const metClauses = Object.values(clauses).filter(
     (clause) => clause.status === "met",
   ).length;

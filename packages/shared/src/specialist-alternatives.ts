@@ -260,7 +260,7 @@ function confirmedAmounts(rows: ProgramClause[], parser: Parser): void {
   }
 }
 
-export function resolveProgramAlternatives(
+export function resolveSpecialistAlternatives(
   sections: ProgramReqSection[], text: string, total: number | null, parser: Parser,
 ): void {
   const rows = sections.flatMap((section) => section.clauses);

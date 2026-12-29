@@ -120,14 +120,14 @@ describe("minimums over selected courses", () => {
 
 describe("mandatory groups within credit ranges", () => {
   it.each([
-    ["ASMAJ2289", "MAT135H1 MAT136H1", 2],
+    ["ASMAJ2289", "MAT135H1 MAT136H1", 2.5],
     ["ASSPE2290", "MAT137Y1 MAT223H1", 2.5],
   ] as const)("accepts the year option alone and still needs every part in %s", (id, maths, credits) => {
     const subject = program(id);
     const courses = "STA130H1 CSC110Y1 " + maths;
     const row = run(subject, courses).clauses["1.0"]!;
     expect(row).toMatchObject({ status: "met", requiredCredits: credits, earnedCredits: credits });
-    expect(row.matchedCourses).toEqual(courses.split(" "));
+    expect([...row.matchedCourses].sort()).toEqual(courses.split(" ").sort());
     expect(run(subject, courses + " CSC108H1").clauses["1.0"]!.status).toBe("met");
     expect(run(subject, courses.split(" ").slice(0, -1).join(" ")).clauses["1.0"]!.status).toBe("partial");
   });
