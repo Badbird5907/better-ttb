@@ -25,7 +25,7 @@ import {
 import { hasAvailableSpace } from "@/lib/search";
 import { collectCourseCodes, type ReqNode } from "@/lib/requisites/ast";
 import type { CreditWeights } from "@/lib/requisites/credits";
-import { creditWeights, isRuledOut, type RequisiteGraph } from "@/lib/requisites/graph";
+import { creditWeights, isRuledOut, isRuledOutForSection, type RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
 import { TERM_LABELS } from "@/lib/term";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
@@ -154,7 +154,13 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     ...input.pinned.map((course) => course.courseCode),
     ...(input.assumed ?? []),
   ]);
-  const candidates = findCandidates(input, counted);
+  const planned = new Map<string, SectionCode>();
+  // In the unpublished fall, every pin and assumed pick is from last year.
+  if (target.published) {
+    for (const pin of input.pinned) planned.set(pin.courseCode, pin.sectionCode);
+    for (const code of input.assumed ?? []) planned.set(code, assumedSection(graph, code) ?? "F");
+  }
+  const candidates = findCandidates(input, counted, planned);
   const picks: SuggestedPick[] = [];
   const breadthPicks: Scored[] = [];
   const wantsBreadthPick = input.count >= 3;
@@ -197,10 +203,11 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
         : [],
     });
     counted.add(best.code);
+    planned.set(best.code, best.course.sectionCode);
     candidates.delete(best.code);
 
-    for (const code of candidates.keys()) {
-      if (isRuledOut(graph, code, counted)) {
+    for (const [code, candidate] of candidates) {
+      if (isRuledOutForSection(graph, candidate.course, counted, planned)) {
         candidates.delete(code);
       }
     }
@@ -266,23 +273,14 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
 
 /** Everything offered in the term that the student could enrol in. */
 function findCandidates(
-  { target, graph, completed, pinned, assumed = [] }: SuggestionInput,
+  { target, graph, completed }: SuggestionInput,
   counted: ReadonlySet<string>,
+  planned: ReadonlyMap<string, SectionCode>,
 ): Map<string, Candidate> {
   const finished: Record<string, number | null> = { ...completed };
-  const earlier = [
-    ...pinned.map(({ courseCode, sectionCode }) => [courseCode, sectionCode] as const),
-    ...assumed.map((code) => [code, assumedSection(graph, code)] as const),
-  ];
-
-  for (const [code, sectionCode] of earlier) {
-    // A full-year course is still running in the winter.
-    const endsBefore =
-      !target.published || (target.term === "winter" && sectionCode === "F");
-
-    if (endsBefore && !(code in finished)) {
-      finished[code] = null;
-    }
+  for (const code of counted) {
+    const section = planned.get(code);
+    if (!section || (target.term === "winter" && section === "F")) finished[code] ??= null;
   }
 
   const candidates = new Map<string, Candidate>();
@@ -298,7 +296,7 @@ function findCandidates(
       counted.has(code) ||
       !courseCreditWeight(code) ||
       course.maxCredit === 0 ||
-      isRuledOut(graph, code, counted)
+      isRuledOutForSection(graph, course, counted, planned)
     ) {
       continue;
     }

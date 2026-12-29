@@ -240,6 +240,38 @@ export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlyS
   );
 }
 
+/**
+ * Pins and picks in this academic year can overlap or follow the candidate.
+ * Only completed courses and earlier half courses are prior coursework.
+ */
+export function isRuledOutForSection(
+  graph: RequisiteGraph,
+  { code, sectionCode }: Pick<Course, "code" | "sectionCode">,
+  counted: ReadonlySet<string>,
+  planned: ReadonlyMap<string, SectionCode>,
+): boolean {
+  if (!planned.size) return isRuledOut(graph, code, counted);
+  const earlier = new Set(counted);
+  const through = new Set(counted);
+  const candidate = new Set([code]);
+
+  for (const [other, section] of planned) {
+    if (section === "F" && sectionCode === "S") continue;
+    earlier.delete(other);
+    if (section === "S" && sectionCode === "F") {
+      through.delete(other);
+      if (isRuledOut(graph, other, candidate)) return true;
+    } else {
+      // Same term, or one runs all year. Check the other course's own
+      // wording too, including subject pools with no individual codes.
+      if (exclusionsOf(graph, other).some((rule) => rule.order !== "before" && isExcludedBy(rule, candidate))) return true;
+    }
+  }
+
+  return isRuledOut(graph, code, earlier) ||
+    exclusionsOf(graph, code).some((rule) => rule.order !== "before" && isExcludedBy(rule, through));
+}
+
 function exclusionsOf(graph: RequisiteGraph, code: string): Exclusion[] {
   return graph.nodes.get(code)?.exclusions ?? [];
 }
