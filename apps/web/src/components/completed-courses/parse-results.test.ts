@@ -989,3 +989,55 @@ it("never selects a non-pass or moves marks across shuffled columns and line bre
     }
   }
 });
+
+describe("wrapped catalogue titles", () => {
+  const titles = new Map([
+    ["SOC365H1", "Gender Relations (formerly SOC365Y1)"],
+    ["APS064H1", "Introduction to Chemistry from a Materials Perspective (APS164 Transfer)"],
+    ["APS164H1", "Introductory Chemistry from a Materials Perspective"],
+  ]);
+  it("handles a transfer title before the catalogue loads without masking a real second row", () => {
+    const text = "APS064H1\tIntroduction to Chemistry from a Materials Perspective\n(APS164 Transfer)\t0.50\t41\tF";
+    expect(parseCourseText(text, new Map()).courses).toEqual([{ code: "APS064H1", grade: 41, outcome: "failed" }]);
+    expect(ticked("APS064H1\tLWD\n(APS164 Transfer)\t0.50\t84\tA-")).toEqual(["APS164H1"]);
+  });
+
+  it.each(["41\tF", "\tLWD", "84\tA-"])("keeps %s on its row at every word boundary", (mark) => {
+    for (const [code, title] of titles) {
+      const row = (name: string) => code + "\t" + name + "\t0.50\t" + mark + "\tB\nSTA130H1\tStatistics\t0.50\t84\tA-\tB";
+      const baseline = parseCourseText(row(title), titles);
+      expect(baseline.courses.map(c => c.code)).toEqual([code, "STA130H1"]);
+      for (const space of title.matchAll(/ /g)) {
+        const wrapped = title.slice(0, space.index) + "\n" + title.slice(space.index + 1);
+        expect(parseCourseText(row(wrapped), titles), wrapped).toEqual(baseline);
+      }
+    }
+  });
+});
+
+describe("declared result columns", () => {
+  it.each(["0.00", "0.0", "0"])("never treats a result of %s as credit weight", (zero) => {
+    for (const column of ["Grade Points", "Final Mark", "Final Grade", "Mark"]) {
+      const points = column === "Grade Points";
+      const text = [
+        ["Course", "Title", column, "Credits"],
+        ["CSCA08H3", "Introduction to Computer Science I", zero, "0.50"],
+        ["MATA31H3", "Calculus I for Mathematical Sciences", points ? "3.70" : "84.00", "0.50"],
+      ].map(row => row.join("\t")).join("\n");
+      expect(summary(text), column).toEqual([
+        ["CSCA08H3", points ? null : 0, "failed"],
+        ["MATA31H3", points ? null : 84, "passed"],
+      ]);
+      expect(ticked(text)).toEqual(["MATA31H3"]);
+    }
+  });
+
+  it("keeps points separate from percentages, weights and contradictory results", () => {
+    const header = "Course\tCredits\tGrade Points\tFinal Mark\n";
+    expect(summary(header + "MAT137Y1\t1.00\t1.00\t54.00")).toEqual([["MAT137Y1", 54, "passed"]]);
+    expect(ticked(header + "MAT137Y1\t1.00\t0.00\t84.00")).toEqual([]);
+    expect(ticked(header + "MAT137Y1\t1.00\t3.70\t0.00")).toEqual([]);
+    expect(ticked(header + "MAT137Y1\t1.00\t12.50\t")).toEqual([]);
+    expect(ticked("Course\tCredits\tFinal Mark\nCSC207H1\t0.00\t75")).toEqual(["CSC207H1"]);
+  });
+});

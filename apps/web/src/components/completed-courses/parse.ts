@@ -222,8 +222,14 @@ function withoutCatalogTitles(text: string, knownCodes: KnownCodes): string {
     if (typeof title !== "string" || !title || title === code) continue;
 
     const end = match.index + match[0].length;
-    const line = /^[ \t,;|"\n]*[^\n]*/.exec(text.slice(end))![0];
-    let start = line.indexOf(title);
+    // Count line wraps inside the exact catalogue title as spaces before
+    // considering a truncated title. A former code can start the next line.
+    const rest = text.slice(end);
+    const first = /^[ \t,;|"\n]*[^\n]*/.exec(rest)![0];
+    const joined = rest.slice(0, first.length + title.length + 1).replaceAll("\n", " ");
+    let start = joined.indexOf(title);
+    if (start >= first.length) start = -1;
+    const line = start >= 0 ? joined : first;
     let length = title.length;
     if (start < 0 || /\w/.test(line[start - 1] ?? "") || /\w/.test(line[start + length] ?? "")) {
       start = line.search(/[^ \t\n,;|"–—-]/);
@@ -293,7 +299,7 @@ function isInTitle(
 ): boolean {
   if (!previous || source[start - 1] !== "(" || !SHORT_CODE.test(text)) return false;
 
-  const column = source.slice(previous.end, start - 1).split(/[\t\r\n,;|]/).at(-1)!.trim();
+  const column = source.slice(previous.end, start - 1).trimEnd().split(/[\t\r\n,;|]/).at(-1)!.trim();
   if (!column) return false;
 
   // The catalog can confirm a title cut off partway through the annotation.
@@ -301,7 +307,7 @@ function isInTitle(
   const annotation = title.indexOf(`(${text} TRANSFER)`);
   const after = source.slice(end);
   const closed = /^[^()\t\r\n,;|]*\)/.test(after);
-  const transfer = /^ +transfer\)/i.test(after);
+  const transfer = /^[ \n]+transfer\)/i.test(after);
   if (
     annotation > 0 &&
     column.toUpperCase().endsWith(title.slice(0, annotation).trim()) &&
@@ -520,6 +526,7 @@ function readRow(
 ): CourseResult {
   let text = before + " " + after;
   let declaredGrade = false;
+  let gradePoints: number | undefined;
   if (header) {
     const { separator, labels, code } = header;
     const row = (before + "#" + after).replaceAll('"', "").replace(/^\n|\n$/g, "");
@@ -541,12 +548,21 @@ function readRow(
           if (NUMBER.test(value) || LETTER_GRADE.test(value)) continue;
           return UNCLEAR;
         }
-        if (/^(?:mark|mrk|grade|grd|status)$/.test(label) && !cellsOf(value).every(isResult)) {
+        // An explicit points column can contain 0.00 and 1.00, which
+        // would otherwise look just like the weight of a course.
+        if (/^grade points?$/.test(label)) {
+          if (gradePoints !== undefined || !/^\d(?:\.\d+)?$/.test(value) || Number(value) > MAX_POINTS) return UNCLEAR;
+          gradePoints = Number(value);
+          continue;
+        }
+        const grade = /^(?:final )?(?:grade|grd)$/.test(label);
+        const mark = /^(?:final )?(?:mark|mrk)$/.test(label);
+        if ((grade || mark || label === "status") && !cellsOf(value).every(isResult)) {
           return UNCLEAR;
         }
-        if (/^(?:grade|grd)$/.test(label)) declaredGrade = true;
+        if (grade) declaredGrade = true;
         results.push(
-          /^(?:mark|mrk|grade|grd)$/.test(label) && NUMBER.test(value)
+          (mark || grade) && NUMBER.test(value)
             ? value.replace(/%?$/, "%")
             : value,
         );
@@ -555,10 +571,11 @@ function readRow(
     }
   }
   const cells = resultCells(text, title);
-  if (header && !cells.length) return UNCLEAR;
+  if (header && !cells.length && gradePoints === undefined) return UNCLEAR;
   const result = interpret(
     cells.filter((cell) => !EXTRA.test(cell)),
     declaredGrade,
+    gradePoints,
   );
   return cells.some((cell) => EXTRA.test(cell)) && !result.question && result.outcome === "passed"
     ? { ...result, question: "extra" }
@@ -623,7 +640,7 @@ function resultCells(text: string, title?: unknown): string[] {
 
 /** Reduce the row to one student result. Only a recognized weight, points
  * or an average can account for another number. Never choose between marks. */
-function interpret(cells: string[], declaredGrade: boolean): CourseResult {
+function interpret(cells: string[], declaredGrade: boolean, gradePoints?: number): CourseResult {
   if (cells.some((cell) => !isResult(cell))) return UNCLEAR;
   const status = cells.find((cell) => cell in STATUS_OUTCOMES);
   if (status) {
@@ -658,7 +675,7 @@ function interpret(cells: string[], declaredGrade: boolean): CourseResult {
     numbers.pop();
   }
   if (credit) {
-    if (numbers.length || letter === "F" || average) return UNCLEAR;
+    if (numbers.length || letter === "F" || average || gradePoints === 0) return UNCLEAR;
     return { grade: null, outcome: "passed", question: "credit-only" };
   }
 
@@ -672,6 +689,7 @@ function interpret(cells: string[], declaredGrade: boolean): CourseResult {
       (/^\d$/.test(n) && Number(n) === expectedPoints),
   );
   if (points) numbers.splice(numbers.indexOf(points), 1);
+  const zeroPoints = gradePoints === 0 || Number(points) === 0;
   if (numbers.length > 1 || letters.length > 2) return UNCLEAR;
   const passed = cells.some((cell) => PASS.test(cell));
   const mark = numbers[0];
@@ -680,12 +698,12 @@ function interpret(cells: string[], declaredGrade: boolean): CourseResult {
     if (grade === null) return UNCLEAR;
     if (grade < PASS_MARK && (passed || (declaredGrade && letter && letter !== "F"))) return UNCLEAR;
     const mismatch = letter && letter[0] !== letterFor(grade);
-    if (grade >= PASS_MARK && (mismatch || average === "F" || Number(points) === 0)) return UNCLEAR;
+    if (grade >= PASS_MARK && (mismatch || average === "F" || zeroPoints)) return UNCLEAR;
     return graded(grade);
   }
-  if (letter === "F" || Number(points) === 0) {
+  if (letter === "F" || zeroPoints) {
     if (passed) return UNCLEAR;
-    return declaredGrade || points || (weight >= 0 && cells.indexOf("F") > weight)
+    return declaredGrade || zeroPoints || (weight >= 0 && cells.indexOf("F") > weight)
       ? { grade: null, outcome: "failed" }
       : { grade: null, outcome: "passed", question: "fall-or-failed" };
   }

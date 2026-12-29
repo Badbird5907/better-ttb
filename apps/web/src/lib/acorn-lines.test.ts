@@ -369,3 +369,26 @@ describe("terms copied in their own cells", () => {
     expect(result.warnings.join(" ")).toContain("ambiguous");
   });
 });
+
+describe("separate season fields", () => {
+  it.each(["\t", "\n"])("uses a term cell after the title, separated by %j", (separator) => {
+    for (const term of ["Winter", "Winter 2027", "Fall"]) {
+      const text = ["CSC108H1", "Introduction to Computer Programming", term, "LEC0101"].join(separator);
+      expect(read(text)).toEqual({ found: ["CSC108H1 " + (term === "Fall" ? "F" : "S") + " LEC0101"], warnings: [] });
+    }
+  });
+
+  it("keeps a heading with the course below and rejects contradictory cells", () => {
+    expect(read("ECO101H1 F LEC0101\nWinter\nCSC108H1 LEC0101").found).toEqual(["ECO101H1 F LEC0101", "CSC108H1 S LEC0101"]);
+    expect(read("CSC108H1 F\tIntroduction to Computer Programming\tWinter\tLEC0101").found).toEqual([]);
+    expect(read("ECO101H1\tPrinciples of Microeconomics\tWinter\tLEC0101").found).toEqual([]);
+  });
+
+  it("does not start a second course when a former code wraps onto the next line", () => {
+    const soc = course("SOC365H1", "S", "Gender Relations (formerly SOC365Y1)");
+    const text = "SOC365H1 S\nGender Relations (formerly\nSOC365Y1)\nLEC0101";
+    const { entries, warnings } = matchAcornTimetable(text, [soc]);
+    expect(entries.map(e => e.pin.chosen.LEC)).toEqual(["LEC0101"]);
+    expect(warnings).toEqual([]);
+  });
+});

@@ -261,10 +261,16 @@ function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): R
   let heading: SectionCode | undefined;
   let titles: string[] | undefined;
   const allTitles = () => (titles ??= titlesOf([...catalog.values()].flat()));
-  for (const raw of text.split("\n")) {
-    const line = withoutTitleCodes(raw).trim();
-    if (!line) continue;
+  // A line break can fall inside "(formerly ...)" in a wrapped title.
+  const lines = withoutTitleCodes(text).split("\n").map(line => line.trim()).filter(Boolean);
+  for (const [index, line] of lines.entries()) {
     const term = /^(FALL|WINTER|FULL[ -]YEAR)(?:\s+\d{4})?\s*:?$/.exec(line);
+    // In a vertical table a season immediately before a section belongs
+    // to the open course. A heading before a new code starts a new group.
+    if (term && current && !line.endsWith(":") && lines[index + 1]?.search(sectionPattern) === 0) {
+      current.text += "\t" + semester(term[1]!) + "\t";
+      continue;
+    }
     if (term || /^\s*:?\s*$/.test(line.replace(FULL_SESSION, ""))) {
       heading = term ? semester(term[1]!) : undefined;
       current = undefined;
@@ -378,7 +384,7 @@ function resolveCourse(
   const fields = termText
     .replace(coursePattern, "|")
     .replace(sectionPattern, "|")
-    .split(/\||\b(?:TERM|SECTION\s*CODE)\b|[([]/);
+    .split(/[\t|]|\b(?:TERM|SECTION\s*CODE)\b|[([]/);
   for (const field of fields) {
     if (FULL_SESSION.test(field)) {
       fullSession = true;
