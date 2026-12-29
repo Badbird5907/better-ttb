@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { useEligibilityAnswers } from "@/stores/eligibility";
 import { activePlanFromState, usePlanStore } from "@/stores/plan";
 import type { EligibilityContext, EligibilityStatus } from "./eligibility-types";
@@ -19,7 +19,7 @@ export function eligibilityLabel(status: EligibilityStatus): string {
 }
 
 export function useEligibilityContext(): EligibilityContext {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const pinned = usePlanStore((state) => activePlanFromState(state).pinned);
   const { faculty, historyComplete, permissions } = useEligibilityAnswers();
   const reported = useMemo(() => new Set(permissions), [permissions]);

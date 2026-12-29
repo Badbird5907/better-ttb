@@ -1,3 +1,4 @@
+import { passedCourses } from "@/lib/passed-courses";
 import { X } from "lucide-react";
 import * as React from "react";
 
@@ -287,7 +288,7 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
 export function CompletedCoursesTotal() {
   const weights = useCreditWeights();
   const courses = useCompletedCoursesStore((state) => state.courses);
-  const codes = Object.keys(courses);
+  const codes = Object.keys(passedCourses(courses));
 
   return codes.length === 0
     ? null

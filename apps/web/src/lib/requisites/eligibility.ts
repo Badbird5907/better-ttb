@@ -1,3 +1,4 @@
+import { passedCourses } from "@/lib/passed-courses";
 import type { Course } from "@better-ttb/shared";
 
 import {
@@ -114,7 +115,9 @@ function plannedCourses(course: Course, context: EligibilityContext, concurrent:
 }
 
 function checker(course: Course, graph: RequisiteGraph, context: EligibilityContext) {
-  const { completed, historyComplete } = context;
+  const completed = passedCourses(context.completed);
+  const { historyComplete } = context;
+  if (completed !== context.completed) context = { ...context, completed };
   const weights = creditWeights(graph);
   const earlier = plannedCourses(course, context, false);
   const throughStart = plannedCourses(course, context, true);

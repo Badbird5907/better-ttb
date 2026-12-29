@@ -45,7 +45,7 @@ import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { useActivePlan } from "@/lib/use-active-plan";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { useCatalogStore } from "@/stores/catalog";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { FACULTY_LABELS, useTermStore, type Faculty } from "@/stores/term";
 import { useDegreePlanStore } from "@/stores/degree";
 
@@ -373,7 +373,7 @@ function SummaryStrip({
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const inProgress = useInProgressCourseCodes();
 
   const codes = React.useMemo(() => Object.keys(completed), [completed]);

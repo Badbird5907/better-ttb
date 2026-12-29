@@ -1,3 +1,4 @@
+import { PASS_MARK } from "@/lib/passed-courses";
 import { X } from "lucide-react";
 import * as React from "react";
 
@@ -131,8 +132,7 @@ export function CompletedCoursesList({
           </ul>
           <div className="flex items-start justify-between gap-4 px-2 pt-2 pb-0.5 text-xs text-muted-foreground">
             <p id={footnoteId}>
-              Grades are optional. They&apos;re only used for prerequisites with a
-              minimum grade.
+              Grades are optional. Marks below {PASS_MARK}% don&apos;t count toward requirements or credits.
             </p>
             {count > 1 && (
               <button
@@ -179,6 +179,7 @@ function CourseRow({
       <span className="py-1 font-medium tabular-nums pointer-coarse:py-2.5">{code}</span>
       <span className="order-last col-span-full -mt-1 pb-1 text-muted-foreground pointer-coarse:-mt-2.5 pointer-coarse:pb-2 @md:order-none @md:col-span-1 @md:mt-0 @md:py-1 pointer-coarse:@md:py-2.5">
         <CourseName code={code} name={name} />
+        {grade !== null && grade < PASS_MARK && <span className="ml-1 font-medium text-destructive">No credit</span>}
       </span>
       <GradeInput code={code} grade={grade} describedBy={footnoteId} />
       <Button

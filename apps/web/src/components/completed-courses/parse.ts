@@ -1,3 +1,4 @@
+import { PASS_MARK } from "@/lib/passed-courses";
 import { blankTitleCodes } from "@/lib/title-codes";
 
 import { blankLabels } from "./blank-labels";
@@ -103,7 +104,6 @@ const STATUS_OUTCOMES: Readonly<Record<string, CourseOutcome>> = {
 };
 const LETTER_GRADE = /^[A-F][+-]?$/;
 const NUMBER = /^\d{1,3}(?:\.\d+)?%?$/;
-const PASS_MARK = 50;
 const LETTER_POINTS: Readonly<Record<string, number>> = { A: 4, B: 3, C: 2, D: 1, F: 0 };
 /** An A+ is 4.0 here, but 4.3 at some universities. */
 const MAX_POINTS = 4.3;

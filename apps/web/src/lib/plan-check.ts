@@ -1,3 +1,4 @@
+import { passedCourses } from "@/lib/passed-courses";
 import type { Course } from "@better-ttb/shared";
 
 import { evaluateEligibility } from "./requisites/eligibility";
@@ -32,7 +33,7 @@ export function checkPlan(
 ): PlanCheck[] {
   const fits = createScheduleFitFilter(selected);
   const planned = new Map(context.planned.map((pin) => [pin.courseCode, pin.sectionCode]));
-  const counted = new Set([...Object.keys(context.completed), ...planned.keys()]);
+  const counted = new Set([...Object.keys(passedCourses(context.completed)), ...planned.keys()]);
 
   // The exclusion helper takes one term per code. A second pin for the
   // same course must not hide an earlier or overlapping offering.

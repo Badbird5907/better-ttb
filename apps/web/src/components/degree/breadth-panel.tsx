@@ -16,7 +16,7 @@ import {
 } from "@/lib/degree/breadth";
 import { cn } from "@/lib/utils";
 import { useBreadthStore } from "@/stores/breadth";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import {
   Select,
   SelectContent,
@@ -132,7 +132,7 @@ function CategoryRow({
   breadth: BreadthState;
   onOpenCourse: (code: string) => void;
 }): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const assignments = useBreadthStore((state) => state.assignments);
   const credits = projected.credits[category];
   const counted = codes.filter((code) =>
@@ -191,7 +191,7 @@ function ManualBreadthCourses({
 }: {
   breadth: BreadthState;
 }): React.ReactElement | null {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   // A pinned course is this year's, so its category is already the right one.
   const manualCodes = codes.filter(
     (code) =>

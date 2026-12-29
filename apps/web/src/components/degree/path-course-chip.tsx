@@ -1,3 +1,4 @@
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
@@ -76,7 +77,7 @@ export function PathCourseChip({
   eligibility,
   className,
 }: PathCourseChipProps): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const setCourse = useCompletedCoursesStore((state) => state.setCourse);
   const removeCourse = useCompletedCoursesStore((state) => state.removeCourse);
   // Read rather than threaded as a prop: the chip is rendered from four

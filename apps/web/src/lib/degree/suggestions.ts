@@ -1,3 +1,4 @@
+import { passedCourses } from "@/lib/passed-courses";
 import {
   courseCreditWeight,
   courseLevel,
@@ -159,14 +160,15 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     sectionCode: target.published ? assumedSection(graph, courseCode) ?? "F" : "S",
   }));
   const prior = [...input.pinned, ...assumed];
-  const counted = new Set([...Object.keys(input.completed), ...prior.map((pin) => pin.courseCode)]);
+  const completed = passedCourses(input.completed);
+  const counted = new Set([...Object.keys(completed), ...prior.map((pin) => pin.courseCode)]);
   // The exclusion guard only needs sections within the target academic year.
   const planned = new Map<string, SectionCode>();
   if (target.published) {
     for (const pin of prior) planned.set(pin.courseCode, pin.sectionCode);
   }
   let context: EligibilityContext = {
-    completed: input.completed,
+    completed,
     planned: target.published ? prior : prior.map((pin) => ({ ...pin, previousYear: true })),
     faculty: input.faculty,
     historyComplete: input.historyComplete,

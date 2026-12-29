@@ -1,3 +1,4 @@
+import { passedCourses, PASS_MARK } from "@/lib/passed-courses";
 import { isGroupNode, type CountNode, type CreditsNode, type ReqNode } from "./ast";
 import {
   coversBoth,
@@ -25,6 +26,7 @@ export function courseStatus(
 
   const grade = completed[normalizedCode] ?? null;
 
+  if (grade !== null && grade < PASS_MARK) return "unmet";
   if (minGrade === undefined) {
     return "met";
   }
@@ -38,6 +40,14 @@ export function courseStatus(
 
 /** Pass the published `weights` whenever the catalog is loaded, as not every H course is worth 0.5. */
 export function evaluateReq(
+  node: ReqNode | null,
+  completed: CompletedCourses,
+  weights?: CreditWeights,
+): ReqStatus {
+  return evaluatePassed(node, passedCourses(completed), weights);
+}
+
+function evaluatePassed(
   node: ReqNode | null,
   completed: CompletedCourses,
   weights?: CreditWeights,
@@ -59,7 +69,7 @@ export function evaluateReq(
   }
 
   const childStatuses = node.children.map((child) =>
-    evaluateReq(child, completed, weights),
+    evaluatePassed(child, completed, weights),
   );
 
   if (node.type === "and") {

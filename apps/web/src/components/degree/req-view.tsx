@@ -5,7 +5,7 @@ import * as React from "react";
 
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { PathCourseChip, SATISFIED_CHIP_CLASSES } from "./path-course-chip";
 import { formatCredits } from "./program-meta";
 
@@ -654,7 +654,7 @@ function CappedItems({
   items: readonly ReqView[];
   depth?: number;
 }): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const [expanded, setExpanded] = React.useState(false);
 
   const isShown = (item: ReqView, index: number): boolean =>

@@ -13,7 +13,7 @@ import type { EligibilityStatus } from "@/lib/requisites/eligibility-types";
 import { courseStatus, evaluateReq } from "@/lib/requisites/satisfies";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -169,7 +169,7 @@ export function ReqNodeView({
   onOpenCourse: ((code: string) => void) | undefined;
 }) {
   // Exclusions share the renderer but only compare against completed courses.
-  const courses = useCompletedCoursesStore((state) => state.courses);
+  const courses = usePassedCourses();
   if (!appliesTo(node, rule?.context.faculty)) return null;
   const status = rule ? ruleStatus(node, rule) : undefined;
   const audience = audienceLabel(node);
@@ -261,7 +261,7 @@ export function CourseChip({
   graph: RequisiteGraph | null;
   onOpenCourse: ((code: string) => void) | undefined;
 }) {
-  const courses = useCompletedCoursesStore((state) => state.courses);
+  const courses = usePassedCourses();
   const node = graph?.nodes.get(code);
   const inCatalog = node?.inCatalog ?? false;
   const met = (status ?? courseStatus(code, minGrade, courses)) === "met";

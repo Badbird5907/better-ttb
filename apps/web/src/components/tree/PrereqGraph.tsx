@@ -47,7 +47,7 @@ import {
 } from "@/lib/requisites/satisfies";
 import { preferredOffering } from "@/lib/requisites/use-graph";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 
 // elk needs concrete dimensions before it can lay anything out, so every node
 // type has a fixed footprint that matches the CSS below.
@@ -121,7 +121,7 @@ function PrereqGraphInner({
   onFocusCourse,
 }: PrereqGraphProps) {
   const { fitView } = useReactFlow();
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const [layout, setLayout] = React.useState<{
     nodes: FlowNode[];
     edges: FlowEdge[];

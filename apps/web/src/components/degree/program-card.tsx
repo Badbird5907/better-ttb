@@ -31,7 +31,7 @@ import {
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { NO_OVERRIDES, useDegreePlanStore } from "@/stores/degree";
 import { creditWeightsFromCompleted, useCreditWeights } from "@/components/completed-courses/utils";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ export function programCardDomId(programId: string): string {
 
 /** Resolve course weights once for both completed and pinned courses. */
 function useProgramInputs(program: DegreeProgram, graph: RequisiteGraph | null) {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const published = useCreditWeights();
   const overrides = useDegreePlanStore(
     (state) => state.manualOverrides[program.id] ?? NO_OVERRIDES,

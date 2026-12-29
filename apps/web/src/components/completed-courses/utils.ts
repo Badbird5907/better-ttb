@@ -1,3 +1,4 @@
+import { passedCourses } from "@/lib/passed-courses";
 import * as React from "react";
 
 import { courseCreditWeight } from "@better-ttb/shared";
@@ -50,7 +51,7 @@ export function creditWeightsFromCompleted(
 ): Record<string, number | null> {
   const weights: Record<string, number | null> = {};
 
-  for (const code of Object.keys(courses)) {
+  for (const code of Object.keys(passedCourses(courses))) {
     weights[code] = weightFor?.(code) ?? null;
   }
 
