@@ -4170,6 +4170,10 @@ function parseLanguageOptions(text: string): ProgramReq | null {
 /** Rules whose options are more than courses: whole selections, lettered
  * options, or an activity that no course code stands for. */
 function parsePickedOptions(text: string): ProgramReq | null {
+  // "Applications (1.5 credits at the C- or D-level, from the following): ..."
+  // puts the whole choice in brackets. The heading adds no further condition.
+  const titled = text.match(/^[A-Z][a-z]+ \(([\d.]+ credits? at the [A-D]- or [A-D]-level, from the following)\): (.+)$/);
+  if (titled) return reparseClause(`${titled[1]}: ${titled[2]}`);
   const grouped = parseWorkTerms(text) ?? parseElectiveLists(text) ?? parseLanguageOptions(text);
   if (grouped) return grouped;
   // "At least two of International Relations and/or Comparative Politics

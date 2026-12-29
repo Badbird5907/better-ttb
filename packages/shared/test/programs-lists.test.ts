@@ -711,3 +711,10 @@ it("keeps approval on the substitute for the listed courses (ERCER0714)", () => 
   expect(statusOf(text, fixed + " FAH490H5")).not.toBe("met");
   expect(JSON.stringify(clauseOf(text).req)).toContain("this course must be approved");
 });
+
+it("uses the amount printed inside the heading for a titled choice (SCMIN1810)", () => {
+  const text = "Applications (1.5 credits at the C- or D-level, from the following): CITC01H3 Urban Communities and Neighbourhoods Case Study: East Scarborough CITC02H3 Placements in Community Development CITC03H3 Housing Policy and Planning CITC04H3 Current Municipal and Planning Policy and Practice in Toronto";
+  expect(clauseOf(text).credits).toBe(1.5);
+  expect(statusOf(text, "CITC01H3 CITC02H3 CITC03H3")).toBe("met");
+  expect(statusOf(text, "CITC01H3 CITC02H3")).not.toBe("met");
+});
