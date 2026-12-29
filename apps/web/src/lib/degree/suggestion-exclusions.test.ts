@@ -25,7 +25,7 @@ const TEXTS: Record<string, { name?: string; prereq?: string; excludes?: string 
   PSY450H1: { name: "History of Psychology", excludes: "PSYC01H3/ PSYC85H3 (prior to 2025)" },
   RLG216H1: { name: "Religion and Philosophy", excludes: "PHL235H1: Philosophy of Religion" },
   BPM381H1: {
-    name: "Socially Engaged Buddhism",
+    name: "Buddhist Perspectives on Current Social Issues",
     excludes:
       "NEW214Y1/ NEW336H1 (Special Topics in Buddhism, Psychology and Mental Health: Buddhist Perspectives on Current Social Issues), offered in Winter 2020 or Winter 2021",
   },

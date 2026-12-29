@@ -136,8 +136,11 @@ describe("links between courses", () => {
     ],
   ])("links the courses %s recommends in a sentence", (code, recprep, expected) => {
     expect(sources(code, { recprep }, "recprep")).toEqual(expected);
-    // The same advice beside a prerequisite asks for nothing.
-    expect(sources(code, { prereq: `CSC108H1. ${recprep.split(". ")[1]}` })).toEqual(["CSC108H1"]);
+  });
+
+  it("does not link MIE523H1 to the course its prerequisites only recommend", () => {
+    const prereq = "MIE231H1/MIE236H1/MIE286H1 or equivalent required; MIE237H1 or equivalent recommended";
+    expect(sources("MIE523H1", { prereq })).toEqual(["MIE231H1", "MIE236H1", "MIE286H1"]);
   });
 
   it("keeps the minimum grade of each course", () => {
