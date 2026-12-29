@@ -133,11 +133,16 @@ const COURSE_CODE_ANCHORED = new RegExp(`^${COURSE_CODE_SOURCE}$`);
 const COURSE_CODE_GLOBAL = new RegExp(COURSE_CODE_SOURCE, "g");
 const COURSE_CODE_IN_TEXT = new RegExp(COURSE_CODE_SOURCE);
 
-/** Credit weight implied by a course code's session-length letter. */
+/**
+ * Credit weight implied by a course code's session-length letter. UTSC co-op
+ * courses (COP) "have no credit weight", and many of the ones its programs name
+ * are missing from the timetable, which would otherwise say so.
+ */
 export function courseCreditWeight(code: string): number | null {
   if (!COURSE_CODE_ANCHORED.test(code)) {
     return null;
   }
+  if (/^COP[A-D]?\d{2}[HY]3$/.test(code)) return 0;
 
   // The session-length letter is the second-to-last character.
   const letter = code[code.length - 2];
@@ -619,6 +624,76 @@ function normalizeCreditUnits(text: string): string {
     /\b(\d+(?:\.\d+)?)\s*(?:FCEs?|full[- ]courses?(?:[- ]equivalents?| or (?:their )?equivalent)?)\b/gi,
     "$1 credits",
   );
+}
+
+const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/** "(MAT148H1, MAT149H1/ MAT137Y1)": two half courses, or the year course that covers both. */
+const PAIR_OR_YEAR_RE =
+  /\(\s*(([A-Z]{3,4})\d{2,3}H\d)\s*,\s*(\2\d{2,3}H\d)\s*\/\s*(\2\d{2,3}Y\d)\s*(?:\)|(?=;))/g;
+const ONE_OR_BOTH_RE = new RegExp(
+  `\\bone or both of \\(\\s*(${COURSE_CODE_SOURCE}) and (${COURSE_CODE_SOURCE})\\s*\\)`,
+  "gi",
+);
+const BRACKETED_PAIR_RE = new RegExp(
+  `(\\bor |\\[)\\((${COURSE_CODE_SOURCE})\\) and \\((${COURSE_CODE_SOURCE})\\)`,
+  "g",
+);
+/** "POL386Y1, or the combination of POL347H1 and POL386H1" */
+const OR_COMBINATION_RE = new RegExp(
+  `,?\\s+or the combination of (${COURSE_CODE_SOURCE}) and (${COURSE_CODE_SOURCE})`,
+  "g",
+);
+/**
+ * One amount for one list. A second amount in the clause may belong to its own
+ * list. "Two courses" is an amount only where every course listed is a half course.
+ */
+const WORDED_AMOUNT_RE = new RegExp(
+  `^(${NUMBER_WORDS.join("|")}) (FCE(?:['’]?s)?|(?:full|half)[- ]courses?(?:[- ]equivalents?)?|courses(?!.*\\dY\\d)) ` +
+    `(?=from(?: the following[a-z ]*)?:?[\\s(]*${COURSE_CODE_SOURCE}` +
+    "(?!.*\\b(?:FCEs?|full|half|credits?|note)\\b))",
+  "i",
+);
+/** "1.1.0 credit from ...": a clause number that ran into the amount. */
+const NUMBERED_AMOUNT_RE = /\b\d\.(?=\d+\.\d+ credits?\b)/g;
+
+/** What separates the items of a list, apart from its slashes and inner brackets. */
+const LIST_BREAK_RE = /\s*(?:,\s*(?:(?:and|or)\b)?|\band\b)\s*(?![^()]*\))/g;
+/** "(e.g., ECO100Y1, ECO105Y1)": the courses are examples, so any of them will do. */
+const EXAMPLES_RE =
+  /(?<=\(\s*(?:e\.g\.|for example|such as),?\s*)((?:[A-Z]{3,4}\d{2,3}[HY]\d?|\([^()]*\)|\b(?:and|or)\b|[\s,/])+)(?=\))/gi;
+/** "(MUS209H1, MUS211H1, or MUS215H1)". */
+const OR_LIST_RE = new RegExp(
+  `(?<=\\()((?:(?!\\band\\b)[^();+])*,\\s*or\\s+${COURSE_CODE_SOURCE}(?:(?!\\band\\b)[^();+])*)(?=\\))`,
+  "g",
+);
+/** "HIS494H1 (Gandhi's Global Conversations, JHA394H1 (The Asia Pacific War)". */
+const UNCLOSED_TITLE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE}\\s*\\((?:(?!${COURSE_CODE_SOURCE})[^()])+)(?=,\\s*${COURSE_CODE_SOURCE}\\s*\\()`,
+  "g",
+);
+
+/**
+ * Regroups wordings the grammar would misread. Only the parse uses the result:
+ * the clause keeps the calendar's own text.
+ */
+function regroupOptions(text: string): string {
+  return text
+    .replace(PAIR_OR_YEAR_RE, "(($1, $3)/ $4)")
+    .replace(ONE_OR_BOTH_RE, "$1/ $2")
+    // "[or (SOCA03Y3) or (SOCA01H3) and (SOCA02H3)]"
+    .replace(BRACKETED_PAIR_RE, "$1($2 and $3)")
+    .replace(OR_COMBINATION_RE, " or ($1 and $2)")
+    .replace(UNCLOSED_TITLE_RE, "$1)")
+    .replace(EXAMPLES_RE, (list) => list.replace(LIST_BREAK_RE, "/ "))
+    .replace(OR_LIST_RE, (list) => list.replace(LIST_BREAK_RE, "/ "))
+    // "1.0 credit at the C-level in VPS courses"
+    .replace(/\bat the ([A-D])-level in ([A-Z]{3}) courses\b/g, (_, letter: string, subject: string) =>
+      `in ${subject} courses at the ${letter.charCodeAt(0) - 64}00-level`)
+    .replace(NUMBERED_AMOUNT_RE, "")
+    // "One full-course equivalent from the following list"
+    .replace(WORDED_AMOUNT_RE, (_, count: string, unit: string) =>
+      `${(NUMBER_WORDS.indexOf(count.toLowerCase()) + 1) * (/^(?:half|courses)/i.test(unit) ? 0.5 : 1)} credits `);
 }
 
 /** A Notes list can mix program requirements with advice and exceptions. */
@@ -1377,7 +1452,8 @@ class ReqParser {
   }
 }
 
-function asCreditChoice(req: ProgramReq): Extract<ProgramReq, { kind: "chooseCredits" }> | null {
+function asCreditChoice(req: ProgramReq | null): Extract<ProgramReq, { kind: "chooseCredits" }> | null {
+  if (!req) return null;
   if (req.kind === "pool" && req.credits !== null && isPoolConstrained(req)) {
     return { kind: "chooseCredits", credits: req.credits, from: [{ ...req, credits: null }] };
   }
@@ -2198,6 +2274,10 @@ function parseLevelChoice(text: string): ProgramReq | null {
   return { kind: "chooseCredits", credits: Number(head[1]), from, minimums };
 }
 
+/** "2.5 credits in VPS courses. Students may use up to 0.5 VPHB-level credit", "1.0
+ * credit in GAS courses (students should check the course description for prerequisites)". */
+const STUDENT_REMARK_RE = /^(.+?)[\s.;*(]+(students (?:may use up to|should check) .+?)\)?$/i;
+
 const COURSE_PAIR = `\\(? ?(${COURSE_CODE_SOURCE}) ?(?:\\+|and) ?(${COURSE_CODE_SOURCE}) ?\\)?`;
 
 /** "SOC101Y1, or a combination of SOC102H1+ SOC103H1, ..., or SOC100H1+ SOC150H1" (2020-21 ASMAJ1013). */
@@ -2232,7 +2312,7 @@ function withCompletedCodes(courses: string[], text: string): string[] {
 }
 
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = normalizeCreditUnits(normalizeCourseCodes(text.trim()))
+  const worded = normalizeCreditUnits(normalizeCourseCodes(text.trim()))
     // ERMAJ1056: "2.0 credits to be chosen among ...: A, B ; C ; 1.5 credits". One
     // list, whose semicolons only separate departments, runs to the next amount.
     .replace(
@@ -2251,12 +2331,14 @@ function reparseClause(text: string): ProgramReq | null {
     .replace(/\b(of which [\d.]+ credits?) must be at the /i, "$1 at the ")
     .replace(/^(\d+(?:\.\d+)?) additional credits? from:?\s+(?=[A-Z]{3,4}\d{2,3}[HY]\d|[1-9]00\+?[- ]level [A-Z]{3,4} courses)/, "$1 credits from ")
     .replace(/^(\d+(?:\.\d+)?) additional credits? of ([A-Z]{3,4}) at the ([1-9]00\+) level or ([A-Z]{3,4}) at the ([1-9]00\+) level\.?$/, "$1 credits from $2 $3 level / $4 $5 level");
-  if (trimmed.length === 0) return null;
+  if (worded.length === 0) return null;
   // Unresolved group references still carry a target. A level embedded
   // in their prose must not accidentally match unrelated departments.
-  if (ADDITIONAL_CREDITS_RE.test(trimmed) && !extractCourseCodes(trimmed).length) {
-    return { kind: "text", text: trimmed };
+  if (ADDITIONAL_CREDITS_RE.test(worded) && !extractCourseCodes(worded).length) {
+    return { kind: "text", text: worded };
   }
+  // A clause we can't read is shown as the calendar words it.
+  const trimmed = regroupOptions(worded);
 
   try {
     // Preserve punctuation inside a title as a single label, so commas in
@@ -2266,10 +2348,15 @@ function reparseClause(text: string): ProgramReq | null {
       const body = reparseClause(title[2]!);
       if (body) return combine("allOf", [{ kind: "text", text: title[1]! }, body]);
     }
+    // A remark to the student after a complete rule asks for nothing more. Keep
+    // it with the options: it may allow courses the rule itself doesn't.
+    const [, rule, remark] = trimmed.match(STUDENT_REMARK_RE) ?? [];
+    const choice = asCreditChoice(rule ? reparseClause(rule) : null);
+    if (choice) return { ...choice, from: [...choice.from, { kind: "text", text: remark! }] };
     // A subject total followed by a restatement of its distribution
     // should not become several independent, unqualified level pools.
     if (SUBJECT_CREDITS_RE.test(trimmed) && /\bwhich includes\b/i.test(trimmed)) {
-      return { kind: "text", text: trimmed };
+      return { kind: "text", text: worded };
     }
     // A parenthetical substitution is an alternative, never an extra
     // mandatory course. Keep notes about credit caps out of the options.
@@ -2292,8 +2379,8 @@ function reparseClause(text: string): ProgramReq | null {
       const groups = new ReqParser(tokenize(subtotal[2]!)).parseSequence();
       if (creditsForReq(groups) === Number(subtotal[1])) return groups;
     }
-    const choice = parseLevelChoice(trimmed);
-    if (choice) return choice;
+    const levelChoice = parseLevelChoice(trimmed);
+    if (levelChoice) return levelChoice;
     const req = new ReqParser(
       tokenize(
         trimmed
@@ -2304,11 +2391,11 @@ function reparseClause(text: string): ProgramReq | null {
       !ALTERNATIVE_QUANTITIES_RE.test(trimmed),
     ).parseSequence();
     if (req.kind === "text" && req.text.trim().length === 0) {
-      return { kind: "text", text: trimmed };
+      return { kind: "text", text: worded };
     }
-    return hasStructure(req) ? req : { kind: "text", text: trimmed };
+    return hasStructure(req) ? req : { kind: "text", text: worded };
   } catch {
-    return { kind: "text", text: trimmed };
+    return { kind: "text", text: worded };
   }
 }
 
@@ -2457,6 +2544,50 @@ function isPoolConstrained(pool: Extract<ProgramReq, { kind: "pool" }>): boolean
   );
 }
 
+/**
+ * A level on its own ("4.5 credits at the 300-level") usually comes from a line
+ * whose subject the parser lost. Counting a course from any department would be
+ * a guess, so such a pool claims nothing and is left for the student to judge.
+ */
+function namesSubject(pool: PoolSpec): boolean {
+  return pool.subject !== undefined || pool.subjects !== undefined;
+}
+
+/** Whether any course at all is known to give credit towards a requirement. */
+function givesCredit(req: ProgramReq): boolean {
+  switch (req.kind) {
+    case "course":
+      return courseCreditWeight(req.code) !== 0;
+    case "pool":
+      return namesSubject(req);
+    case "allOf":
+    case "oneOf":
+      return req.items.some(givesCredit);
+    case "chooseCredits":
+      return req.from.some(givesCredit);
+    case "coverage":
+    case "text":
+      return false;
+  }
+}
+
+/** Whether only the student can say if a course of theirs counts here. */
+function isOpenEnded(req: ProgramReq): boolean {
+  switch (req.kind) {
+    case "pool":
+      return !namesSubject(req);
+    case "allOf":
+      return req.items.some(isOpenEnded) &&
+        req.items.every((item) => item.kind === "text" || isOpenEnded(item));
+    case "oneOf":
+      return req.items.some(isOpenEnded);
+    case "chooseCredits":
+      return req.from.some(isOpenEnded) || !givesCredit(req);
+    default:
+      return false;
+  }
+}
+
 function reqHasPool(req: ProgramReq): boolean {
   switch (req.kind) {
     case "pool":
@@ -2471,6 +2602,13 @@ function reqHasPool(req: ProgramReq): boolean {
   }
 }
 
+/** "readable": every part that can be checked is met, and the rest is prose. */
+type ClaimStatus = ClauseStatus | "readable";
+
+function clauseStatus(status: ClaimStatus): ClauseStatus {
+  return status === "readable" ? "partial" : status;
+}
+
 /** Mutable bookkeeping for one clause's claim walk. */
 interface ClaimState {
   assignments: Map<ProgramReq, string[]> | undefined;
@@ -2480,6 +2618,16 @@ interface ClaimState {
   claimed: string[];
   /** Credits this clause has claimed so far. */
   earned: number;
+  /** How many of those come from half of an "A and B" option. */
+  unfinished: number;
+  /** The same for a half with prose in it: "X Title or Y" can reach us as a pair. */
+  unclear: number;
+}
+
+interface Claim {
+  claimed: string[];
+  earned: number;
+  status: ClaimStatus;
 }
 
 /**
@@ -2498,9 +2646,9 @@ interface ClaimState {
  *   is not yet reached) the smallest overshooting one. A 1.0-credit Y course
  *   may therefore still satisfy a remaining 0.5 need, but never in preference
  *   to an exact fit.
- * - A pool that cannot be scored — no credit target of its own and no clause
- *   cap to bound it — claims nothing. It could never report those credits, and
- *   consuming them would starve the clauses that can.
+ * - A pool that cannot be scored — no subject, no credit target of its own and
+ *   no clause cap to bound it — claims nothing. It could never report those
+ *   credits, and consuming them would starve the clauses that can.
  */
 function claimMatches(
   req: ProgramReq,
@@ -2508,10 +2656,35 @@ function claimMatches(
   completed: Readonly<Record<string, number | null>>,
   cap: number | null,
   assignments?: Map<ProgramReq, string[]>,
-): ClaimState & { status: ClauseStatus } {
-  const state: ClaimState = { available, claimed: [], earned: 0, assignments };
+): Claim {
+  const state: ClaimState = {
+    available, claimed: [], earned: 0, unfinished: 0, unclear: 0, assignments,
+  };
   const status = claimReq(req, state, completed, cap);
-  return { ...state, status };
+  return { claimed: state.claimed, earned: state.earned, status };
+}
+
+/** Lets a requirement be tried without touching what `state` has claimed. */
+function forkState(state: ClaimState): ClaimState {
+  return {
+    assignments: state.assignments && new Map(),
+    available: new Set(state.available),
+    claimed: [],
+    earned: state.earned,
+    unfinished: state.unfinished,
+    unclear: state.unclear,
+  };
+}
+
+function keepTrial(state: ClaimState, trial: ClaimState): void {
+  for (const code of trial.claimed) state.available.delete(code);
+  state.claimed.push(...trial.claimed);
+  if (trial.assignments && state.assignments) {
+    for (const [option, codes] of trial.assignments) state.assignments.set(option, codes);
+  }
+  state.earned = trial.earned;
+  state.unfinished = trial.unfinished;
+  state.unclear = trial.unclear;
 }
 
 function takeCourse(
@@ -2522,23 +2695,40 @@ function takeCourse(
   cap: number | null,
 ): void {
   if (!state.available.has(code)) return;
-  if (cap !== null && state.earned >= cap) return;
+  const weight = weightOf(code, completed);
+  // A full clause has no room left, except for a course that takes none.
+  if (cap !== null && state.earned >= cap && weight > 0) return;
   state.available.delete(code);
   state.claimed.push(code);
-  if (state.assignments) {
-    const codes = state.assignments.get(option) ?? [];
-    codes.push(code);
-    state.assignments.set(option, codes);
-  }
-  state.earned = round2(state.earned + weightOf(code, completed));
+  assignCourse(option, code, state);
+  state.earned = round2(state.earned + weight);
 }
 
+function assignCourse(option: ProgramReq, code: string, state: ClaimState): void {
+  if (!state.assignments) return;
+  const codes = state.assignments.get(option) ?? [];
+  codes.push(code);
+  state.assignments.set(option, codes);
+}
+
+function creditsOf(
+  codes: readonly string[],
+  completed: Readonly<Record<string, number | null>>,
+): number {
+  return round2(codes.reduce((sum, code) => sum + weightOf(code, completed), 0));
+}
+
+/**
+ * `inside` lists courses a sibling part has claimed that count here as well:
+ * DTS300H1 in "1.0 DTS credit at the 300-level, including DTS300H1".
+ */
 function claimReq(
   node: ProgramReq,
   state: ClaimState,
   completed: Readonly<Record<string, number | null>>,
   cap: number | null,
-): ClauseStatus {
+  inside: readonly string[] = [],
+): ClaimStatus {
   // Judge each part on what it actually claimed. Re-scanning the combined
   // matches lets a sibling's course also satisfy a nested subject pool.
   const start = state.earned;
@@ -2550,53 +2740,41 @@ function claimReq(
       return state.claimed.length > before ? "met" : "unmet";
     }
 
-    case "allOf": {
-      // Reserve named alternatives before a flexible pool can consume them.
-      const needed = node.items.filter((item, index) =>
-        !(index === 0 && item.kind === "text") &&
-        !(item.kind === "chooseCredits" && item.credits <= 0),
-      );
-      needed.sort((a, b) => Number(reqHasPool(a)) - Number(reqHasPool(b)));
-      const statuses = needed.map((item) => claimReq(item, state, completed, cap));
-      if (statuses.every((s) => s === "unknown")) return "unknown";
-      if (statuses.every((s) => s === "met")) return "met";
-      if (statuses.some((s) => s === "met" || s === "partial")) return "partial";
-      return "unmet";
-    }
+    case "allOf":
+      return claimEvery(node.items, state, completed, cap);
 
-    case "oneOf":
-      return claimBestBranch(node.items, state, completed, cap);
+    case "oneOf": {
+      const status = claimBestBranch(node.items, state, completed, cap);
+      return status === "unmet" && isOpenEnded(node) ? "unknown" : status;
+    }
 
     case "chooseCredits": {
       if (node.credits <= 0) return "unknown";
-      const limit = Math.min(cap ?? Infinity, round2(start + node.credits));
+      const need = round2(node.credits - creditsOf(inside, completed));
+      const limit = Math.min(cap ?? Infinity, round2(start + need));
+      const before = { unfinished: state.unfinished, unclear: state.unclear };
       if (node.minimums || node.limit) {
-        claimConstrainedChoice(node, state, completed, limit);
+        claimConstrainedChoice(node, state, completed, limit, inside);
       } else {
-        // As for open pools, break equal-weight ties in favour of the
-        // lower level. A listed 400-level elective may be the only course
-        // that can satisfy a separate 400-level requirement.
-        const options = node.from.every((item) => item.kind === "course")
-          ? node.from
-              .filter((item) => state.available.has(item.code))
-              .sort((a, b) => (courseLevel(a.code) ?? 0) - (courseLevel(b.code) ?? 0))
-          : node.from;
-        claimBestFit(
-          options,
-          (option) => optionWeight(option, completed),
-          (option, bound) => claimReq(option, state, completed, bound),
-          state,
-          limit,
-        );
+        claimOptions(node, state, completed, limit);
       }
-      break;
+      state.earned = Math.min(state.earned, round2(start + Math.max(0, need)));
+      const earned = round2(state.earned - start);
+      const unfinished = Math.min(earned, round2(state.unfinished - before.unfinished));
+      const unclear = Math.min(round2(earned - unfinished), round2(state.unclear - before.unclear));
+      state.unfinished = round2(before.unfinished + unfinished);
+      state.unclear = round2(before.unclear + unclear);
+      if (round2(earned - unfinished - unclear) >= need) return "met";
+      if (round2(earned - unfinished) >= need) return "unknown";
+      if (state.earned > start || inside.length > 0) return "partial";
+      return isOpenEnded(node) ? "unknown" : "unmet";
     }
 
     case "pool": {
-      if (!isPoolConstrained(node)) return "unknown";
-      const limit = node.credits === null ? cap :
-        Math.min(cap ?? Infinity, round2(start + node.credits));
-      if (limit === null) return "unknown";
+      // Without an amount of its own, a pool has to fill the clause.
+      const credits = node.credits ?? (cap === null ? 0 : round2(cap - start));
+      if (!namesSubject(node) || credits <= 0) return "unknown";
+      const need = round2(credits - creditsOf(inside, completed));
       const candidates = [...state.available]
         .filter((code) => poolAccepts(node, code))
         // Preserve higher-level courses for more restrictive requirements.
@@ -2606,9 +2784,11 @@ function claimReq(
         (code) => weightOf(code, completed),
         (code, codeLimit) => takeCourse(node, code, state, completed, codeLimit),
         state,
-        limit,
+        Math.min(cap ?? Infinity, round2(start + need)),
       );
-      break;
+      state.earned = Math.min(state.earned, round2(start + Math.max(0, need)));
+      if (round2(state.earned - start) >= need) return "met";
+      return state.earned > start || inside.length > 0 ? "partial" : "unmet";
     }
 
     // A coverage rule is judged after every clause has claimed its courses.
@@ -2616,15 +2796,170 @@ function claimReq(
     case "text":
       return "unknown";
   }
-  if (node.credits === null || node.credits <= 0) return "unknown";
-  state.earned = Math.min(state.earned, round2(start + node.credits));
-  if (round2(state.earned - start) >= node.credits) return "met";
-  return state.earned > start ? "partial" : "unmet";
+}
+
+/** "6.5 additional PRT", "Four", "1.0-1.5": an amount that is not a maximum, then its unit. */
+const STATED_AMOUNT_RE = new RegExp(
+  "(?<![\\d.]|\\b(?:up to|only|at most|maximum of|(?:more|fewer|less) than) (?:an? )?)" +
+    `(\\d{1,2}(?:\\.\\d+)?|\\b(?:${NUMBER_WORDS.join("|")}))(?![\\d.]|(?:st|nd|rd|th)\\b)` +
+    "(?:\\s*(?:to|or|[-–])\\s*\\d+(?:\\.\\d+)?)?[\\s-]*(?:(?:[^.\\d():;]|[1-9]00)*?[\\s-])??" +
+    "(credits?|F\\.?C\\.?E\\.?(?:['’]?s)?|full|half|courses?)(?![a-z])",
+  "i",
+);
+
+/** Credits the lead text of an `allOf` asks for, or null when it is only a label. */
+function statedCredits(lead: ProgramReq | undefined): number | null {
+  const amount = lead?.kind === "text" ? lead.text.match(STATED_AMOUNT_RE) : null;
+  if (!amount) return null;
+  // "One half-course from each of the following three groups" is no total.
+  if (/\beach\b/i.test(amount.input!)) return Infinity;
+  const count = NUMBER_WORDS.indexOf(amount[1]!.toLowerCase()) + 1 || Number(amount[1]);
+  return round2(count * (/^(?:half|course)/i.test(amount[2]!) ? 0.5 : 1));
+}
+
+/** The items of an `allOf` that ask for something, without its lead text. */
+function neededParts(items: readonly ProgramReq[]): ProgramReq[] {
+  return items.filter((item, index) =>
+    !(index === 0 && item.kind === "text") &&
+    !(item.kind === "chooseCredits" && item.credits <= 0),
+  );
+}
+
+/** Whether `course` directly follows `total`: "1.0 credit of ESS courses, including JGA305H1". */
+function isNamedAfter(items: readonly ProgramReq[], total: ProgramReq, code: string): boolean {
+  if (total.kind !== "pool") return false;
+  for (const item of items.slice(items.indexOf(total) + 1)) {
+    if (item.kind !== "course") return false;
+    if (item.code === code) return true;
+  }
+  return false;
+}
+
+function claimEvery(
+  items: readonly ProgramReq[],
+  state: ClaimState,
+  completed: Readonly<Record<string, number | null>>,
+  cap: number | null,
+): ClaimStatus {
+  const first = state.claimed.length;
+  const start = state.earned;
+  const needed = neededParts(items);
+  const parts = needed.filter((item) => item.kind !== "text");
+  // "N credits, including X" is worth N, so X falls within the N credits.
+  const total = parts.length > 1 && cap !== null && cap > 0
+    ? parts.find((item) =>
+        (item.kind === "pool" || item.kind === "chooseCredits") && item.credits === cap)
+    : undefined;
+
+  const statuses = needed
+    .filter((item) => item !== total)
+    // Reserve named alternatives before a flexible pool can consume them.
+    .sort((a, b) => Number(reqHasPool(a)) - Number(reqHasPool(b)))
+    .map((item): ClaimStatus =>
+      // "0.5 of which must be at the 400-level" qualifies its neighbours. With
+      // no amount to stop at, it would take the courses they need.
+      item.kind === "pool" && item.credits === null && parts.length > 1
+        ? "unknown"
+        : claimReq(item, state, completed, cap),
+    );
+
+  if (total) {
+    const inside = state.claimed.slice(first).filter((code) =>
+      requirementAccepts(total, code) || isNamedAfter(items, total, code));
+    for (const code of inside) assignCourse(matchingOption(total, code) ?? total, code, state);
+    statuses.push(claimReq(total, state, completed, null, inside));
+  }
+
+  // "4.0 ENG credits, including 1.0 at the 300+ level" needs all 4.0. We can't
+  // tell which courses the prose allows, so only the parts beside it count.
+  const stated = statedCredits(items[0]);
+  if (stated !== null) {
+    statuses.push(round2(state.earned - start) >= stated ? "met" : "unknown");
+  }
+
+  if (statuses.every((s) => s === "unknown")) return "unknown";
+  if (statuses.every((s) => s === "met")) return "met";
+  if (statuses.every((s) => s !== "unmet" && s !== "partial")) return "readable";
+  return state.claimed.length > first ? "partial" : "unmet";
 }
 
 /**
- * Fill the most restrictive level first, reserving room for any shortfall.
- * Each successive target includes the credits already taken at higher levels.
+ * A group worth more than the whole choice can't be one option of it. It is a
+ * list: "1.0 credit from Group 2 (FRE304H1, FRE310H1, FRE345H1)". Two courses
+ * may still be a pair: "0.5 credit from MATA34H3 or [MATA30H3 and MATA36H3]".
+ */
+function isListOfOptions(
+  option: ProgramReq,
+  credits: number,
+): option is Extract<ProgramReq, { kind: "allOf" }> {
+  return option.kind === "allOf" && option.items.length > 2 &&
+    option.items.every((item) => flattenOptions(item).every((part) => part.kind === "course")) &&
+    (creditsForReq(option) ?? 0) > credits;
+}
+
+/**
+ * Claims options of a credit choice up to `cap`. Half of an "A and B" option is
+ * progress, not a finished option, so it only fills room the others leave, and
+ * `state` keeps count of its credits.
+ */
+function claimOptions(
+  node: Extract<ProgramReq, { kind: "chooseCredits" }>,
+  state: ClaimState,
+  completed: Readonly<Record<string, number | null>>,
+  cap: number,
+): void {
+  const from = node.from.flatMap((option) =>
+    isListOfOptions(option, node.credits) ? option.items : [option]);
+  // As for open pools, break equal-weight ties in favour of the
+  // lower level. A listed 400-level elective may be the only course
+  // that can satisfy a separate 400-level requirement.
+  const options = from.every((item) => item.kind === "course")
+    ? from
+        .filter((item) => state.available.has(item.code))
+        .sort((a, b) => (courseLevel(a.code) ?? 0) - (courseLevel(b.code) ?? 0))
+    : from;
+  const halves: ProgramReq[] = [];
+  claimBestFit(
+    options,
+    (option) => optionWeight(option, completed),
+    (option, bound) => {
+      const trial = forkState(state);
+      if (option.kind === "allOf" || option.kind === "oneOf") {
+        // Like a Y course, a finished option may overshoot the room left.
+        const room = round2(state.earned + mostCredits(option, completed));
+        if (claimReq(option, trial, completed, Math.max(bound, room)) !== "partial") {
+          keepTrial(state, trial);
+          return;
+        }
+      } else {
+        claimReq(option, trial, completed, bound);
+        if (trial.unfinished === state.unfinished && trial.unclear === state.unclear) {
+          keepTrial(state, trial);
+          return;
+        }
+      }
+      halves.push(option);
+    },
+    state,
+    cap,
+  );
+
+  for (const option of halves) {
+    if (state.earned >= cap) break;
+    const { earned, unfinished, unclear } = state;
+    claimReq(option, state, completed, cap);
+    // A nested choice has already counted its own halves.
+    if (option.kind === "chooseCredits") continue;
+    const credits = round2(state.earned - earned);
+    const isUnclear = containsTextLeaf(option);
+    state.unfinished = round2(unfinished + (isUnclear ? 0 : credits));
+    state.unclear = round2(unclear + (isUnclear ? credits : 0));
+  }
+}
+
+/**
+ * Fills the most restrictive level first. Credits a minimum still lacks keep
+ * their room, so courses at other levels can't make the choice look finished.
  * A shared maximum applies even to courses admitted through an open pool.
  */
 function claimConstrainedChoice(
@@ -2632,23 +2967,38 @@ function claimConstrainedChoice(
   state: ClaimState,
   completed: Readonly<Record<string, number | null>>,
   cap: number,
+  inside: readonly string[],
 ): void {
-  const start = state.earned;
+  type AtLevel = { level: number; credits: number };
+  const sum = (parts: readonly AtLevel[]): number =>
+    parts.reduce((total, part) => round2(total + part.credits), 0);
   const candidates = [...state.available].filter((code) => requirementAccepts(node, code)).sort();
-  const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits }]
-    .sort((a, b) => b.level - a.level);
-  let remaining = node.limit?.credits ?? Infinity;
-  let reserved = 0;
+  const isLimited = (code: string): boolean => node.limit?.courses.includes(code) ?? false;
+  let remaining = round2(
+    (node.limit?.credits ?? Infinity) - creditsOf(inside.filter(isLimited), completed),
+  );
+  const counted: AtLevel[] = inside.map((code) => ({
+    level: courseLevel(code) ?? 0,
+    credits: weightOf(code, completed),
+  }));
+  const missing: AtLevel[] = [];
+
+  const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits, exact: false }]
+    .sort((a, b) => b.level - a.level || Number(b.exact ?? false) - Number(a.exact ?? false));
   for (const { level, credits, exact } of targets) {
-    const target = Math.min(cap, round2(start + credits - reserved));
+    const applies = (part: { level: number }): boolean =>
+      exact ? part.level === level : part.level >= level;
+    const end = round2(cap - sum(missing));
+    const wanted = round2(
+      credits - sum(counted.filter(applies)) - sum(missing.filter(applies)),
+    );
+    const target = Math.min(end, round2(state.earned + wanted));
     claimBestFit(
-      candidates.filter((code) => {
-        const value = courseLevel(code) ?? 0;
-        return state.available.has(code) && (exact ? value === level : value >= level);
-      }),
+      candidates.filter((code) =>
+        state.available.has(code) && applies({ level: courseLevel(code) ?? 0 })),
       (code) => weightOf(code, completed),
       (code, bound) => {
-        const limited = node.limit?.courses.includes(code);
+        const limited = isLimited(code);
         if (limited && remaining <= 0) return;
         const before = state.earned;
         // Constrained choices select codes directly, bypassing claimReq.
@@ -2663,12 +3013,34 @@ function claimConstrainedChoice(
           state.earned = Math.min(state.earned, round2(before + remaining));
           remaining = round2(remaining - (state.earned - before));
         }
-        state.earned = Math.min(state.earned, cap - reserved);
+        counted.push({ level: courseLevel(code) ?? 0, credits: round2(state.earned - before) });
       },
       state,
       target,
     );
-    reserved = round2(reserved + Math.max(0, target - state.earned));
+    missing.push({ level, credits: Math.max(0, round2(target - state.earned)) });
+    state.earned = Math.min(state.earned, end);
+  }
+}
+
+/** The most credits an option can be worth, whichever branch is taken. */
+function mostCredits(
+  req: ProgramReq,
+  completed: Readonly<Record<string, number | null>>,
+): number {
+  switch (req.kind) {
+    case "course":
+      return weightOf(req.code, completed);
+    case "allOf":
+      return round2(req.items.reduce((sum, item) => sum + mostCredits(item, completed), 0));
+    case "oneOf":
+      return Math.max(0, ...req.items.map((item) => mostCredits(item, completed)));
+    case "chooseCredits":
+    case "pool":
+      return req.credits ?? 0;
+    case "coverage":
+    case "text":
+      return 0;
   }
 }
 
@@ -2686,8 +3058,9 @@ function optionWeight(
  * Claims from `candidates` under `cap`, preferring exact fits: each round takes
  * the largest candidate that still fits the remaining room, falling back to the
  * smallest overshooting candidate when nothing fits. Candidates of unknown
- * weight (open pools, prose) come last, in their original order. Ties keep the
- * candidate order given, so the result is deterministic.
+ * weight (open pools, prose) come last, in their original order, and zero-credit
+ * courses add nothing to a credit target. Ties keep the candidate order given,
+ * so the result is deterministic.
  */
 function claimBestFit<T>(
   candidates: readonly T[],
@@ -2709,7 +3082,7 @@ function claimBestFit<T>(
 
     for (const entry of pending) {
       const weight = entry.weight;
-      if (used.has(entry.index) || weight === null || weight > room) continue;
+      if (used.has(entry.index) || weight === null || weight <= 0 || weight > room) continue;
       if (best === undefined || weight > best.weight) {
         best = { candidate: entry.candidate, index: entry.index, weight };
       }
@@ -2721,7 +3094,7 @@ function claimBestFit<T>(
       // ends as soon as it lands.
       for (const entry of pending) {
         const weight = entry.weight;
-        if (used.has(entry.index) || weight === null) continue;
+        if (used.has(entry.index) || weight === null || weight <= 0) continue;
         if (best === undefined || weight < best.weight) {
           best = { candidate: entry.candidate, index: entry.index, weight };
         }
@@ -2749,16 +3122,11 @@ function claimBestBranch(
   state: ClaimState,
   completed: Readonly<Record<string, number | null>>,
   cap: number | null,
-): ClauseStatus {
+): ClaimStatus {
   let best: ClaimState | undefined;
-  let status: ClauseStatus = "unknown";
+  let status: ClaimStatus = "unknown";
   for (const item of items) {
-    const trial: ClaimState = {
-      assignments: state.assignments && new Map(),
-      available: new Set(state.available),
-      claimed: [],
-      earned: state.earned,
-    };
+    const trial = forkState(state);
     const result = claimReq(item, trial, completed, cap);
     // A generic elective alone is no evidence for choosing a pathway
     // that also requires named courses. Leave it for other requirements.
@@ -2772,24 +3140,18 @@ function claimBestBranch(
       )
         continue;
     }
+    const lead = rankOf({ status: result }) - rankOf({ status });
     const better =
       !best ||
-      (result === "met" && status !== "met") ||
-      ((result === "met") === (status === "met") && trial.earned > best.earned) ||
+      lead > 0 ||
+      (lead === 0 && trial.earned > best.earned) ||
       (status === "unknown" && result === "unmet" && trial.earned === best.earned);
     if (better) {
       best = trial;
       status = result;
     }
   }
-  if (best) {
-    for (const code of best.claimed) state.available.delete(code);
-    state.claimed.push(...best.claimed);
-    if (best.assignments && state.assignments) {
-      for (const [option, codes] of best.assignments) state.assignments.set(option, codes);
-    }
-    state.earned = best.earned;
-  }
+  if (best) keepTrial(state, best);
   return status;
 }
 
@@ -2806,7 +3168,7 @@ function matchingOption(req: ProgramReq, code: string): ProgramReq | undefined {
       }
       return undefined;
     case "pool":
-      return isPoolConstrained(req) && poolAccepts(req, code) ? req : undefined;
+      return namesSubject(req) && poolAccepts(req, code) ? req : undefined;
     case "coverage":
     case "text":
       return undefined;
@@ -2864,9 +3226,14 @@ function judgeCoverage(
   }
 }
 
-/** Whether a course could ever count towards a requirement. */
+/**
+ * Whether a course could ever count towards a requirement. A pool asked about on
+ * its own is taken at its word, since a prerequisite such as "1.0 credit at the
+ * 300-level" does accept any subject. Inside a program's requirement, a pool
+ * that names no subject accepts nothing (see `namesSubject`).
+ */
 export function requirementAccepts(req: ProgramReq, code: string): boolean {
-  return matchingOption(req, code) !== undefined;
+  return req.kind === "pool" ? poolAccepts(req, code) : matchingOption(req, code) !== undefined;
 }
 
 /**
@@ -2879,7 +3246,247 @@ export function evaluateRequirement(
   completedCodes: Iterable<string>,
   weights: Readonly<Record<string, number | null>> = {},
 ): ClauseStatus {
-  return claimMatches(req, new Set(completedCodes), weights, null).status;
+  return clauseStatus(claimMatches(req, new Set(completedCodes), weights, null).status);
+}
+
+/** One counted clause with a requirement that can claim courses. */
+interface Entry {
+  key: string;
+  overrideKey: string;
+  req: ProgramReq;
+  cap: number | null;
+  explicit: boolean;
+  /** Whether courses alone can settle it. */
+  checkable: boolean;
+}
+
+/** False when some part will always be left for the student to judge. */
+function isCheckable(req: ProgramReq, cap: number | null): boolean {
+  switch (req.kind) {
+    case "course":
+      return true;
+    case "allOf": {
+      const parts = neededParts(req.items);
+      const most = parts.reduce((sum, item) => sum + mostCredits(item, {}), 0);
+      return parts.length > 0 && most >= (statedCredits(req.items[0]) ?? 0) &&
+        parts.every((item) => isCheckable(item, parts.length > 1 ? null : cap));
+    }
+    case "oneOf":
+      return req.items.some((item) => isCheckable(item, cap));
+    case "chooseCredits":
+      return req.credits > 0 && req.from.some((item) => isCheckable(item, req.credits));
+    case "pool":
+      return namesSubject(req) && (req.credits ?? cap ?? 0) > 0;
+    case "coverage":
+    case "text":
+      return false;
+  }
+}
+
+/** Courses a requirement can't do without, whichever options are chosen. */
+function mandatoryCourses(req: ProgramReq): string[] {
+  switch (req.kind) {
+    case "course":
+      return [req.code];
+    case "allOf":
+      return req.items.flatMap(mandatoryCourses);
+    default:
+      return [];
+  }
+}
+
+/**
+ * Courses that two or more clauses require, with those clauses: a core list
+ * repeated by a stream, for one. Completing the course once satisfies them all.
+ */
+function sharedCourses(entries: readonly Entry[]): Map<string, Entry[]> {
+  const owners = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    for (const code of new Set(mandatoryCourses(entry.req))) {
+      owners.set(code, [...(owners.get(code) ?? []), entry]);
+    }
+  }
+  return new Map([...owners].filter(([, group]) => group.length > 1));
+}
+
+/** Finished clauses rank above the rest. */
+const rankOf = ({ status }: { status: ClaimStatus }): number =>
+  status === "met" ? 2 : status === "readable" ? 1 : 0;
+
+function isBetter(claim: Claim, than: Claim): boolean {
+  const lead = rankOf(claim) - rankOf(than);
+  return lead > 0 || (lead === 0 && claim.earned > than.earned);
+}
+
+/**
+ * What a trade between clauses is for: finishing one while the others lose
+ * nothing, finishing one with a course an unfinished clause holds, or getting
+ * one further.
+ */
+type Trade = "finish" | "finishAtCost" | "advance";
+
+/**
+ * Whether a clause may trade `before` for `after`. When that finishes another
+ * clause, one that stays finished may do so with fewer credits: a Y course where
+ * an H course is enough.
+ */
+function canTrade(before: Claim, after: Claim, trade: Trade): boolean {
+  if (trade !== "advance" && rankOf(before) > 0) return rankOf(after) >= rankOf(before);
+  return trade === "finishAtCost" || !isBetter(before, after);
+}
+
+/** Credits that the open clauses, taken together, gain or lose by a trade. */
+function openCreditsGained(changes: readonly (readonly [before: Claim, after: Claim])[]): number {
+  return round2(changes.reduce((sum, [before, after]) =>
+    rankOf(before) > 0 && rankOf(after) >= rankOf(before) && after.earned < before.earned
+      ? sum
+      : sum + after.earned - before.earned, 0));
+}
+
+/**
+ * Decides which clause each completed course counts towards. Clauses are served
+ * in the order given and each gets as much as it can. When a course it needs is
+ * already taken, the clause holding it hands it over if another course would do
+ * as well there, which may in turn free that one from a third clause. A clause
+ * that stays open gives a course up without a replacement when that finishes the
+ * other one and no credits are lost.
+ *
+ * A finished clause never becomes less complete for another one. One more course
+ * can still change which clauses are finished, when that earns more credits.
+ */
+function allocateCourses(
+  entries: readonly Entry[],
+  completed: Readonly<Record<string, number | null>>,
+): Map<Entry, Claim> {
+  const codes = Object.keys(completed).sort();
+  const shared = sharedCourses(entries);
+  const wanted = new Map(
+    entries.map((entry) => [
+      entry,
+      codes.filter((code) => matchingOption(entry.req, code) !== undefined),
+    ]),
+  );
+  let claims = new Map<Entry, Claim>();
+  /** Which clauses use each course: one, unless they all require it. */
+  let holders = new Map<string, readonly Entry[]>();
+
+  const isOpenTo = (entry: Entry, code: string): boolean => {
+    const owners = shared.get(code);
+    return (holders.get(code) ?? []).every((holder) =>
+      holder === entry || (owners?.includes(holder) && owners.includes(entry)));
+  };
+  const claimFrom = (entry: Entry, available: readonly string[]): Claim =>
+    claimMatches(entry.req, new Set(available), completed, entry.cap);
+  /** What a clause could claim from the courses left over and those it keeps. */
+  const claimFree = (entry: Entry, kept: readonly string[] = [], without?: string): Claim =>
+    claimFrom(entry, [
+      ...kept,
+      ...wanted.get(entry)!.filter((code) => code !== without && isOpenTo(entry, code)),
+    ]);
+  const hold = (entry: Entry, claim: Claim): void => {
+    for (const code of claims.get(entry)?.claimed ?? []) {
+      holders.set(code, holders.get(code)!.filter((holder) => holder !== entry));
+    }
+    for (const code of claim.claimed) {
+      holders.set(code, [...(holders.get(code) ?? []), entry]);
+    }
+    claims.set(entry, claim);
+  };
+
+  /** Finds the shortest chain of handovers that finishes `entry` or gets it further. */
+  const improve = (entry: Entry, trade: Trade): boolean => {
+    const current = claims.get(entry)!;
+    const isGain = (claim: Claim): boolean =>
+      trade === "advance" ? isBetter(claim, current) : rankOf(claim) > rankOf(current);
+    const wantedBy = new Map<string, string | null>();
+    const queue: string[] = [];
+    for (const code of wanted.get(entry)!) {
+      if (isOpenTo(entry, code)) continue;
+      if (isGain(claimFree(entry, [...current.claimed, code]))) {
+        wantedBy.set(code, null);
+        queue.push(code);
+      }
+    }
+    for (const code of queue) {
+      const [holder, ...others] = holders.get(code)!;
+      if (!holder || others.length > 0) continue;
+      const claim = claims.get(holder)!;
+      const kept = claim.claimed.filter((other) => other !== code);
+      if (canTrade(claim, claimFree(holder, kept, code), trade)) {
+        if (handOver(entry, code, wantedBy, trade)) return true;
+        continue;
+      }
+      for (const next of wanted.get(holder)!) {
+        if (wantedBy.has(next) || isOpenTo(holder, next)) continue;
+        if (holders.get(next)!.includes(entry)) continue;
+        if (canTrade(claim, claimFree(holder, [...kept, next], code), trade)) {
+          wantedBy.set(next, code);
+          queue.push(next);
+        }
+      }
+    }
+    return false;
+  };
+
+  const handOver = (
+    entry: Entry,
+    last: string,
+    wantedBy: ReadonlyMap<string, string | null>,
+    trade: Trade,
+  ): boolean => {
+    const before = { claims: new Map(claims), holders: new Map(holders) };
+    const undo = (): false => {
+      ({ claims, holders } = before);
+      return false;
+    };
+    const changes: [Claim, Claim][] = [];
+    for (let code: string | null = last; code !== null; code = wantedBy.get(code) ?? null) {
+      const holder = holders.get(code)![0]!;
+      const claim = claims.get(holder)!;
+      const next = claimFree(holder, claim.claimed.filter((other) => other !== code), code);
+      if (!canTrade(claim, next, trade)) return undo();
+      changes.push([claim, next]);
+      hold(holder, next);
+    }
+    const current = claims.get(entry)!;
+    const next = claimFree(entry, current.claimed);
+    if (trade === "advance" ? !isBetter(next, current) : rankOf(next) <= rankOf(current)) return undo();
+    if (trade === "finishAtCost" && openCreditsGained([...changes, [current, next]]) < 0) return undo();
+    hold(entry, next);
+    return true;
+  };
+
+  const most = new Map(entries.map((entry) => [entry, claimFrom(entry, wanted.get(entry)!)]));
+  const serve = (order: readonly Entry[]): Map<Entry, Claim> => {
+    claims = new Map();
+    holders = new Map();
+    for (const entry of order) {
+      hold(entry, claimFree(entry));
+      while (
+        isBetter(most.get(entry)!, claims.get(entry)!) &&
+        (improve(entry, "finish") || improve(entry, "finishAtCost") || improve(entry, "advance"))
+      );
+    }
+    return claims;
+  };
+
+  let best = serve(entries);
+  // One course at a time can't trade a Y course for two H courses, so give a
+  // clause that is still open the first pick when no other clause suffers.
+  for (const entry of entries) {
+    const rank = rankOf(best.get(entry)!);
+    if (rankOf(most.get(entry)!) <= rank) continue;
+    const retry = serve([entry, ...entries.filter((other) => other !== entry)]);
+    const changes = entries.map((other) => [best.get(other)!, retry.get(other)!] as const);
+    if (
+      rankOf(retry.get(entry)!) > rank &&
+      changes.every(([before, after]) => canTrade(before, after, "finishAtCost")) &&
+      openCreditsGained(changes) >= 0
+    ) {
+      best = retry;
+    }
+  }
+  return best;
 }
 
 /**
@@ -2889,12 +3496,13 @@ export function evaluateRequirement(
  * weight implied by the code). `manualOverrides` holds clause keys the student
  * has marked satisfied by hand — those report `status: "met", manual: true`.
  *
- * Each completed course is assigned to at most one clause. Clauses that name
- * courses explicitly are served before open-ended pools, and clauses are
- * otherwise processed in document order, which makes the result deterministic.
- * Within a clause the order is the one `claimMatches` documents: one branch per
- * `oneOf`, best fit under a cap, and no claiming at all by a pool that cannot
- * be scored.
+ * Each completed course earns credits in at most one clause, and
+ * `allocateCourses` decides which. Clauses that courses alone can settle are
+ * served first, then those partly left to the student. Within each group, lists
+ * of named courses come before open-ended pools, and the rest follows document
+ * order, which makes the result deterministic. Within a clause the order is the
+ * one `claimMatches` documents: one branch per `oneOf`, best fit under a cap, and
+ * no claiming at all by a pool that cannot be scored.
  *
  * A clause never reports more than it is worth: `earnedCredits` is clamped to
  * the clause's credits, and a manually overridden clause reports at least them
@@ -2919,14 +3527,6 @@ export function evaluateProgram(
       metClauses: 0,
       totalClauses: 0,
     };
-  }
-
-  interface Entry {
-    key: string;
-    overrideKey: string;
-    req: ProgramReq;
-    cap: number | null;
-    explicit: boolean;
   }
 
   // Engineering refreshes in place. Bind checks to the exact requirement and
@@ -2974,45 +3574,54 @@ export function evaluateProgram(
         req: clause.req,
         cap: clause.credits,
         explicit: !reqHasPool(clause.req),
+        checkable: isCheckable(clause.req, clause.credits),
       });
     });
   });
 
-  const available = new Set(Object.keys(completed));
   let earnedCredits = overrideCredits;
 
-  // Two passes so enumerated course lists claim their courses before pools.
-  for (const pass of [true, false]) {
-    for (const entry of entries) {
-      if (entry.explicit !== pass) continue;
+  const claims = allocateCourses(
+    // A clause that courses can't settle waits for the ones they can.
+    [...entries].sort((a, b) =>
+      Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit)),
+    completed,
+  );
+  /** Courses two clauses require are credited to the first one. */
+  const credited = new Set<string>();
 
-      const { claimed, earned: claimedCredits, status } = claimMatches(
-        entry.req, available, completed, entry.cap, assignments,
-      );
+  for (const entry of entries) {
+    const { claimed, earned, status } = claimMatches(
+      entry.req, new Set(claims.get(entry)!.claimed), completed, entry.cap, assignments,
+    );
+    const repeated = claimed.filter((code) => credited.has(code));
+    const matchedCourses = claimed.filter((code) => !credited.has(code));
+    for (const code of claimed) credited.add(code);
 
-      // A single Y course may overshoot a 0.5-credit clause; the clause is
-      // still only worth what it is worth.
-      let clauseEarned =
-        entry.cap === null ? claimedCredits : Math.min(claimedCredits, entry.cap);
+    // A single Y course may overshoot a 0.5-credit clause; the clause is
+    // still only worth what it is worth.
+    let clauseEarned = Math.max(
+      0,
+      round2(Math.min(earned, entry.cap ?? Infinity) - creditsOf(repeated, completed)),
+    );
 
-      const manual = manualOverrides.has(entry.overrideKey);
-      // A hand-ticked clause counts for its full worth. Taking the max (rather
-      // than adding) keeps the courses it already claimed from counting twice.
-      if (manual && entry.cap !== null) {
-        clauseEarned = Math.max(clauseEarned, entry.cap);
-      }
-
-      earnedCredits = round2(earnedCredits + clauseEarned);
-
-      clauses[entry.key] = {
-        overrideKey: entry.overrideKey,
-        status: manual ? "met" : status,
-        earnedCredits: clauseEarned,
-        requiredCredits: entry.cap,
-        matchedCourses: claimed,
-        manual,
-      };
+    const manual = manualOverrides.has(entry.overrideKey);
+    // A hand-ticked clause counts for its full worth. Taking the max (rather
+    // than adding) keeps the courses it already claimed from counting twice.
+    if (manual && entry.cap !== null) {
+      clauseEarned = Math.max(clauseEarned, entry.cap);
     }
+
+    earnedCredits = round2(earnedCredits + clauseEarned);
+
+    clauses[entry.key] = {
+      overrideKey: entry.overrideKey,
+      status: manual ? "met" : clauseStatus(status),
+      earnedCredits: clauseEarned,
+      requiredCredits: entry.cap,
+      matchedCourses,
+      manual,
+    };
   }
 
   if (coverage.length > 0) {
@@ -3046,6 +3655,10 @@ export function evaluateProgram(
     earnedCredits = totalCredits;
   }
 
+  // A clause of unknown worth can supply the whole total on its own. The
+  // program is only finished once every clause is.
+  const mostPercent = metClauses === totalClauses ? 100 : 99;
+
   return {
     ...(assignments && { assignments }),
     totalCredits,
@@ -3053,7 +3666,7 @@ export function evaluateProgram(
     percent:
       totalCredits === null || totalCredits <= 0
         ? null
-        : Math.min(100, Math.max(0, round2((earnedCredits / totalCredits) * 100))),
+        : Math.min(mostPercent, Math.max(0, round2((earnedCredits / totalCredits) * 100))),
     clauses,
     metClauses,
     totalClauses,

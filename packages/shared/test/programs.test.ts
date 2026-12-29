@@ -558,7 +558,8 @@ describe("evaluateProgram", () => {
     const second = progress.clauses[programClauseKey(0, 1)]!;
     expect(first.matchedCourses).toEqual(["PHL200Y1"]);
     expect(second.matchedCourses).not.toContain("PHL200Y1");
-    expect(progress.earnedCredits).toBe(1.5);
+    // The second clause names a level but no subject, so it claims nothing.
+    expect(progress.earnedCredits).toBe(1);
   });
 
   it("caps a clause's contribution at its stated credits", () => {
@@ -581,7 +582,7 @@ describe("evaluateProgram", () => {
   it("clamps percent to 100", () => {
     const progress = evaluateProgram(
       programFrom(
-        `<p>(1.0 credit)</p> <p>1. 4.0 credits from the following: ${link("PHL200Y1")}${OR}${link("PHL210Y1")}</p>`,
+        `<p>(1.0 credit)</p> <p>1. 2.0 credits from the following: ${link("PHL200Y1")}${OR}${link("PHL210Y1")}</p>`,
       ),
       completedSet("PHL200Y1", "PHL210Y1"),
       new Set(),

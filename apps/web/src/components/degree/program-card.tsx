@@ -32,7 +32,7 @@ import { sanitizeHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
 import { NO_OVERRIDES, useDegreePlanStore } from "@/stores/degree";
-import { creditWeightsFromCompleted } from "@/components/completed-courses/utils";
+import { creditWeightsFromCompleted, useCreditWeights } from "@/components/completed-courses/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { formatCredits, ProgramTypeBadge, ProgressBar } from "./program-meta";
@@ -52,6 +52,7 @@ export function programCardDomId(programId: string): string {
 /** Resolve course weights once for both completed and pinned courses. */
 function useProgramInputs(program: DegreeProgram, graph: RequisiteGraph | null) {
   const completed = useCompletedCoursesStore((state) => state.courses);
+  const published = useCreditWeights();
   const overrides = useDegreePlanStore(
     (state) => state.manualOverrides[program.id] ?? NO_OVERRIDES,
   );
@@ -61,15 +62,12 @@ function useProgramInputs(program: DegreeProgram, graph: RequisiteGraph | null) 
   const weightFor = React.useMemo(
     () => isEngineeringProgram(program.id)
       ? engineeringCourseWeight(program, graph)
-      : undefined,
-    [program, graph],
+      : (code: string) => published?.get(code) ?? null,
+    [program, graph, published],
   );
   // Stored numbers are grades. Only pass credit weights to the evaluator.
   const creditWeights = React.useMemo(
-    () =>
-      weightFor
-        ? unionCreditWeights({}, Object.keys(completed), weightFor)
-        : creditWeightsFromCompleted(completed),
+    () => creditWeightsFromCompleted(completed, weightFor),
     [completed, weightFor],
   );
 

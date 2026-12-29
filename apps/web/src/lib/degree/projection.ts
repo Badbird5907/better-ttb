@@ -48,14 +48,14 @@ export function engineeringCourseWeight(
  *
  * The input must already be a *credit weight* map (see
  * `creditWeightsFromCompleted`) — never the completed-courses store's raw
- * grades. Without a resolver added codes map to `null`, which tells the
+ * grades. Without a published weight added codes map to `null`, which tells the
  * evaluator to use the code's weight. Completed entries are never overwritten,
  * so a course that is both completed and pinned stays completed.
  */
 export function unionCreditWeights(
   completedWeights: Readonly<Record<string, number | null>>,
   inProgressCodes: readonly string[],
-  weightFor?: (code: string) => number,
+  weightFor?: (code: string) => number | null,
 ): Record<string, number | null> {
   const union: Record<string, number | null> = { ...completedWeights };
 
