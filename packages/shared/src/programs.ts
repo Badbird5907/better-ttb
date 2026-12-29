@@ -3406,7 +3406,7 @@ function minimumWording(text: string): string {
     String(NUMBER_WORDS.indexOf(word.toLowerCase()) + 1) + " ")))
     .replace(/\bF\.C\.E\.s?\s+/gi, "credits ")
     .replace(/\bat least one at the (?=\d00)/gi, "at least 1 credit at the ")
-    .replace(/\b(\d+) (300\/400) credits?/gi, "$1 credits at the $2 level")
+    .replace(/\b(\d+(?:\.\d+)?) (300\/400|[1-4]00\+) (?:credits?|FCEs?)\b/gi, "$1 credits at the $2 level")
     .replace(/\bFCE[’']s\b/gi, "credits")
     .replace(/\bfourth year level\b/gi, "400-level")
     .replace(/\bmust be a the /gi, "must be at the ")
@@ -3449,7 +3449,11 @@ function levelMinimums(text: string): Coverage[] {
     const previous = rules.at(-1);
     const subject = prefix?.[1] ?? prefix?.[2] ??
       (/\bof which (?:one |a )?$/i.test(before) || /\bof which\b/i.test(raw) ? previous?.subject : undefined);
-    rules.push({ ...(subject ? { subject } : {}), ...pool, kind: "coverage", credits, description: raw });
+    // Keep the inherited department visible even when the amount stands alone.
+    const inherited = subject && !poolSubjects(pool).length ? subject : undefined;
+    const description = raw.replace(/\bcredits?\b/i, (unit) =>
+      (inherited ? inherited + " " : "") + (credits <= 1 ? "credit" : unit));
+    rules.push({ ...(inherited ? { subject: inherited } : {}), ...pool, kind: "coverage", credits, description });
   }
   return rules;
 }
@@ -3614,7 +3618,8 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
   const summaries = dropped ? [dropped] : [];
   const counted: Coverage[] = [];
   for (const clause of clauses) {
-    const text = normalizeCreditUnits(clause.text);
+    const body = dropped && clause.text.startsWith(dropped) ? clause.text.slice(dropped.length) : clause.text;
+    const text = normalizeCreditUnits(body);
     if (!/(?:[1-4]00|[A-D]-).*(?:level|series)|[1-4]00\+|300\/400 credits/i.test(text)) continue;
     if (!clause.advisory && !clause.courses.length && /^(?:required courses )?\([\d.]+ credits?[^()]*\) (?:first year:|[a-z ]+ foundations of [a-z ]+)$/i.test(text)) {
       markAsReference(clause);
@@ -3771,6 +3776,13 @@ export function parseCompletionRequirements(
           sections.every((section) => section.clauses.every((clause) => clause.advisory)))
       ) {
         const normalized = normalizeCreditUnits(text);
+        // Archived introductions sometimes end with the program total after contact details.
+        const contact = normalized.match(/^Consult .+? (\(([\d.]+) credits?,? including [^()]+\))\.?$/i);
+        if (contact && !courses.length) {
+          totalCredits = Number(contact[2]);
+          dropped = contact[1]!;
+          summary = true;
+        }
         const total = normalized.match(TOTAL_CREDITS_RE);
         if (total?.[1] !== undefined) {
           totalCredits = Number.parseFloat(total[1]);
@@ -3888,16 +3900,24 @@ export function parseCompletionRequirements(
         !currentText || referenceSection || block.list === "alpha" ||
         (!manual && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
 
+      // A summary glued to first year describes the whole program. Only the
+      // following courses determine this row's value and its requirements.
+      const lead = blockIndex === 1 && courses.length && text.match(
+        /^(\([\d.]+ credits?,? (?:including|no more than|with a maximum of) [^()]+\)) first year:? \(([\d.]+) credits?\):?\s*/i,
+      );
+      if (lead) dropped = lead[1]!;
+      const body = lead ? text.slice(lead[0].length) : text;
       const req: ProgramReq | null = advisory
         ? null
-        : manual ? { kind: "text", text } : reparseClause(text);
+        : manual ? { kind: "text", text } : reparseClause(body);
 
+      const subtotal = lead && !/year:? \([\d.]+ credits?/i.test(body) ? Number(lead[2]) : null;
       bulletCount = 0;
       const clause: ProgramClause = {
         index,
         text,
         req,
-        credits: req && !manual ? creditsForClause(req, text) : null,
+        credits: req && !manual ? creditsForClause(req, body) ?? subtotal : null,
         courses: req && !manual ? withCompletedCodes(courses, text) : courses,
         advisory,
       };
@@ -4019,6 +4039,17 @@ export function parseCompletionRequirements(
   resolveReferences(clauses);
   markPrintedLists(sections);
   linkCourseLists(clauses);
+  // Older subject totals can share a paragraph with eligibility rules.
+  // Keep those rules manual without awarding the whole program twice.
+  const first = clauses[0];
+  const subjectFce = first?.text.match(/^([\d.]+) [A-Z]{3} FCEs?, including /);
+  if (first && subjectFce && !variable) {
+    totalCredits = Number(subjectFce[1]);
+    const req = first.advisory ? reparseClause(minimumWording(first.text)) : null;
+    first.advisory = false;
+    first.req = req?.kind === "chooseCredits" && req.minimums ? req : { kind: "text", text: first.text };
+    first.credits = first.req.kind === "text" ? null : totalCredits;
+  }
   for (const section of sections) resolveCaps(section.clauses);
   resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
@@ -4040,17 +4071,6 @@ export function parseCompletionRequirements(
     }
   }
   for (const [clause, text] of printed) clause.text = text;
-  // Older subject totals can share a paragraph with eligibility rules.
-  // Keep those rules manual without awarding the whole program twice.
-  const first = clauses[0];
-  const subjectFce = first?.text.match(/^([\d.]+) [A-Z]{3} FCEs?, including /);
-  if (first && subjectFce && !variable) {
-    totalCredits = Number(subjectFce[1]);
-    const req = first.advisory ? reparseClause(minimumWording(first.text)) : null;
-    first.advisory = false;
-    first.req = req?.kind === "chooseCredits" && req.minimums ? req : { kind: "text", text: first.text };
-    first.credits = first.req.kind === "text" ? null : totalCredits;
-  }
   restoreWordedAmounts(clauses);
   resolveDistribution(clauses);
   checkProgramMinimums(sections, dropped);
@@ -4124,7 +4144,9 @@ function distributeChoice(total: ProgramClause, first: ProgramClause, last: Prog
  * nothing. In a mixed rule, never let the cap become a second credit target. */
 function resolveCaps(clauses: ProgramClause[]): void {
   for (const [i, clause] of clauses.entries()) {
-    const text = normalizeCreditUnits(clause.text);
+    const text = normalizeCreditUnits(clause.text).replace(
+      /^Only ([\d.]+) (100-(?:level|series) [A-Z]{3}) FCEs? may be counted\b/i, "Only $1 credits from $2 courses may be counted",
+    );
     if (/^[\d.]+ credits? may be courses on [a-z ]+ offered by other departments\.?$/i.test(text)) {
       markAsReference(clause);
       continue;
@@ -4306,9 +4328,16 @@ function resolveExclusions(clauses: ProgramClause[]): void {
     }
     if (banned.size) local.set(clause, banned);
   }
+  // A mixed first-year row may include several years of compulsory courses.
+  // Reserve them before a shorter "additional" elective can take them.
+  const first = clauses[0];
+  const required = first?.req && /^\([\d.]+ credits?[^()]*\) first year\b/i.test(first.text)
+    ? mandatoryCourses(first.req) : [];
   for (const clause of clauses) {
-    if (!clause.req || (!program.size && !local.has(clause))) continue;
-    const codes = new Set([...program, ...(local.get(clause) ?? [])]);
+    if (!clause.req) continue;
+    const core = /^additional [\d.]+ credits? from\b/i.test(clause.text) ? required : [];
+    if (!program.size && !local.has(clause) && !core.length) continue;
+    const codes = new Set([...program, ...core, ...(local.get(clause) ?? [])]);
     if (clause.req.kind === "course" && codes.has(clause.req.code)) {
       clause.req = { kind: "text", text: clause.text };
     } else excludeFromRule(clause.req, codes);
