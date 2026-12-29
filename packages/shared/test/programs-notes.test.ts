@@ -193,3 +193,66 @@ it("keeps a conditional credit requirement that starts with a maximum (ASMIN1778
   const text = "Up to 1.5 credits from the following courses, up to a total of 4.0 credits to complete the minor program. Students who complete ANT203Y1 need to take 1.0 credit, and students who take ANT204H1 or ANT207H1 need to take 1.5 credits, from the following: ANT331H1, ANT334H1, ANT336H1.";
   expect(clause(text)).toMatchObject({ advisory: false, req: { kind: "text" }, credits: null });
 });
+
+it("excludes courses taught in English named in the certificate notes (ASCER0623)", () => {
+  const rows = parse("2.0 SPA credits at the 200+ level taught in Spanish, including at least 0.5 credit at the 300+ level.",
+    "Notes: Courses with lectures taught in English – SPA254H1 or SPA275H1 , for instance – are not included for consideration in the Certificate.").sections[0]!.clauses;
+  expect(requirementAccepts(rows[0]!.req!, "SPA254H1")).toBe(false);
+  expect(requirementAccepts(rows[0]!.req!, "SPA322H1")).toBe(true);
+});
+
+it("recognizes the subject labels in a sequence of requirements (ASMAJ0110)", () => {
+  const text = "2.0 credits: BIO220H1 (ecology and evolutionary biology); EEB225H1 / STA220H1 (statistics); EEB255H1 (conservation biology); EEB240H1 (environmental biology).";
+  expect(progress(text, "BIO220H1 STA220H1 EEB255H1 EEB240H1").status).toBe("met");
+  expect(progress(text, "BIO220H1 STA220H1 EEB255H1").status).not.toBe("met");
+});
+
+it("preserves both course codes around titles with punctuation (SCSPE1203)", () => {
+  const text = "1.0 Credit of Introductory Biology Courses BIOA01H3 Life on Earth: Unifying Principles BIOA02H3 Life on Earth: Form, Function and Interactions";
+  expect(progress(text, "BIOA01H3 BIOA02H3").status).toBe("met");
+  expect(progress(text, "BIOA01H3").status).toBe("partial");
+});
+
+it("preserves the options separated by course titles in a counted list (SCCEVAN)", () => {
+  const text = "Advanced courses (1.5 credits): Choose 3 from: ANTC16H3 Human Innovations ANTC17H3 ** Human Origins: New Discoveries ANTC99H3 Primate Evolution ANTD17H3 Medical Osteology: Public Health Perspectives on Human Skeletal Health ANTD35H3 Bioarchaeology ANTD99H3 Advanced Topics in Primate Evolution";
+  expect(progress(text, "ANTC16H3 ANTC17H3 ANTD99H3").status).toBe("met");
+  expect(progress(text, "ANTC16H3 ANTC17H3").status).not.toBe("met");
+});
+
+it("requires confirmation for the time-limited substitute only (ERSPE1338)", () => {
+  const text = "Statistics Requirement (recommended completion prior to 4th year): ANT407H5 / FSC341H5 * STA215H5 will no longer be accepted as an option to satisfy the Statistics requirement past September 2027 .";
+  expect(progress(text, "ANT407H5").status).toBe("met");
+  expect(progress(text, "STA215H5").status).not.toBe("met");
+});
+
+it("requires the research course and any one option, subject to the grade note (SCCER1020)", () => {
+  const text = "BIOD98Y3 * and any one of the following : BIOB97H3 * BIOB98H3 BIOB99H3 BIOC99H3 * BIOD99Y3 *";
+  expect(progress(text, "BIOD98Y3 BIOB99H3").status).toBe("met");
+  expect(progress(text, "BIOD98Y3").status).not.toBe("met");
+  expect(progress(text, "BIOB99H3").status).not.toBe("met");
+  expect(progress(text + " *Note: students must earn a grade of A- or higher in these courses in order to be eligible for the Certificate.", "BIOD98Y3 BIOB99H3").status).not.toBe("met");
+});
+
+it("counts two distinct fields of the three (ERSPE0751)", () => {
+  const text = "1.0 credit each (total 2.0 credits) from two of the following three fields: a. Comparative Politics - POL203Y5 or POL218Y5 b. International Relations - POL208Y5 or POL209H5 c. Public Policy and Public Administration - POL316Y5 or POL317Y5";
+  expect(progress(text, "POL203Y5 POL208Y5").status).toBe("met");
+  expect(progress(text, "POL203Y5 POL218Y5").status).not.toBe("met");
+});
+
+it("keeps transfer and CR/NCR restrictions outside the list of options (ASCER1200)", () => {
+  const text = "2.0 credits from: SLA117H1 ; SLA118H1 ; SLA257H1 ; SLA277H1 ; SLA337H1 Courses taken in Summer Abroad programs or at UTM or UTSC will need to be pre-approved. No more than 1.0 transfer credit will be eligible for consideration in the Certificate. Courses that have been taken as Credit/No Credit cannot be used to fulfill Certificate requirements.";
+  expect(clause(text)).toMatchObject({ credits: 2, req: { kind: "allOf", items: [{ kind: "chooseCredits" }, { kind: "text" }] } });
+  expect(progress(text, "SLA117H1 SLA118H1 SLA257H1 SLA277H1").status).not.toBe("met");
+});
+
+it("does not offer background courses from a recommendation (SCMAJ0215)", () => {
+  const text = "0.5 Credit in Mathematics or Statistics Choose From: PSYA06H3 Introduction to Data Analysis for Scientific Literacy STAB22H3 Statistics I * *Note : We recommend students take STAB22H3 and only consider PSYA06H3 if taking PSYA01H3 or PSYA02H3 in their first year. Second Year";
+  expect(progress(text, "STAB22H3").status).toBe("met");
+  expect(requirementAccepts(clause(text).req!, "PSYA01H3")).toBe(false);
+});
+
+it("keeps the grade but drops timing advice (ASMIN2289, 2021-22)", () => {
+  const text = "MAT221H1 (70%)/ MAT223H1/ MAT240H1 recommended in 1st year";
+  expect(progress(text, "MAT223H1").status).toBe("met");
+  expect(progress(text, "MAT221H1").status).not.toBe("met");
+});
