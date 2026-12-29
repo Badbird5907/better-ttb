@@ -7,7 +7,7 @@ import { formatCredits } from "@/lib/credits";
 import { useInProgressCourses } from "@/lib/degree/in-progress";
 import type { CreditsNode, ParsedRequisite, ReqNode } from "@/lib/requisites/ast";
 import { canEvaluateCredits, creditProgress, type CreditWeights } from "@/lib/requisites/credits";
-import { collectCourseLeaves, creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import {
   courseStatus,
   evaluateReq,
@@ -371,7 +371,7 @@ function BeforeZone({
         </>
       )}
 
-      <CoreqRow coreq={coreq} coreqHtml={coreqHtml} />
+      <CoreqRow coreq={coreq} coreqHtml={coreqHtml} visited={visited} />
       <RequisiteNotes notes={prereq?.notes ?? []} />
     </section>
   );
@@ -418,43 +418,37 @@ function UnparsedRequisite({
 function CoreqRow({
   coreq,
   coreqHtml,
+  visited,
 }: {
   coreq: ParsedRequisite | null;
   coreqHtml: string | null;
+  visited: ReadonlySet<string>;
 }): React.ReactElement | null {
-  const { graph, onOpenCourse } = usePathContext();
-  const root = coreq?.root ?? null;
+  const rows = React.useMemo(() => flattenRequirementRows(coreq?.root ?? null), [coreq]);
+  const sanitized = React.useMemo(() => sanitizeHtml(coreqHtml), [coreqHtml]);
+  const unparseable = coreq?.confidence === "none" && sanitized.length > 0;
+  const notes = coreq?.notes ?? [];
 
-  const leaves = React.useMemo(() => collectCourseLeaves(root), [root]);
-  const sanitized = React.useMemo(
-    () => (leaves.length === 0 ? sanitizeHtml(coreqHtml) : ""),
-    [leaves.length, coreqHtml],
-  );
-
-  if (leaves.length === 0 && sanitized.length === 0) {
+  if (rows.length === 0 && notes.length === 0 && !unparseable) {
     return null;
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md bg-muted/50 px-2.5 py-2">
-      <span className="text-xs font-medium text-muted-foreground">
-        Take together:
-      </span>
-      {leaves.length > 0 ? (
-        leaves.map((leaf) => (
-          <PathCourseChip
-            key={leaf.code}
-            code={leaf.code}
-            minGrade={leaf.minGrade}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        ))
-      ) : (
+    <div className="space-y-1.5 rounded-md bg-muted/50 px-2.5 py-2">
+      {(rows.length > 0 || unparseable) && (
+        <p className="text-xs font-medium text-muted-foreground">Take together:</p>
+      )}
+      {unparseable ? (
         <div
-          className="w-full text-xs text-muted-foreground [&_a]:text-primary"
+          className="text-xs text-muted-foreground [&_a]:text-primary"
           dangerouslySetInnerHTML={{ __html: sanitized }}
         />
+      ) : (
+        <>
+          {/* At the last depth, so that these courses do not open their own prerequisites. */}
+          <RequirementList rows={rows} numbered={false} depth={MAX_EXPAND_DEPTH} visited={visited} />
+          <RequisiteNotes notes={notes} />
+        </>
       )}
     </div>
   );
