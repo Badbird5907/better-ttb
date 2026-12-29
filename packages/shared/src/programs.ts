@@ -7350,37 +7350,6 @@ function improveCoverage(
   }
 }
 
-function releaseConfirmedChoices(
-  claims: Map<Entry, Claim>,
-  ordered: readonly Entry[],
-  manualOverrides: ReadonlySet<string>,
-  completed: Readonly<Record<string, number | null>>,
-): void {
-  for (const entry of ordered) {
-    // A direct prose alternative (an approved thesis, for example)
-    // can stand on its own. A tick on a total or an "and" cannot.
-    if (entry.cap === null || !manualOverrides.has(entry.overrideKey)) continue;
-    // Engineering puts the row's name in front of its choice.
-    const [choice, ...rest] = entry.req.kind === "allOf" ? neededParts(entry.req.items) : [entry.req];
-    if (rest.length || choice?.kind !== "oneOf" || !choice.items.some((item) => item.kind === "text")) continue;
-    const offer = claims.get(entry)!;
-    if (!offer.claimed.length) continue;
-    for (const other of ordered) {
-      if (manualOverrides.has(other.overrideKey)) continue;
-      const before = claims.get(other)!;
-      if (before.status === "met") continue;
-      const available = new Set([...before.claimed, ...offer.claimed]);
-      const next = claimMatches(other.req, available, completed, other.cap);
-      // Keep every course counted for coverage and credit. Only change
-      // which row holds it, and only if that improves the receiving row.
-      if (!isBetter(next, before) || next.earned < before.earned || available.size) continue;
-      claims.set(other, next);
-      claims.set(entry, { claimed: [], status: "unknown", earned: 0 });
-      break;
-    }
-  }
-}
-
 /**
  * Evaluates a student's completed courses against a program's requirements.
  *
@@ -7470,7 +7439,8 @@ export function evaluateProgram(
     Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit));
   const claims = allocateCourses(ordered, completed);
   if (coverage.length) improveCoverage(claims, coverage, completed);
-  if (manualOverrides.size) releaseConfirmedChoices(claims, ordered, manualOverrides, completed);
+  // A tick confirms the whole row. It cannot tell us which alternative
+  // the student used, so its courses stay reserved.
   /** Courses two clauses require are credited to the first one. */
   const credited = new Set<string>();
 
