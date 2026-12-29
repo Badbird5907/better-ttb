@@ -143,7 +143,10 @@ export function readStatements(lines: readonly string[], source?: RequisiteKind)
     }
 
     if (!text) statements.push(...NOTHING_REQUIRED);
-    statements.push(...remarks.map((remark): Statement => ({ kind: "note", text: remark })));
+    for (const remark of remarks) {
+      statements.push({ kind: "note", text: remark });
+      if (NOTE.test(remark)) statements.push(...courseNotes(remark.replace(NOTE, "").trim()));
+    }
     if (note) {
       statements.push({ kind: "note", text: note[2]!.replace(/\.\s*$/, "") });
       for (const sentence of splitSentences(note[2]!)) {
@@ -169,6 +172,10 @@ export function prerequisiteExemptions(corequisites: string): Statement[] {
     .map((text) => ({ kind: "alternative", text }));
 }
 
+const REQUIRED_WITHOUT = new RegExp(
+  `^students (?:that|who) (?:did not take|have not completed) (${CODE}(?: (?:&|and) ${CODE})*) (?:would be required to|must) (.+)$`,
+  "i",
+);
 const CONCURRENT = new RegExp(
   `^students who have completed (${CODE}) must enrol in (.+?) concurrently with ${CODE},? if they have not already completed\\b`,
   "i",
@@ -178,6 +185,12 @@ const REPLACEMENT = new RegExp(`^(.+?) for (${CODE})(?: and |\\.?$)`, "i");
 
 /** Read conditions that modify a named course while leaving the original note visible. */
 function courseNotes(sentence: string): Statement[] {
+  const without = sentence.match(REQUIRED_WITHOUT);
+  if (without) {
+    // The named courses waive this condition, not the preparation itself.
+    return [{ kind: "rule", text: `(${without[1]}) or ${protectProse(without[2]!)}` }];
+  }
+
   const concurrent = sentence.match(CONCURRENT);
   if (concurrent && isPlainList(concurrent[2]!)) {
     return [{ kind: "concurrent", code: concurrent[1]!, text: concurrent[2]! }];

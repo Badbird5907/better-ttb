@@ -228,3 +228,18 @@ describe("credit categories from the timetable", () => {
     expect(evaluateReq(rule, { STA220H1: null }, creditWeights(graph))).toBe("unmet");
   });
 });
+
+describe("conditions on a course option", () => {
+  it("keeps HMB491Y1's module requirement unless both exempting courses are complete", () => {
+    const text = "HMB201H1/ HMB301H1/ HMB360H1 (NOTE: students that did not take HMB201H1 &amp; HMB301H1 " +
+      "would be required to complete 16 CS-Biotech online modules)";
+    expect(status(text, "HMB360H1", "recprep")).toBe("unknown");
+    expect(status(text, "HMB201H1", "recprep")).toBe("unknown");
+    expect(status(text, "HMB201H1 HMB301H1", "recprep")).toBe("met");
+    expect(status(text, "", "recprep")).toBe("unmet");
+    const result = parseRequisite(text, { kind: "recprep" });
+    expect(result.confidence).toBe("partial");
+    expect(result.ruleCodes).toEqual(["HMB201H1", "HMB301H1", "HMB360H1"]);
+    expect(JSON.stringify(result.root)).toContain("complete 16 CS-Biotech online modules");
+  });
+});
