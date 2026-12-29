@@ -467,7 +467,10 @@ describe("notes inside a clause", () => {
     expect(only("<p>1. MAT133Y1 (70%)/ MAT137Y1</p>").req).toEqual({
       kind: "oneOf",
       items: [
-        { kind: "course", code: "MAT133Y1" },
+        {
+          kind: "allOf",
+          items: [{ kind: "course", code: "MAT133Y1" }, { kind: "text", text: "70%" }],
+        },
         { kind: "course", code: "MAT137Y1" },
       ],
     });

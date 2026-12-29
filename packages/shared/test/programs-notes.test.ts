@@ -86,3 +86,46 @@ describe("exceptions to the courses on offer", () => {
     expect(progress(text, "POLB91H3").status).toBe("unknown");
   });
 });
+
+describe("course descriptions and advice", () => {
+  it.each([
+    ["ASMAJ0571", "WGS160Y1 (normally taken in first year)", "WGS160Y1"],
+    ["ASMAJ0385", "CJS200H1 / CJS201H1 (See Note)", "CJS201H1"],
+    ["ASFOC1687A", "CSC308H1: Technology Leadership", "CSC308H1"],
+    ["ASSPE1687", "JSC370H1 (Data Science II)", "JSC370H1"],
+    ["ASMAJ1510", "ANT203Y1 Upper Years:", "ANT203Y1"],
+    ["ERMAJ0151", "RLG101H5. It is recommended that this course be completed in the first year.", "RLG101H5"],
+    ["ASMAJ0608", "(STA257H1, STA261H1)/ (STA237H1, STA238H1); while either pair of courses is accepted, we strongly recommend (STA257H1, STA261H1)", "STA237H1 STA238H1"],
+    ["ERSPE2364", "(MAT132H5 or MAT135H5) and (MAT134H5 or MAT136H5) Note: (MAT132H5 and MAT134H5) - Calculus for Life Sciences is highly recommended.", "MAT135H5 MAT136H5"],
+  ])("does not demand the annotation in %s", (_, text, codes) => {
+    expect(progress(text, codes).status).toBe("met");
+    expect(progress(text, "ZZZ100Y1").status).not.toBe("met");
+  });
+
+  it("does not turn recommended courses into additional requirements (ASSPE1102)", () => {
+    const text = "BIO120H1; plus 2.5 first year Science credits (GGR101H1; CHM135H1, CHM136H1 recommended)";
+    expect(requirementAccepts(clause(text).req!, "CHM135H1")).toBe(false);
+    expect(progress(text, "BIO120H1").status).not.toBe("met");
+  });
+
+  it("does not offer out-of-pool recommendations for credit (ASMIN0509)", () => {
+    const text = "2.0 credits of 100- or 200-level ESS courses or 200-level JEG courses. It is however recommended to include at least ESS262H1 / EEB240H1 / JEG100H1 and ESS224H1 .";
+    expect(requirementAccepts(clause(text).req!, "EEB240H1")).toBe(false);
+  });
+
+  it("keeps the grade with the alternative it qualifies (ASMIN2289)", () => {
+    const text = "MAT133Y1 (70%)/ MAT137Y1";
+    expect(progress(text, "MAT133Y1").status).not.toBe("met");
+    expect(progress(text, "MAT137Y1").status).toBe("met");
+  });
+
+  it.each([
+    ["ASMAJ1076", "not taken in second year"],
+    ["ASMAJ0365", "Only transfer credits that carry exclusions to CHM136H1 will be accepted"],
+    ["ERMAJ1425", "with permission of the Program Advisor"],
+  ])("retains a real condition in %s", (_, condition) => {
+    const text = `CHM151Y1 (${condition})`;
+    expect(progress(text, "CHM151Y1 CHM136H1").status).not.toBe("met");
+    expect(JSON.stringify(clause(text).req)).toContain('"kind":"text"');
+  });
+});

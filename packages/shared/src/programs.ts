@@ -609,10 +609,10 @@ const RECOMMENDED_RE = new RegExp(
   "i",
 );
 
-/** A note on one course in a list: "MAT133Y1 (70%)/", "CHM135H1 (recommended)",
+/** A recommendation on one course in a list: "CHM135H1 (recommended)",
  * "(CHM151Y1 strongly recommended)/". */
 const COURSE_NOTE_RE = new RegExp(
-  `(${COURSE_CODE_SOURCE})\\s*\\((?:\\d{2}%\\+?|(?:strongly\\s+|highly\\s+)?recommended)\\)|` +
+  `(${COURSE_CODE_SOURCE})\\s*\\((?:strongly\\s+|highly\\s+)?recommended\\)|` +
     `\\(\\s*(${COURSE_CODE_SOURCE})\\s+(?:strongly\\s+|highly\\s+)?recommended\\s*\\)(?=\\s*/)`,
   "gi",
 );
@@ -786,6 +786,10 @@ function isAdvisoryText(text: string, hasCourses: boolean): boolean {
   if (!hasCourses && /^(?:second|third|fourth)(?: and higher)? years?[^()]*\([^()]*\bcredits?\)\s*:?$/i.test(text)) return true;
   if (RESTATEMENT_RE.test(text)) return true;
   if (RECOMMENDED_RE.test(text)) return true;
+  if (!/\b(?:must|required|permission|grade|approval)\b/i.test(text) &&
+      /^(?:it is (?:strongly )?recommended that students|the following courses are highly recommended|students [^.]*are (?:strongly )?encouraged to take|if you are interested in taking [^.]+ it is recommended that you take)\b/i.test(text)) return true;
+  if (/^\(?\s*[A-Z]{3,4}\d{2,3}[HY]\d(?:\s*\/\s*[A-Z]{3,4}\d{2,3}[HY]\d)* recommended in (?:first|1st) year\)?\.?$/i.test(text) ||
+      /^\(\s*[A-Z]{3,4}\d{2,3}[HY]\d is encouraged, but not required\)$/i.test(text)) return true;
   // Prose with neither a course nor a credit figure cannot be a requirement.
   const normalized = normalizeCreditUnits(text);
   const isRule = WORDED_CREDITS_RE.test(normalized) &&
@@ -811,7 +815,7 @@ interface PoolSpec {
 }
 
 type TokenBody =
-  | { k: "course"; code: string }
+  | { k: "course"; code: string; grade?: string }
   | { k: "pool"; pool: PoolSpec }
   | { k: "credits"; credits: number; raw: string }
   /** A level with no subject beside it. It narrows the amount or options next to it. */
@@ -1516,8 +1520,10 @@ function tokenize(text: string): Token[] {
     const course = rest.match(new RegExp(`^${COURSE_CODE_SOURCE}`));
     if (course) {
       flush();
-      push({ k: "course", code: course[0] });
-      i += course[0].length;
+      // A printed grade belongs only to this option, not the next one after "/".
+      const grade = rest.slice(course[0].length).match(/^\s*\(\s*(\d{2,3}%\+?)\s*\)/);
+      push({ k: "course", code: course[0], ...(grade ? { grade: grade[1]! } : {}) });
+      i += course[0].length + (grade?.[0].length ?? 0);
       continue;
     }
 
@@ -1717,6 +1723,9 @@ const SCAFFOLD_WORDS = new Set([
 function isJunkText(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 3) return true;
+  if (/\d%/.test(trimmed)) return false;
+  if (/^[.(\s]*(?:see notes?(?: \d+)?(?: below)?|note \d+|formerly|(?:strongly |highly )?recommended)[.)\s]*$/i.test(trimmed)) return true;
+  if (/^(?:normally taken|should be taken|(?:highly )?recommended to be taken) in (?:the )?(?:first|second|third|fourth) year(?: of study)?[.;]?$/i.test(trimmed)) return true;
   // "at least 1.0 credit at the 300+ level" is a rule in itself, but "B-level
   // courses" and "200-level:" are only headings.
   if (/^(?:[A-D]-level courses|[1-9]00-level)$/.test(trimmed)) return true;
@@ -2027,7 +2036,10 @@ class ReqParser {
       return inner;
     }
 
-    if (token.k === "course") return { kind: "course", code: token.code };
+    if (token.k === "course") {
+      const course: ProgramReq = { kind: "course", code: token.code };
+      return token.grade ? { kind: "allOf", items: [course, { kind: "text", text: token.grade }] } : course;
+    }
 
     if (token.k === "pool") return { kind: "pool", ...token.pool };
 
@@ -4266,7 +4278,6 @@ function plainSubjects(text: string): string {
     .replace(new RegExp(`(\\bcredits? (?:in|from|of) [^,;:()]*\\bcourses?) \\(\\s*(${COURSE_CODE_SOURCE}(?:, ${COURSE_CODE_SOURCE})+)\\s*\\)`, "g"), "$1: $2")
     .replace(/\b([A-Z]{3}) \(St\. George\)/g, "$1")
     .replace(/\s*\((?:note:\s*)?some of these courses have prerequisites\)/gi, "")
-    .replace(new RegExp(`\\(\\s*(?:${COURSE_CODE_SOURCE}[\\s,/]*(?:and\\s+)?)+[Rr]ecommended\\)`, "g"), "")
     // "PSY201H1 (or one of ECO220Y1/ EEB225H1) and PSY202H1 (or one of ...)", but
     // "MAT135H1 and MAT136H1 (or MAT137Y1)" gives a year course for both halves.
     .replace(HALVES_OR_YEAR_NOTE_RE, "(($1 and $2)/ $3)")
@@ -4416,13 +4427,44 @@ function parsePickedOptions(text: string): ProgramReq | null {
   return null;
 }
 
-const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are )?(?:strongly )?recommended\s*[)\]]/gi;
+const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are )?(?:(?:strongly|highly) )?recommended\.?\s*[)\]]/gi;
 
-/** "(A, B)/ (C, D) [C, D recommended]" gives advice about courses it already lists. */
+// Title case alone is insufficient. A capitalized condition still matters.
+const COURSE_TITLE_SOURCE = "[A-Z][A-Za-z'-]+(?: (?:[A-Z][A-Za-z'-]*|and|of|to|for|in|the|&)){0,14}";
+const TITLE_AFTER_CODE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE})\\s*(?:\\(\\s*(${COURSE_TITLE_SOURCE})\\s*\\)|:\\s*(${COURSE_TITLE_SOURCE})(?=\\.?$|\\s+${COURSE_CODE_SOURCE}\\s*:))`, "g",
+);
+
+/** Remove only self-contained advice and titles. Keep alternatives such as
+ * "(CHM151Y1 strongly recommended)/(CHM135H1 and CHM136H1)". */
 function dropRecommended(text: string): string {
+  text = text
+    // A heading glued to the end of a course list. Leave a heading with its
+    // own amount or any other condition intact.
+    .replace(/([HY]\d[\s.)*\]]*)\b(?:first|second|third|fourth|early|upper|higher|later)(?: (?:and|or) (?:higher|fourth))? years?:?$/i, "$1")
+    .replace(TITLE_AFTER_CODE_RE, (all, code: string, bracket: string, title: string) =>
+      /\b(?:only|grade|permission|approval|required|minimum|must|transfer|or|not|year|credits?|courses?|note|if|unless|recommended|standing|equivalent|consent|prerequisites?|restricted|completion|concurrent|placement)\b/i.test(bracket ?? title) ? all : code)
+    .replace(/\s*\(\s*recommended:\s*[A-Z]{3,4}\d{2,3}[HY]\d\s*\)/gi, "")
+    .replace(/\s*\(should be taken in first year, enforced as a prerequisite for [A-Z]{3,4}\d{2,3}[HY]\d\s*\)/gi, "")
+    .replace(/\s*; while either pair of courses is accepted, we strongly recommend \([^()]+\)\.?$/i, "")
+    .replace(/\s*(?:Note:|\. For [A-Z]{3} programs,) \(\s*[A-Z]{3,4}\d{2,3}[HY]\d and [A-Z]{3,4}\d{2,3}[HY]\d\s*\) (?:- )?(?:Calculus )?for Life Sciences is highly recommended\.?$/i, "")
+    .replace(/\s*\. It is recommended that (?:this course|one of these courses) be completed in the first year\.?$/i, "")
+    .replace(/\s*\. It is (?:however )?recommended to include (?:at least )?[A-Z]{3,4}\d{2,3}[HY]\d[\s\dA-Z,/]*(?:and [A-Z]{3,4}\d{2,3}[HY]\d)?\s*\.?$/, "")
+    .replace(/\s*:\s*students are strongly recommended to complete this course in the [a-z ]+ semester of the [a-z]+ year\.?$/i, "")
+    .replace(/\s+are required courses that students are recommended to take in second year \(their first year of registration in the program\)\.?$/i, "")
+    .replace(/\s*\(\s*[A-Z]{3,4}\d{2,3}[HY]\d recommended for non-[A-Za-z -]+ majors\)/g, "")
+    .replace(/\s+(?:strongly |highly )?recommended(?=\s*(?:\/|or\b))/gi, "");
+  const tail = text.match(/\.\s+([^.;]+) (?:is|are) strongly recommended\.$/i);
+  if (tail && !/\b(?:must|permission|required|grade|only|if|not)\b/i.test(tail[1]!) &&
+      tail[1]!.match(COURSE_CODE_GLOBAL)?.every((code) => text.slice(0, tail.index).includes(code))) {
+    text = text.slice(0, tail.index);
+  }
   return text.replace(RECOMMENDED_ASIDE_RE, (aside: string, advice: string, start: number) => {
     const codes = advice.match(COURSE_CODE_GLOBAL) ?? [];
-    return codes.length && codes.every((code) => text.slice(0, start).includes(code)) ? "" : aside;
+    const prefix = text.slice(0, start).trim();
+    const listing = advice.replace(COURSE_CODE_GLOBAL, "").replace(/\b(?:the courses|and|or)\b/gi, "");
+    return codes.length && prefix && !/[/(]$/.test(prefix) && !/[^\s,/;()]/.test(listing) &&
+      !/^\s*(?:\/|or\b)/i.test(text.slice(start + aside.length)) ? "" : aside;
   });
 }
 
@@ -4464,6 +4506,8 @@ function withCompletedCodes(courses: string[], text: string): string[] {
 }
 
 function reparseClause(text: string): ProgramReq | null {
+  // The course code cannot tell us which version the student took.
+  if (/^industry-engaged version of\b/i.test(text)) return { kind: "text", text };
   // A reference to another program's list does not enumerate the options.
   if (/\bcourses listed in requirement \d+ of the\b/i.test(text)) return { kind: "text", text };
   const worded = dropRecommended(normalizeCreditUnits(normalizeCourseCodes(text.trim())))
