@@ -2,64 +2,64 @@
 
 exports[`saved checks > stay on the same rules in '2018-19' 1`] = `
 {
-  "hash": "92f568f6f8e1",
-  "rows": 3255,
+  "hash": "8d10a1d5bca5",
+  "rows": 3253,
   "year": "2018-19",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2019-20' 1`] = `
 {
-  "hash": "878e85739d25",
-  "rows": 3211,
+  "hash": "b3296c005b73",
+  "rows": 3210,
   "year": "2019-20",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2020-21' 1`] = `
 {
-  "hash": "f4adc67fad20",
-  "rows": 3160,
+  "hash": "fe5e36c579d0",
+  "rows": 3168,
   "year": "2020-21",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2021-22' 1`] = `
 {
-  "hash": "84fd0d3c7bae",
-  "rows": 3764,
+  "hash": "4471391fd7ed",
+  "rows": 3773,
   "year": "2021-22",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2022-23' 1`] = `
 {
-  "hash": "71ce24cca3ac",
-  "rows": 3908,
+  "hash": "33d1266170b2",
+  "rows": 3916,
   "year": "2022-23",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2023-24' 1`] = `
 {
-  "hash": "960cfdedfae2",
-  "rows": 3910,
+  "hash": "a10f56fa90ae",
+  "rows": 3916,
   "year": "2023-24",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2024-25' 1`] = `
 {
-  "hash": "77ec216070c7",
-  "rows": 3901,
+  "hash": "28a07ccaa6cb",
+  "rows": 3908,
   "year": "2024-25",
 }
 `;
 
 exports[`saved checks > stay on the same rules in '2025-26' 1`] = `
 {
-  "hash": "36893adebf0f",
-  "rows": 3930,
+  "hash": "8fcc203fad4e",
+  "rows": 3937,
   "year": "2025-26",
 }
 `;
