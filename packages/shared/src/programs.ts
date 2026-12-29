@@ -1675,7 +1675,11 @@ function tokenize(text: string): Token[] {
 
     const pool = matchPool(rest, buffer.length === 0 && inOptionList(tokens));
     if (pool) {
-      if (openAmount || poolSubjects(pool.pool).length > 0) {
+      // Approval and content qualify the entire option. A bare subject
+      // beside a text option would award credit without the required check.
+      if (/^ (?:approved by|with (?:permission|[a-z -]+ content))\b/i.test(rest.slice(pool.len))) {
+        addWord(pool.pool.description);
+      } else if (openAmount || poolSubjects(pool.pool).length > 0) {
         flush();
         pushPool(pool.pool);
       } else {
@@ -4305,6 +4309,11 @@ function resolveExclusions(clauses: ProgramClause[]): void {
         if (previous && /this requirement/i.test(match[0])) {
           local.set(previous, new Set([...(local.get(previous) ?? []), ...codes]));
         }
+        if (/CR\/NCR final (?:mark|grade)/i.test(match[0])) {
+          // The transcript supplied to the planner carries no grading mode.
+          clause.advisory = false;
+          clause.req = { kind: "text", text: clause.text };
+        }
       }
     }
     for (const match of text.matchAll(PROGRAM_BAN_RE)) {
@@ -4809,6 +4818,8 @@ function listsBelow(clauses: ProgramClause[], rule: ProgramClause): NamedList | 
  * change nothing about which courses count. */
 function plainListRule(text: string): string {
   return text
+    .replace(PREREQUISITE_NOTES_RE, "")
+    .replace(/of which ([\d.]+ credits?) must be from List 0$/i, "including $1 from List 0")
     .replace(/\s*\bUp to (?:an? |one )?[\d.]+ credits? can be used from [A-Z]{3}\d{3}[HY]\d, based on [^.]*\bapproved by department\./g, "")
     .replace(new RegExp(`\\s*\\bStudents must complete ${COURSE_CODE_SOURCE}(?: and ${COURSE_CODE_SOURCE})* before taking any [^.]*\\.?$`), "")
     .replace(/\s*\bStudents who want to [^.]* should take .*$/, "")
@@ -5344,6 +5355,7 @@ function parsePickedOptions(text: string): ProgramReq | null {
   return null;
 }
 
+const PREREQUISITE_NOTES_RE = /\*+ Notes? \*+ .*?\bprerequisites\b.*$/i;
 const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are )?(?:(?:strongly|highly) )?recommended\.?\s*[)\]]/gi;
 
 // Title case alone is insufficient. A capitalized condition still matters.
@@ -5360,6 +5372,10 @@ const TITLE_AFTER_CODE_RE = new RegExp(
  * "(CHM151Y1 strongly recommended)/(CHM135H1 and CHM136H1)". */
 function dropRecommended(text: string): string {
   text = text
+    // Advice about preparation and enrolment is outside the preceding list.
+    .replace(PREREQUISITE_NOTES_RE, "")
+    .replace(/\s+Note: Students who wish to [^.]* should take .*?\bprerequisite for\b.*$/i, "")
+    .replace(/\s+Note: Students enrolled in [^.]* cannot enroll in more than [\d.]+ [A-Z]{3}[A-D]-level courses\.?$/i, "")
     // A heading glued to the end of a course list. Leave a heading with its
     // own amount or any other condition intact.
     .replace(/(?<=[.)])\s+(?:First Year )?[A-Z]{3,4}\d{2,3}[HY]\d is recommended but not required\.?$/i, "")
@@ -5547,8 +5563,20 @@ function reparseClause(text: string): ProgramReq | null {
     if (department) {
       const check: ProgramReq = { kind: "text", text: department[1]! };
       markAsSubset(check);
-      const body = reparseClause(trimmed.replace(" " + check.text, ""));
-      if (body) return combine("allOf", [body, check]);
+      const included = trimmed.match(/\. Note: (?:that )?this includes [^()]+ courses \(([^()]+)\)\.?$/i);
+      const body = reparseClause(trimmed.slice(0, included?.index).replace(" " + check.text, ""));
+      if (body) {
+        const general = combine("allOf", [body, check]);
+        if (!included) return general;
+        const codes = extractCourseCodes(included[1]!);
+        const credits = creditsForReq(body);
+        if (!credits || !codes.length || codes.some((code) => !requirementAccepts(body, code)) ||
+            !new RegExp("^" + CODE_LIST_SOURCE + "$").test(included[1]!.trim())) {
+          return general;
+        }
+        const from = codes.map((code): ProgramReq => ({ kind: "course", code }));
+        return combine("oneOf", [{ kind: "chooseCredits", credits, from }, general]);
+      }
     }
     // A remark to the student after a complete rule asks for nothing more. Keep
     // it with the options: it may allow courses the rule itself doesn't.
