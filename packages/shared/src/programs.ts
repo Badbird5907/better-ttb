@@ -575,6 +575,33 @@ function normalizeCreditUnits(text: string): string {
   );
 }
 
+/** Two half courses and the year course that covers both, in one subject:
+ * "(MAT148H1, MAT149H1/ MAT137Y1)". The slash would only offer the year course
+ * in place of the second half. */
+const PAIR_OR_YEAR_RE =
+  /\(\s*(([A-Z]{3,4})\d{2,3}H\d)\s*,\s*(\2\d{2,3}H\d)\s*\/\s*(\2\d{2,3}Y\d)\s*(?:\)|(?=;))/g;
+/** The same without brackets, which only first-year courses use:
+ * "Computer Programming: CSC108H1, CSC148H1/ CSC110Y1". */
+const FIRST_YEAR_PAIR_RE =
+  /(?<=^|[:;]|\bfrom)\s*(([A-Z]{3})1\d\dH\d)\s*,\s*(\2(1\d\d)H\d)\s*\/\s*(\2(?!\4)1\d\dY\d)\s*(?=;|$)/g;
+/** "ECO101H1 and ECO102H1 or ECO105Y1", "SLA107Y1/ SLA117H1 and SLA118H1". */
+const HALVES_OR_YEAR_RE =
+  /\b(([A-Z]{3})1\d{2}H\d)\s+(?:and|&)\s+(\2\d{3}H\d)\s*(\/|\bor\b)\s*(?=\2\d{3}Y\d)/g;
+const YEAR_OR_HALVES_RE =
+  /\b(([A-Z]{3})\d{3}Y\d\s*(?:\/|\bor\b)(?:\s*\2\d{3}[HY]\d\s*(?:\/|\bor\b))*)\s*(\2\d{3}H\d)\s+(?:and|&)\s+(\2\d{3}H\d)/g;
+
+/**
+ * Regroups wordings the grammar would misread. Only the parse uses the result:
+ * the clause keeps the calendar's own text.
+ */
+function regroupOptions(text: string): string {
+  return text
+    .replace(PAIR_OR_YEAR_RE, "(($1, $3)/ $4)")
+    .replace(FIRST_YEAR_PAIR_RE, " ($1, $3)/ $5")
+    .replace(HALVES_OR_YEAR_RE, "($1 and $3) $4 ")
+    .replace(YEAR_OR_HALVES_RE, "$1 ($3 and $4)");
+}
+
 /** A Notes list can mix program requirements with advice and exceptions. */
 function classifyNote(text: string, hasCourses: boolean): "advisory" | "manual" | "required" {
   // A qualification on a later, optional alternative does not make the
@@ -2802,7 +2829,7 @@ const LIST_BELOW_RE = new RegExp(
 );
 
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = normalizeCreditUnits(text.trim())
+  const trimmed = regroupOptions(normalizeCreditUnits(text.trim()))
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     .replace(/^(?:(?:certificate|(?:academic )?program) requirements )?students must complete (?:a total of )?(?=[\d.]+ credits? (?:at|in|from)\b)/i, "")
     // A permission-only alternative does not create another credit target.
