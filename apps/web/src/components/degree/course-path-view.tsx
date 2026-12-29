@@ -7,7 +7,7 @@ import { formatCredits } from "@/lib/credits";
 import { EligibilitySummary, StatusBadge } from "@/components/course/eligibility-summary";
 import { RequisiteNotes, RequisiteSection, RequisiteView } from "@/components/course/requisite-view";
 import {
-  appliesTo, audienceLabel, checkCourse, courseEvidence, pathOffering,
+  appliesTo, audienceLabel, checkCourse, courseEvidence, hasExplicitTiming, pathOffering,
   ruleStatus, SECTION_LABELS, type CourseCheck, type RuleCheck,
 } from "@/components/course/rule-view";
 import type { CreditsNode, ReqNode } from "@/lib/requisites/ast";
@@ -237,7 +237,7 @@ function BeforeZone({ check, onOpenCourse }: PathProps) {
                     {summary.unverified > 0 && ` · ${summary.unverified} unverified`}
                   </p>
                 )}
-                {!prior && rows.length > 0 && (
+                {!prior && rows.length > 0 && !rows.some(({ node }) => hasExplicitTiming(node)) && (
                   <p className="text-xs font-medium text-muted-foreground">Complete beforehand or take together</p>
                 )}
                 <RequirementList rows={rows} numbered={prior} depth={prior ? 0 : MAX_EXPAND_DEPTH} visited={visited} />
@@ -424,7 +424,7 @@ function OptionView({
           code={node.code}
           minGrade={node.minGrade}
           eligibility={status}
-          annotation={courseEvidence(node.code, context, status)}
+          annotation={courseEvidence(node.code, context, status, node.timing)}
           graph={graph}
           onOpenCourse={onOpenCourse}
           expandable={expandable}

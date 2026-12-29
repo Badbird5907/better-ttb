@@ -1,5 +1,6 @@
 import type { Course } from "@better-ttb/shared";
 
+import { admissionNote, type AdmissionNote } from "./admission-notes";
 import type { RequisiteKind } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
 import { splitSentences } from "./statements";
@@ -49,10 +50,12 @@ export function offeringNotes(course: Course) {
   const info = course.cmCourseInfo;
   const extra = { prereq: empty(), coreq: empty(), recprep: empty() };
   const alongside = new Map<string, string>();
+  const concurrentOnly = new Set<string>();
+  const admissions: AdmissionNote[] = [];
   const mandatory: string[] = [];
   const alternatives: string[] = [];
   const notes = [typeof info?.note === "string" ? info.note : "", ...(course.notes ?? []).map((note) => note.content)];
-  const result = { ...extra, mandatory, alternatives, alongside };
+  const result = { ...extra, mandatory, alternatives, alongside, concurrentOnly, admissions };
   // A corequisite can explicitly permit taking that same prerequisite alongside.
   for (const line of htmlToLines(info?.corequisitesText)) {
     const sameTerm = line.match(SAME_TERM);
@@ -112,10 +115,15 @@ export function offeringNotes(course: Course) {
         const mustComplete = sentence.match(MUST_COMPLETE);
         const coreq = sentence.match(COREQUISITE);
         const concurrent = sentence.match(ALONGSIDE);
-        if (mustComplete && !mustComplete[1]!.includes(course.code)) {
+        const admission = admissionNote(sentence, course.code, original.prereq);
+        if (admission) {
+          admissions.push(admission);
+          extra.prereq.source.push(sentence);
+        } else if (mustComplete && !mustComplete[1]!.includes(course.code)) {
           add("prereq", mustComplete[1]!, sentence);
         } else if (coreq) {
           add("coreq", "one of " + coreq[1], sentence);
+          for (const code of coreq[1]!.match(new RegExp(CODE, "g")) ?? []) concurrentOnly.add(code);
         } else if (concurrent && original.prereq.includes(concurrent[1]!)) {
           alongside.set(concurrent[1]!, sentence);
           extra.prereq.source.push(sentence);
