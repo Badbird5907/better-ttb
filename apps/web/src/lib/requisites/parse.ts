@@ -122,6 +122,11 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
   for (const { text: grades } of of("grades")) root = applyGrades(root, parseRule(grades));
   for (const { code, after } of of("dropped")) if (root) root = dropCourse(root, code, after);
 
+  for (const note of of("alongside")) {
+    if (root) root = mapCourses(root, (course) => course.code === note.code
+      ? { type: "or", children: [course, text(note)] }
+      : course);
+  }
   for (const note of [...of("concurrent"), ...of("substitute")]) {
     if (root) root = applyCourseNote(root, note);
   }

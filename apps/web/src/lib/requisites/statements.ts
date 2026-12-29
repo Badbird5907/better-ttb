@@ -20,6 +20,8 @@ export type Statement =
   | { kind: "otherwise"; text: string }
   /** An extra rule that only applies to `audience`. */
   | { kind: "onlyFor"; audience: string; text: string }
+  /** A course that may be taken alongside instead of beforehand. */
+  | { kind: "alongside"; code: string; text: string }
   /** A course that triggers an additional concurrent enrolment requirement. */
   | { kind: "concurrent"; code: string; text: string }
   /** A replacement for one course, available only to the named students. */
@@ -145,7 +147,7 @@ export function readStatements(lines: readonly string[], source?: RequisiteKind)
     if (!text) statements.push(...NOTHING_REQUIRED);
     for (const remark of remarks) {
       statements.push({ kind: "note", text: remark });
-      if (NOTE.test(remark)) statements.push(...courseNotes(remark.replace(NOTE, "").trim()));
+      statements.push(...courseNotes(remark.replace(NOTE, "").trim()));
     }
     if (note) {
       statements.push({ kind: "note", text: note[2]!.replace(/\.\s*$/, "") });
@@ -176,6 +178,11 @@ const REQUIRED_WITHOUT = new RegExp(
   `^students (?:that|who) (?:did not take|have not completed) (${CODE}(?: (?:&|and) ${CODE})*) (?:would be required to|must) (.+)$`,
   "i",
 );
+const ALONGSIDE = new RegExp(
+  `^(${CODE}) (?:(?:can|may) be )?taken (?:concurrently(?: or previously)?|as a co-?requisite)\\.?$`,
+  "i",
+);
+const MAY_TAKE = new RegExp(`^students may take (${CODE}) alongside this course\\b`, "i");
 const CONCURRENT = new RegExp(
   `^students who have completed (${CODE}) must enrol in (.+?) concurrently with ${CODE},? if they have not already completed\\b`,
   "i",
@@ -190,6 +197,9 @@ function courseNotes(sentence: string): Statement[] {
     // The named courses waive this condition, not the preparation itself.
     return [{ kind: "rule", text: `(${without[1]}) or ${protectProse(without[2]!)}` }];
   }
+
+  const alongside = sentence.match(ALONGSIDE) ?? sentence.match(MAY_TAKE);
+  if (alongside) return [{ kind: "alongside", code: alongside[1]!, text: sentence }];
 
   const concurrent = sentence.match(CONCURRENT);
   if (concurrent && isPlainList(concurrent[2]!)) {

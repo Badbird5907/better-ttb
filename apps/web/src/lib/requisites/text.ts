@@ -105,6 +105,11 @@ const FINAL_CHOICE = new RegExp(
   "gi",
 );
 
+// A permission route is for concurrent registration in the whole group.
+// Asking for prior completion of its courses would make the route useless.
+const CONCURRENT_GROUP = new RegExp(`\\[(${CODE_LIST} as co-?requisites? with permission)\\]`, "gi");
+const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken )?concurrently)\\.?$`, "gi");
+
 /**
  * Rewrites bracket shorthand into the plain list form the parser reads:
  * alternatives in brackets, renamed courses, and a slash or bracket that the
@@ -113,6 +118,8 @@ const FINAL_CHOICE = new RegExp(
 export function regroupBrackets(text: string): string {
   return (
     separateFullYear(groupNumberedOptions(repairOptions(text))).replace(FINAL_CHOICE, "$1, $2")
+      .replace(CONCURRENT_GROUP, (_group, body: string) => `[${protectProse(body)}]`)
+      .replace(CONCURRENT_LIST, (_list, join: string, body: string) => join + protectProse(body))
       // "LIN104H5 (formerly LIN208H5)": either code counts
       .replace(new RegExp(`\\(\\s*formerly\\s+(${CODE})\\s*\\)`, "gi"), "/ $1")
       // "4.0 ENG credits (including ENG202H1, ENG203H1)" also needs those two

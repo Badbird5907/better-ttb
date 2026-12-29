@@ -253,3 +253,48 @@ describe("conditions on a course option", () => {
     expect(status(plain, "", "coreq")).toBe("unknown");
   });
 });
+
+describe("courses allowed alongside a prerequisite", () => {
+  it.each([
+    ["CITB01H3", ""],
+    ["CITB04H3", " or [any 4.0 credits and enrolment in Minor Program in Urban Public Policy and Governance]"],
+  ])("keeps %s's concurrent option subject to permission", (_course, extra) => {
+    const text = "[CITA01H3 and CITA02H3] or [CITA01H3 and CITA02H3 as co-requisites with permission]" + extra;
+    expect(status(text, "")).toBe("unknown");
+    expect(status(text, "CITA01H3")).toBe("unknown");
+    expect(status(text, "CITA01H3 CITA02H3")).toBe("met");
+    expect(JSON.stringify(parseRequisite(text).root)).toContain("as co-requisites with permission");
+    expect(parseRequisite(text).ruleCodes).toEqual(["CITA01H3", "CITA02H3"]);
+  });
+
+  it.each([
+    ["MAT363H1", "MAT224H1/ MAT247H1, MAT237Y1/ MAT257Y1 (MAT257Y1 can be taken concurrently)", "MAT224H1", "MAT257Y1"],
+    ["STA255H1", "STA220H1/ ECO220Y1 (note: ECO220Y1 may be taken as a co-requisite)/ STAB22H3; MAT133Y1 (70%)/ MAT137Y1",
+      "MAT137Y1", "ECO220Y1"],
+    ["EDS388H5", "EDS200H5 and EDS210H5 and EDS220H5 and EDS300H5 (may be taken as a co-requisite).",
+      "EDS200H5 EDS210H5 EDS220H5", "EDS300H5"],
+  ])("leaves only the named course open for %s", (_course, text, required, alongside) => {
+    expect(status(text, required)).toBe("unknown");
+    expect(status(text, `${required} ${alongside}`)).toBe("met");
+    expect(status(text, alongside)).toBe("unmet");
+    expect(status(text, "")).toBe("unmet");
+    expect(parseRequisite(text).ruleCodes).toContain(alongside);
+  });
+
+  it("honours CIV501H1's alongside note but still accepts either completed course", () => {
+    const text = "CIV375H1/CIV575H1; Note: Students may take CIV575H1 alongside this course to fulfill the pre-requisite.";
+    expect(status(text, "")).toBe("unknown");
+    expect(status(text, "CIV575H1")).toBe("met");
+    expect(status(text, "CIV375H1")).toBe("met");
+    expect(status("CIV375H1/CIV575H1", "")).toBe("unmet");
+  });
+
+  it("distinguishes timing advice for CSB330H1, CSB350H1 and BIO255H1", () => {
+    const choices = "BCH311H1/ CSB349H1/ MGY311Y1";
+    expect(status(choices + " taken concurrently", "", "recprep")).toBe("unknown");
+    expect(status("BIO251H1; " + choices + " concurrently", "", "recprep")).toBe("unmet");
+    expect(status("BIO251H1; " + choices + " concurrently", "BIO251H1", "recprep")).toBe("unknown");
+    expect(status("BCH210H1 (taken concurrently or previously)", "BCH210H1", "recprep")).toBe("met");
+    expect(status("BCH210H1 (taken concurrently or previously)", "", "recprep")).toBe("unknown");
+  });
+});
