@@ -79,6 +79,11 @@ const ADVICE =
 const CONDITION =
   /\b(?:must|required?|requires|need(?:s|ed)?|permission|approval|consent|restricted|only|limited\s+to|minimum|at\s+least|application|invitation|never|commitment|mandatory|acceptance|cannot)\b/i;
 
+// "Further prerequisites vary from year to year, consult the department." and
+// "Students are required to take a diagnostic test" are more than advice.
+const MORE_REQUIRED =
+  /^(?:(?:further|possible\s+additional)\s+(?:[\w-]+\s+)?prerequisites|students\s+are\s+required\s+to)\b/i;
+
 /** A verb after the courses means the sentence talks about them, not lists them. */
 const TALKS_ABOUT = /\b(?:may|can|will|would|should|do|does|must|is|are)\b/i;
 
@@ -303,6 +308,7 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
   if (startsRule(rule) && !talksAboutCourses(rule)) {
     return [{ kind: "rule", text: rule }];
   }
+  if (MORE_REQUIRED.test(text)) return [{ kind: "condition", text }];
   if (ADVICE.test(text)) return [{ kind: "note", text }];
   return [{ kind: CONDITION.test(text) ? "condition" : "note", text }];
 }

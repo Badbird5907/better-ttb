@@ -63,7 +63,7 @@ const UNKNOWN_WORD =
 
 const LINK = new RegExp(
   "^(?:\\s*,(?=\\s*at\\s))?\\s*(?:(?:(?:must|needs?\\s+to|to)\\s+be|is|are|selected|taken|chosen" +
-    "|in|of|on|from|for|at|within|the|an?|any|either|level|total|additional|other|further)\\s+)*",
+    "|offered\\s+under|in|of|on|from|for|at|within|the|an?|any|either|level|total|additional|other|further)\\s+)*",
 );
 const LEVEL_JOIN = "\\s*-?\\s*(?:[Ll]evels?\\s*)?(?:,\\s*(?:and|or)?|/|-|\u2013|and\\b|or\\b)\\s*-?\\s*";
 const OR_HIGHER = "(?:\\s+or\\s+(?:higher|above|up)\\b)?";
@@ -82,7 +82,7 @@ const SUBJECT_ITEM = `(?:${SUBJECT}|\\(${SUBJECT}\\))`;
 const SUBJECT_LIST = `${SUBJECT_ITEM}(?:\\s*(?:/|,\\s*(?:and/or\\b|or\\b)?|and/or\\b|or\\b)\\s*${SUBJECT_ITEM})*`;
 const SUBJECTS = new RegExp(`^(?:\\(${SUBJECT_LIST}\\)|\\[${SUBJECT_LIST}\\]|${SUBJECT_LIST})`);
 
-const FILLER = /^(?:courses?|credits?)(?![A-Za-z])|^completed\b/;
+const FILLER = /^(?:courses?(?:\s+codes?)?|credits?)(?![A-Za-z])|^completed\b/;
 const ANY_FIELD =
   /^\s*(?:\(\s*in\s+any\s+field\s*\)|in\s+any\s+(?:field|subject|discipline)\b|towards?\s+(?:their|the|a)\s+degree\b)/i;
 const WITHOUT = "(?:excluding|except(?:\\s+for)?|other\\s+than|but\\s+not)\\s+";

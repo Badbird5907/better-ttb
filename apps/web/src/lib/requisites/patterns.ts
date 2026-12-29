@@ -8,7 +8,7 @@ import { matchCredits } from "./credits";
 
 export const COURSE_START = new RegExp(`^${CODE}`);
 export const COURSE_OR_GROUP = new RegExp(`^(?:${CODE}|[([])`);
-export const QUANTIFIER = /^(?:at least )?(one|two|three|four|1|2|3|4)\s+of\b(?!\s+(?:which|these|those)\b)(?:\s+the\s+following(?:\s+(?:[\w-]+\s+)?courses?)?(?:\s+(?:is|are)\s+required)?\s*:?)?/i;
+export const QUANTIFIER = /^(?:at least )?(one|two|three|four|1|2|3|4)\s+of\b(?:\s+either\b)?(?!\s+(?:which|these|those)\b)(?:\s+the\s+following(?:\s+(?:[\w-]+\s+)?courses?)?(?:\s+(?:is|are)\s+required)?\s*:?)?/i;
 
 /** "any of the following:" introduces a list of alternatives. */
 export const ANY_OF_MARKER = /^(?:from\s+)?any(?:\s+one)?\s+of(?:\s+the\s+following(?:\s+[\w-]+\s+courses)?)?\s*:?/i;

@@ -62,6 +62,7 @@ describe("subjects and levels", () => {
     ["LIN409H1", "1.0 credit at the 300/400- level in LIN/JAL/JFL", "LIN301H1 JAL401H1", "LIN301H1 JAL201H1"],
     ["MUN371H1", "Completion of 1.0 credit from MUN, PPG, PCJ, CAS, EUR and/or AMS courses at the 200+ levels.", "PPG301H1 PPG302H1", "PPG301H1 PPG101H1"],
     ["ANT354H1", "0.5 credit of any 200-level course in ANT, GGR, HIS, POL, or SOC", "SOC201H1", "SOC101H1"],
+    ["NMC414H1", "0.5 credit 200- or 300- level course offered under an NMC, CLA, or ARH course code", "CLA201H1", "CLA101H1 HIS201H1"],
     ["POLC78H3", "2.0 credits in POL, PPG, or IDS courses", "POLA01H3 PPGA01H3 IDSA01H3 POLB01H3", "POLA01H3 PPGA01H3 HISA01H3 HISB01H3"],
   ])("reads the level and subjects in either order in %s's %s", (_course, raw, enough, short) => {
     check(raw, enough, short);
@@ -155,6 +156,15 @@ describe("wording around a total", () => {
     expect(status("1.0 ENG credit or any 4.0 credits", "ENG110Y1")).toBe("met");
     expect(status("1.0 ENG credit or any 4.0 credits", credits(4))).toBe("met");
     expect(status("1.0 ENG credit or any 4.0 credits", `ENG110H1 ${credits(3)}`)).toBe("unmet");
+  });
+
+  it.each([
+    ["ANT390H1", "4.0 credits. Further prerequisites vary from year to year, consult the department."],
+    ["MAT482H1", "4.0 credits. Possible additional topic-specific prerequisites."],
+    ["CTLA01H3", "4.0 credits. Students are required to take a diagnostic test of academic English skills in advance of the first day of class."],
+  ])("asks for a check of what %s needs besides its credits", (_course, raw) => {
+    expect(status(raw, credits(4))).toBe("unknown");
+    expect(status(raw, credits(3))).toBe("unmet");
   });
 
   it("reads maximums and ranges", () => {
@@ -288,6 +298,12 @@ describe("one of and two of", () => {
   it("reads the courses after NMC465H1's one of the following", () => {
     const raw = "9.0 credits, including one of the following: ARH312Y1, NMC260H1, NMC262H1.";
     check(raw, `NMC260H1 ${credits(9)}`, credits(9));
+  });
+
+  it("reads COG344H1's one of either", () => {
+    const raw = "COG250Y1 and one of either LIN232H1/LIN241H1 or JLP315H1/JLP374H1.";
+    check(raw, "COG250Y1 JLP374H1", "COG250Y1");
+    expect(parseRequisite(raw).confidence).toBe("full");
   });
 
   it("counts two of the courses in CSB427H1's slash list", () => {
