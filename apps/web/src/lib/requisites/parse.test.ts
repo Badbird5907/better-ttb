@@ -137,15 +137,22 @@ describe("parseRequisite", () => {
     );
   });
 
-  it.each([
-    "(1.0 credit from LIN228H1, LIN229H1, COG250Y1)/CSC148H1",
-    "[1.0 credit from LIN228H1, LIN229H1, COG250Y1 (with permission)] or CSC148H1",
-  ])("keeps alternatives outside an ambiguous credit list in %s", (raw) => {
-    const { root, confidence } = parseRequisite(raw);
+  it("keeps alternatives outside a bracketed credit list", () => {
+    const { root, confidence } = parseRequisite("(1.0 credit from LIN228H1, LIN229H1, COG250Y1)/CSC148H1");
+    expect(confidence).toBe("full");
+    expect(evaluateReq(root, { CSC148H1: null })).toBe("met");
+    expect(evaluateReq(root, { COG250Y1: null })).toBe("met");
+    expect(evaluateReq(root, { LIN228H1: null })).toBe("unmet");
+  });
+
+  it("keeps alternatives outside a credit list that is only partly readable", () => {
+    const { root, confidence } = parseRequisite(
+      "[1.0 credit from LIN228H1, LIN229H1, COG250Y1 (with permission)] or CSC148H1",
+    );
     expect(confidence).toBe("partial");
     expect(evaluateReq(root, { CSC148H1: null })).toBe("met");
     expect(evaluateReq(root, { COG250Y1: null })).toBe("unknown");
-    expect(evaluateReq(root, {})).toBe("unknown");
+    expect(evaluateReq(root, {})).toBe("unmet");
   });
 
   it("does not allow one slash option to bypass a credit minimum", () => {
@@ -155,13 +162,12 @@ describe("parseRequisite", () => {
     expect(evaluateReq(root, { HIS241H1: null, HIS244H1: null })).toBe("met");
   });
 
-  it.each([
-    "1.0 credit from LIN228H1, LIN229H1, COG250Y1",
-    "1.0 credit from WRR103H1/WRR104H1, WRR201H1, WRR203H1",
-  ])("does not claim full coverage for %s", (raw) => {
-    const result = parseRequisite(raw);
-    expect(result.confidence).not.toBe("full");
-    expect(evaluateReq(result.root, {})).toBe("unknown");
+  it("adds up credits when a list mixes half and full courses", () => {
+    const { root, confidence } = parseRequisite("1.0 credit from LIN228H1, LIN229H1, COG250Y1");
+    expect(confidence).toBe("full");
+    expect(evaluateReq(root, { COG250Y1: null })).toBe("met");
+    expect(evaluateReq(root, { LIN228H1: null, LIN229H1: null })).toBe("met");
+    expect(evaluateReq(root, { LIN228H1: null })).toBe("unmet");
   });
 
   it("checks a credit total but leaves the coordinator's permission to the student", () => {
@@ -374,7 +380,7 @@ describe("parseRequisite", () => {
 
     expect(result.root?.type).toBe("and");
 
-    // The 8 "following" courses should appear under an OR, never an AND of all 8.
+    // The 8 "following" courses should appear as one choice, never an AND of all 8.
     const followingCodes = [
       "MAT135H1",
       "MAT136H1",
@@ -385,8 +391,8 @@ describe("parseRequisite", () => {
       "PHY151H1",
       "PHY152H1",
     ];
-    const or = findNode(result.root, (node) => {
-      if (node.type !== "or") {
+    const choice = findNode(result.root, (node) => {
+      if (node.type !== "nOf") {
         return false;
       }
 
@@ -394,7 +400,7 @@ describe("parseRequisite", () => {
       return followingCodes.every((code) => codes.includes(code));
     });
 
-    expect(or).not.toBeNull();
+    expect(choice).not.toBeNull();
     followingCodes.forEach((code) => expect(result.courseCodes).toContain(code));
   });
 

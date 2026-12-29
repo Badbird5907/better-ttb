@@ -1,7 +1,8 @@
 import type { SectionCode } from "@better-ttb/shared";
 
 import { groupLabel, isGroupNode, type ReqNode } from "@/lib/requisites/ast";
-import { descendants, type RequisiteGraph } from "@/lib/requisites/graph";
+import type { CreditWeights } from "@/lib/requisites/credits";
+import { creditWeights, descendants, type RequisiteGraph } from "@/lib/requisites/graph";
 import {
   evaluateReq,
   type CompletedCourses,
@@ -75,12 +76,13 @@ export function rowOptions(node: ReqNode): ReqNode[] | null {
 export function summarizeRows(
   rows: readonly RequirementRow[],
   completed: CompletedCourses,
+  weights?: CreditWeights,
 ): { total: number; satisfied: number; unverified: number } {
   let satisfied = 0;
   let unverified = 0;
 
   for (const row of rows) {
-    const status = evaluateReq(row.node, completed);
+    const status = evaluateReq(row.node, completed, weights);
     if (status === "unknown") unverified += 1;
     if (status === "met") satisfied += 1;
   }
@@ -203,13 +205,14 @@ export function computeUnlockedCourses(
 
   const hasTerm = Object.keys(withTerm).length > Object.keys(withFocus).length;
 
+  const weights = creditWeights(graph);
   const unlocked: UnlockedCourse[] = [];
 
   for (const dependent of dependents) {
     const node = graph.nodes.get(dependent);
     const root = node?.requisites.prereq?.root ?? null;
-    const before: ReqStatus = evaluateReq(root, completed);
-    const after: ReqStatus = evaluateReq(root, withFocus);
+    const before: ReqStatus = evaluateReq(root, completed, weights);
+    const after: ReqStatus = evaluateReq(root, withFocus, weights);
 
     unlocked.push({
       code: dependent,
@@ -220,7 +223,7 @@ export function computeUnlockedCourses(
           ? "ready"
           : after === "met"
             ? "readyAfter"
-            : hasTerm && evaluateReq(root, withTerm) === "met"
+            : hasTerm && evaluateReq(root, withTerm, weights) === "met"
               ? "readyAfterTerm"
               : "blocked",
     });

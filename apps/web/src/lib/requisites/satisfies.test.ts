@@ -71,9 +71,13 @@ describe("credit prerequisites", () => {
   });
 
   it("never treats a list target or a partially recognized rule as unrestricted credits", () => {
-    expect(status("1.0 credit from any of the following: CSC148H1, CSC207H1", completed)).toBe("unknown");
+    expect(status("1.0 credit from any of the following: CSC148H1, CSC207H1", completed)).toBe("unmet");
+    expect(status("1.0 credit from any of the following: CSC148H1, CSC207H1", { ...completed, CSC207H1: null })).toBe(
+      "met",
+    );
     expect(status("0.5 credit in CSC with a minimum grade of 75%", completed)).toBe("unknown");
-    expect(status("4.0 credits including an approved internship", completed)).toBe("unknown");
+    expect(status("2.5 credits including an approved internship", completed)).toBe("unknown");
+    expect(status("4.0 credits including an approved internship", completed)).toBe("unmet");
   });
 });
 

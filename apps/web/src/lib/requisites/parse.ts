@@ -1,3 +1,5 @@
+import { courseCreditWeight } from "@better-ttb/shared";
+
 import {
   collectCourseCodes,
   containsStructuralLeaf,
@@ -10,8 +12,9 @@ import {
   type ReqNode,
   type RequisiteContext,
 } from "./ast";
-import { canEvaluateCredits } from "./credits";
-import { CODE, EQUIVALENT, withoutUnaskedCourses } from "./patterns";
+import { CODE } from "./codes";
+import { canEvaluateCredits, INCLUDING, rulesUsingCredits } from "./credits";
+import { EQUIVALENT, withoutUnaskedCourses } from "./patterns";
 import { readStatements, type Statement } from "./statements";
 import { htmlToLines, regroupBrackets } from "./text";
 import { tokenize, type Token } from "./tokens";
@@ -48,7 +51,8 @@ function computeParsedRequisite(
     const rules = statements.flatMap((statement) => (isNote(statement) ? [] : [statement.text]));
     const ruleCodes = scanCourseCodes(withoutUnaskedCourses(rules.join(" ")));
     const requirement = combineStatements(statements);
-    const root = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
+    const own = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
+    const root = own && withRulesBeside(own);
     // Notes that name courses but no rule may still hide one.
     const onlyNotes = statements.every((statement) => statement.kind === "note");
     const confidence =
@@ -194,10 +198,35 @@ function withoutCourse(root: ReqNode | null, code: string): ReqNode | null {
   );
 }
 
-/** Parses one rule. Text whose brackets do not match stays as written. */
+/**
+ * Tells each credit amount which rules it has to share courses with. In
+ * "LIN101H1, and 1.0 credit in LIN" the LIN101H1 may not count twice.
+ */
+function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqNode {
+  if (node.type === "credits") {
+    const besides = rulesUsingCredits(node, siblings);
+    return besides.length > 0 ? { ...node, besides } : node;
+  }
+  if (!isGroupNode(node)) return node;
+
+  const children = node.children.map((child) =>
+    withRulesBeside(
+      child,
+      node.type === "and" ? [...siblings, ...node.children.filter((other) => other !== child)] : siblings,
+    ),
+  );
+  return { ...node, children };
+}
+
+/** Parses one rule. Text whose brackets do not match stays as written, after any opening total. */
 function parseRule(text: string): ReqNode {
   const tokens = tokenize(regroupBrackets(text));
-  return bracketsBalanced(tokens) ? new Parser(tokens).parseSequence() : { type: "text", text };
+  if (bracketsBalanced(tokens)) return new Parser(tokens).parseSequence();
+
+  const [first] = tokens;
+  if (first?.kind !== "credits" || !first.includes) return { type: "text", text };
+  const rest = text.slice(text.indexOf(first.raw) + first.raw.length).replace(INCLUDING, "");
+  return { type: "and", children: [{ type: "credits", raw: first.raw, includes: true }, { type: "text", text: rest }] };
 }
 
 function bracketsBalanced(tokens: Token[]): boolean {
@@ -403,7 +432,9 @@ class Parser {
       if (!afterOr && (following === "credits" || following === "text")) break;
     }
 
-    return { type: "nOf", n, children };
+    // "two of A/B/C" counts the courses, as one group could never give two.
+    const [first] = children;
+    return { type: "nOf", n, children: n > children.length && first?.type === "or" ? first.children : children };
   }
 
   /** Items joined by "and" and "or" without brackets. */
@@ -468,17 +499,20 @@ class Parser {
     }
 
     if (token.kind === "creditList") {
+      const { credits, courses } = token;
+      const largest = Math.max(...courses.map(({ code }) => courseCreditWeight(code) ?? 0));
       return {
         type: "nOf",
-        n: token.n,
-        children: token.codes.map((code) => courseNode(code, token.minGrade)),
+        n: Math.ceil(credits / largest),
+        credits,
+        children: courses.map(({ code, minGrade }) => courseNode(code, minGrade)),
       };
     }
 
     if (token.kind === "credits") {
       // A quantity introducing a course list isn't an unrestricted total.
       if (this.peek()?.kind === "anyOf") return { type: "text", text: token.raw };
-      return { type: "credits", raw: token.raw };
+      return { type: "credits", raw: token.raw, ...(token.includes ? { includes: true } : {}) };
     }
 
     if (token.kind === "text") {
@@ -580,7 +614,7 @@ function normalize(node: ReqNode): ReqNode {
   if (node.type === "and") children = withoutLowerGrades(children);
 
   if (node.type === "nOf") {
-    return { type: "nOf", n: node.n, children };
+    return { ...node, children };
   }
 
   if (children.length === 0) {
@@ -645,7 +679,7 @@ function leafKey(node: ReqNode): string | null {
 }
 
 function containsUnknownCredits(node: ReqNode): boolean {
-  if (node.type === "credits") return !canEvaluateCredits(node.raw);
+  if (node.type === "credits") return !canEvaluateCredits(node);
   return isGroupNode(node) && node.children.some(containsUnknownCredits);
 }
 

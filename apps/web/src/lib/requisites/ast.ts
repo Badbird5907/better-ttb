@@ -1,10 +1,23 @@
+import { formatCredits } from "@/lib/credits";
+
+/** An amount of credit, e.g. "1.5 credits of 300+ level CSC courses". */
+export interface CreditsNode {
+  type: "credits";
+  raw: string;
+  /** Set for "3.0 credits in PHL, including ...". What stands beside it is part of the total. */
+  includes?: true;
+  /** Rules beside it whose courses do not clearly count here again. */
+  besides?: ReqNode[];
+}
+
 export type ReqNode =
   | { type: "course"; code: string; minGrade?: number } // minGrade = percent, e.g. 70
   // `label` names the students a branch is for, e.g. "For Specialist".
   | { type: "and"; children: ReqNode[]; label?: string }
   | { type: "or"; children: ReqNode[] }
-  | { type: "nOf"; n: number; children: ReqNode[] }
-  | { type: "credits"; raw: string } // e.g. "1.5 credits of 300+ level CSC courses"
+  // `credits` is set for "1.0 credit from A, B, C". `n` is then only the fewest courses it can take.
+  | { type: "nOf"; n: number; credits?: number; children: ReqNode[] }
+  | CreditsNode
   | { type: "text"; text: string }; // free-text leaf
 
 export type ParseConfidence = "full" | "partial" | "none";
@@ -115,10 +128,14 @@ export function containsStructuralLeaf(node: ReqNode | null): boolean {
   return isGroupNode(node) && node.children.some(containsStructuralLeaf);
 }
 
-/** "All of", "One of" or "2 of", after the students a labelled group is for. */
+/** "All of", "One of", "2 of" or "1.0 credit from", after the students a labelled group is for. */
 export function groupLabel(node: GroupNode): string {
   if (node.type === "or") return "One of";
-  if (node.type === "nOf") return `${node.n} of`;
+  if (node.type === "nOf") {
+    return node.credits === undefined
+      ? `${node.n} of`
+      : `${formatCredits(node.credits)} credit${node.credits > 1 ? "s" : ""} from`;
+  }
   if (node.label === undefined) return "All of";
   return node.children.length > 1 ? `${node.label}: all of` : node.label;
 }

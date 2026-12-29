@@ -121,6 +121,36 @@ describe("CoursePathView", () => {
     expect(unclear).toContain("1 unverified");
   });
 
+  it("counts a zero-credit work term as nothing earned", () => {
+    const initial = completedStore.useCompletedCoursesStore.getInitialState();
+    const courses = { INT300H1: null, HIS101Y1: null, LIN101H1: null };
+    const spy = vi.spyOn(completedStore, "useCompletedCoursesStore")
+      .mockImplementation((select) => select({ ...initial, courses }));
+    const render = (rule: string) =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <CoursePathView
+            code="CAS413H1"
+            courses={[
+              course("CAS413H1", "Asia and Globalization", rule),
+              { ...course("INT300H1", "Internship", null), maxCredit: 0 },
+            ]}
+          />
+        </TooltipProvider>,
+      );
+    try {
+      expect(render("2.0 credits")).toContain("1.5 earned");
+      expect(render("2.0 credits")).toContain("Prerequisites not met");
+      expect(render("1.5 credits")).toContain("Prerequisites met");
+      // The LIN101H1 that is named does not count again, so no total is shown.
+      const additional = render("LIN101H1, 0.5 additional LIN credit");
+      expect(additional).toContain("Not met");
+      expect(additional).not.toContain("earned");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("only says there are no prerequisites when the text says so", () => {
     const render = (code: string, rule: string) =>
       renderToStaticMarkup(

@@ -1,6 +1,7 @@
 import { courseCreditWeight } from "@better-ttb/shared";
 
-import { CODE, EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
+import { CODE } from "./codes";
+import { EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
 
 /** Turns calendar HTML into plain lines, with typing slips around codes repaired. */
 
@@ -39,6 +40,8 @@ function repairTypos(line: string): string {
       .replace(/\b([A-Z]{2})0(\d{3}[HY]\d)\b/g, "$1O$2")
       // MAT1MAT157Y1, a code started twice
       .replace(new RegExp(`\\b[A-Z]{3,4}\\d{1,2}(?=${CODE}\\b)`, "g"), "")
+      // DRE/ENG121H5, one number shared by two subjects
+      .replace(/(^|[\s([])([A-Z]{3})\/(?=[A-Z]{3}(\d{3}[HY]\d)\b)/g, "$1$2$3/")
       // WGS160Y1Y, a code with its session letter
       .replace(new RegExp(`(${CODE})[FSY]\\b`, "g"), "$1")
       // inCSC148H5 and CSC111H5)or(
@@ -46,6 +49,9 @@ function repairTypos(line: string): string {
       .replace(/([)\]])(and|or)(?=[\s([A-Z])/g, "$1 $2 ")
       // CHM361H5(UTM), where the code already names the campus
       .replace(new RegExp(`(${CODE})\\s?\\((?:UTM|UTSC|UTSG)\\)`, "g"), "$1")
+      // "1.0 VCCcredit" and "300//400 level"
+      .replace(/\b([A-Z]{3})(?=credits?\b)/g, "$1 ")
+      .replace(/\/\/(?=\d)/g, "/")
       // STAB22H3*, a footnote mark
       .replace(new RegExp(`(${CODE}|[)\\]])\\s?\\*+`, "g"), "$1")
       .replace(/\(pr (?=equivalent)/g, "(or ")
@@ -66,7 +72,11 @@ export function regroupBrackets(text: string): string {
       // "LIN104H5 (formerly LIN208H5)": either code counts
       .replace(new RegExp(`\\(\\s*formerly\\s+(${CODE})\\s*\\)`, "gi"), "/ $1")
       // "4.0 ENG credits (including ENG202H1, ENG203H1)" also needs those two
-      .replace(new RegExp(`\\s*\\(including\\s+(?=${CODE})`, "g"), ", (")
+      .replace(new RegExp(`\\s*([([])including\\s+(?=${CODE})`, "g"), ", including $1")
+      // "12.0 credits (including 1.0 EEB credit)", "5.5 credits (with at least 2.0 at the 300 level)"
+      .replace(/\s*\((including\s+\d[^()]*|with\s+at\s+least\s+\d[^()]*)\)/g, ", $1")
+      // "3.5 credits in PHL courses, including [PHLC10H3 and 0.5 credit at the C-level]"
+      .replace(/(credits in ([A-Z]{3}) courses, including \[.*\d credit at the [A-D]-level)\]/g, "$1 in $2]")
       // "PSY201H5 (or equivalent)", "MIE222H1, (or MSE120H1 and MSE222H1)"
       .replace(/(?<=[\d)\]]|credits?)\s*[,/]?\s*\(\s*or\s+([^()]*)\)/gi, (_whole, option: string) => {
         if (EVERY_EQUIVALENT.test(option)) return `, or ${protectProse(option)}`;

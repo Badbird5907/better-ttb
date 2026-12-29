@@ -1,9 +1,7 @@
-import { courseCreditWeight } from "@better-ttb/shared";
-
-import { CREDIT_HEAD } from "./credits";
+import { CODE } from "./codes";
+import { INCLUDING, matchCreditList, matchCredits, type CreditAmount, type CreditList } from "./credits";
 import {
   ANY_OF_MARKER,
-  CODE,
   leadInLength,
   COURSE_OR_GROUP,
   COURSE_START,
@@ -24,8 +22,8 @@ import {
 
 export type Token =
   | { kind: "course"; code: string; minGrade?: number }
-  | { kind: "credits"; raw: string }
-  | { kind: "creditList"; n: number; codes: string[]; minGrade?: number }
+  | { kind: "credits"; raw: string; includes?: true }
+  | { kind: "creditList"; credits: number; courses: CreditList["courses"] }
   | { kind: "text"; text: string }
   | { kind: "minGrade"; minGrade: number; wholeList: boolean }
   | { kind: "op"; value: ";" | "," | "/" }
@@ -62,7 +60,8 @@ const SEPARATE_CONDITION =
   /^(?:(?:an?|the|successful|last)\s+)*(?:permission|approval|consent|[ac]?gpa|minimum|enrol|application|admission)/i;
 
 const PROGRAM_CODE = /^(?:(?:and|or)\s+)?[A-Z]{5}\d{4}/;
-const NAMED_LIST = new RegExp(`^\\s+from:?\\s+(?:the following:?\\s+)?${CODE}`);
+// The start of a course list that may be too tangled to read as one.
+const NAMED_LIST = new RegExp(`^[^:;,()[\\]]{0,80}(?:\\b(?:from|in)|:)\\s*[([]*\\s*${CODE}`);
 
 export function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
@@ -121,7 +120,8 @@ function consumeItem(rest: string, tokens: Token[]): number {
     return course[0].length + consumeGradeSuffix(rest.slice(course[0].length), tokens);
   }
 
-  if (CREDIT_HEAD.test(rest)) return consumeCredits(rest, tokens);
+  const credits = matchCredits(rest);
+  if (credits) return consumeCredits(rest, credits, tokens);
 
   const anyOf = rest.match(ANY_OF_MARKER);
   if (anyOf) {
@@ -201,7 +201,7 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   // a condition in prose and anything after prose also apply on their own.
   // "Plus" always adds to the option it follows.
   const adds = readable && /^(?:plus|\+)/i.test(join[1]!);
-  if (!adds && (separator || !readable || left?.kind === "text" || CREDIT_HEAD.test(following))) {
+  if (!adds && (separator || !readable || left?.kind === "text" || matchCredits(following) !== null)) {
     if (separator) tokens.pop();
     tokens.push({ kind: "op", value: ";" });
   } else {
@@ -285,138 +285,92 @@ function proseEnd(text: string, alternative: boolean): number {
 // Credit totals
 // ---------------------------------------------------------------------------
 
-function consumeCredits(rest: string, tokens: Token[]): number {
-  const head = rest.match(CREDIT_HEAD)!;
-  const tail = rest.slice(head[0].length);
-
-  // A total followed by named requirements is independent of the course
-  // choices. Keep nested credit thresholds together for creditProgress.
-  const list = creditList(tail, Number(head[1]));
+function consumeCredits(rest: string, amount: CreditAmount, tokens: Token[]): number {
+  const list = matchCreditList(rest, amount);
   if (list) {
-    tokens.push(list.token);
-    return head[0].length + list.length;
+    tokens.push({ kind: "creditList", credits: list.credits, courses: list.courses });
+    return list.length;
   }
 
-  const including = tail.match(/^(?: of courses)?,?\s+(?:including|which includes?|and)\s+/i);
-  if (including) {
-    const next = tail.slice(including[0].length);
-    const nested = next.match(CREDIT_HEAD);
-    if (
-      COURSE_OR_GROUP.test(next) ||
-      QUANTIFIER.test(next) ||
-      (nested && NAMED_LIST.test(next.slice(nested[0].length)))
-    ) {
-      tokens.push({ kind: "credits", raw: head[0] }, { kind: "op", value: "," });
-      return head[0].length + including[0].length;
+  let end = creditsEnd(rest, amount);
+  for (let including = rest.slice(end).match(INCLUDING); including; including = rest.slice(end).match(INCLUDING)) {
+    const start = end + including[0].length;
+    const next = rest.slice(start);
+    const nested = matchCredits(next, true);
+    const listed = nested ? matchCreditList(next, nested) !== null : startsRequirement(next);
+    const partEnd = nested ? creditsEnd(next, nested) : creditProseEnd(next, 0);
+
+    // Named courses, and a choice as in "6.0 credits, including 0.5 credit in
+    // FLM or ENGA10H3", are a rule of their own beside the total.
+    if (listed || offersAnotherOption(next.slice(partEnd))) {
+      tokens.push({ kind: "credits", raw: rest.slice(0, end).trim(), includes: true }, { kind: "op", value: "," });
+      return start;
     }
+    end = start + partEnd;
   }
 
-  // A numeric target over an ambiguous list cannot be reduced to
-  // independent slash alternatives (which could bypass the minimum).
-  const ambiguousList = NAMED_LIST.test(tail);
-  const raw = consumeCreditLeaf(rest, ambiguousList);
-  // In "6.0 credits, including 0.5 credit in FLM or ENGA10H3" the choice is
-  // only about the last part, so the total stays a rule of its own.
-  const nested = raw.match(/^(.*?),?\s+(?:which\s+)?includ(?:ing|es?)\s+/i);
-  if (nested && offersAnotherOption(rest.slice(raw.length))) {
-    tokens.push({ kind: "credits", raw: nested[1]! }, { kind: "op", value: "," });
-    return nested[0].length;
-  }
-  tokens.push(
-    ambiguousList
-      ? { kind: "text", text: raw.trim() }
-      : { kind: "credits", raw: raw.trim() },
-  );
-  return raw.length;
+  tokens.push({ kind: "credits", raw: rest.slice(0, end).trim() });
+  return end;
 }
 
-// Convert only flat lists with a single separator and a known course count.
-// One credit from three half courses requires two choices.
-function creditList(tail: string, credits: number): { token: Token; length: number } | null {
-  const match = tail.match(
-    /^\s+from:?\s+(?:the following:?\s+)?([A-Z]{3,4}\d{2,3}[HY]\d(?:\s*[,/]\s*[A-Z]{3,4}\d{2,3}[HY]\d)+)\.?(?=$|[;)\]]| and \d+(?:\.\d+)? credits?\b)/,
-  );
-  if (!match) return null;
-
-  const list = match[1]!;
-  const codes = [...new Set(list.match(new RegExp(CODE, "g")))];
-  const weights = codes.map(courseCreditWeight);
-  const weight = weights[0];
-  if (!weight || weights.includes(null) || (list.includes("/") && list.includes(","))) {
-    return null;
-  }
-
-  // A half-credit minimum is satisfied by either a half or a full course.
-  const n = Math.ceil(credits / weight);
-  if (n < 1 || n > codes.length || (credits > 0.5 && weights.some((w) => w !== weight))) {
-    return null;
-  }
-  return { token: { kind: "creditList", n, codes }, length: match[0].length };
+/** Where a credit phrase ends, with any wording about it that cannot be checked. */
+function creditsEnd(text: string, amount: CreditAmount): number {
+  if (amount.complete) return amount.length;
+  // One credit from a tangled list cannot be split into slash alternatives,
+  // which could bypass the minimum.
+  if (NAMED_LIST.test(text.slice(amount.unitEnd))) return listEnd(text, amount.unitEnd);
+  return creditProseEnd(text, amount.length);
 }
 
-/**
- * Consume a credit leaf starting at the beginning of `rest`: the credits phrase
- * plus its trailing qualifier up to the next top-level operator (`;`, `/`, a
- * comma that does NOT introduce a nested "including ..." clause, a join to
- * another rule, or an "any of the following" marker that hands the remaining
- * list to the parser).
- */
-function consumeCreditLeaf(rest: string, ambiguousList: boolean): string {
+/** The end of the enclosing brackets, or the next semicolon. */
+function listEnd(text: string, start: number): number {
   let depth = 0;
-  let i = rest.match(CREDIT_HEAD)?.[0].length ?? 0;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === "(" || ch === "[") depth += 1;
+    else if (ch === ")" || ch === "]") depth -= 1;
+    if (depth < 0 || (depth === 0 && ch === ";")) return i;
+  }
+  return text.length;
+}
 
-  while (i < rest.length) {
-    const unasked = depth === 0 ? notAskedForLength(rest.slice(i)) : 0;
+/** The next separator, "including", list marker, or join to another rule. */
+function creditProseEnd(text: string, start: number): number {
+  let depth = 0;
+
+  for (let i = start; i < text.length; i += 1) {
+    const unasked = depth === 0 ? notAskedForLength(text.slice(i)) : 0;
     if (unasked > 0) {
-      i += unasked;
+      i += unasked - 1;
       continue;
     }
-    const ch = rest[i];
 
+    const ch = text[i]!;
     if (ch === "(" || ch === "[") {
       depth += 1;
     } else if (ch === ")" || ch === "]") {
-      if (depth === 0) {
-        break;
-      }
+      if (depth === 0) return i;
       depth -= 1;
-    } else if (depth === 0 && ch === ";") {
-      break;
-    } else if (ambiguousList) {
-      // Keep all list separators until the enclosing group or segment ends.
-      i += 1;
+    } else if (depth > 0) {
       continue;
-    } else if (
-      depth === 0 && ch === "/" &&
-      ((/\b[A-Z]{3,4}\s*$/.test(rest.slice(0, i)) && /^\/\s*[A-Z]{3,4}\b/.test(rest.slice(i))) ||
-        /^\d{3}\/\s?\d{3}\b/.test(rest.slice(i - 3)))
-    ) {
-      // "in FAH/VCC at the 300/400 level" is one credit pool.
-      i += 1;
-      continue;
-    } else if (depth === 0 && ch === "/") {
-      break;
-    } else if (depth === 0 && /^\s/.test(rest.slice(i)) && ANY_OF_MARKER.test(rest.slice(i).trimStart())) {
-      break;
-    } else if (depth === 0 && ch === " " && joinsAnotherRule(rest.slice(0, i), rest.slice(i + 1))) {
-      break;
-    } else if (depth === 0 && ch === ",") {
-      if (/^\s*including\b/i.test(rest.slice(i + 1))) {
-        i += 1;
-        continue;
-      }
-      break;
+    } else if (ch === ";" || ch === ",") {
+      return i;
+    } else if (ch === "/") {
+      // "BR= 1/ BR= 2" and "Major/Major Co-op" are one condition.
+      const next = text.slice(i + 1).trimStart();
+      if (startsRule(next) || NOT_A_SUBJECT.test(next)) return i;
+    } else if (ch === " " && i > start) {
+      const next = text.slice(i + 1);
+      if (INCLUDING.test(next) || ANY_OF_MARKER.test(next) || joinsAnotherRule(text.slice(0, i), next)) return i;
     }
-
-    i += 1;
   }
 
-  return rest.slice(0, i);
+  return text.length;
 }
 
 function offersAnotherOption(next: string): boolean {
-  const join = next.trimStart().match(/^or\s+/i);
-  return join !== null && startsRule(next.trimStart().slice(join[0].length));
+  const join = next.trimStart().match(/^(?:\/|or\s)\s*/i);
+  return join !== null && !NOT_A_SUBJECT.test(next.trimStart().slice(join[0].length));
 }
 
 /** True where a credit phrase is over and "and" or "or" starts another rule. */
@@ -436,7 +390,8 @@ function joinsAnotherRule(credits: string, next: string): boolean {
 // ---------------------------------------------------------------------------
 
 function setGrade(token: Token, minGrade: number): void {
-  if (token.kind === "course" || token.kind === "creditList") token.minGrade ??= minGrade;
+  if (token.kind === "course") token.minGrade ??= minGrade;
+  if (token.kind === "creditList") token.courses = token.courses.map((course) => ({ minGrade, ...course }));
 }
 
 /** Reads a grade written after a course or bracket and puts it on what it covers. */

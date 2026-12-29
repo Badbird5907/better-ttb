@@ -195,8 +195,10 @@ describe("and, or, slashes and brackets", () => {
 
   it("ends PHL340H1's \"one of\" list where a rule in prose follows", () => {
     const raw = "One of COG250Y1/PHL240H1, 7.5 courses (in any field) with at least 1.5 in philosophy";
-    expect(status(raw, "COG250Y1")).toBe("unknown");
-    expect(status(raw, "PHL100Y1")).toBe("unmet");
+    const enough = `${FOUR_CREDITS} PHL100Y1 PHL200Y1 PHL265H1`;
+    expect(status(raw, `COG250Y1 ${enough}`)).toBe("unknown");
+    expect(status(raw, "COG250Y1")).toBe("unmet");
+    expect(status(raw, enough)).toBe("unmet");
     // BIO313H5
     expect(status("one of the following courses: BIO259H5 or PSY201H5 or equivalent", "PSY201H5")).toBe("met");
   });
@@ -206,7 +208,8 @@ describe("and, or, slashes and brackets", () => {
     const raw =
       "7.5 credits which include one of the following: (1) PHL255H1 and an additional 1.0 PHL credit, (2) 1.5 PHL credits and HPS250H1, or (3) 1.5 credits in BCH/ BIO/ CSB.";
     const enough = `${FOUR_CREDITS} HIS105Y1 HIS106Y1 HIS107Y1 HIS108Y1`;
-    expect(status(raw, `PHL255H1 PHL200Y1 ${enough}`)).toBe("unknown");
+    expect(status(raw, `PHL255H1 PHL200Y1 ${enough}`)).toBe("met");
+    expect(status(raw, `PHL255H1 PHL201H1 ${enough}`)).toBe("unmet");
     expect(status(raw, `BIO120H1 BIO130H1 BIO220H1 ${enough}`)).toBe("met");
     expect(status(raw, "PHL255H1 PHL200Y1")).toBe("unmet");
   });
@@ -287,7 +290,7 @@ describe("advice, exceptions and later sentences", () => {
       "ENG202H5",
       "prereq",
       "Open to students who have successfully completed at least 4.0 full credits. Students who do not meet the prerequisite but are enrolled in any 100-level ENG or DRE course (except ENG100H5) may petition the department in writing.",
-      "credits[at least 4.0 full credits.]",
+      "credits[at least 4.0 full credits]",
     ],
     [
       "LIN104H5",

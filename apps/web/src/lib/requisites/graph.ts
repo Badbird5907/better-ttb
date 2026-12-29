@@ -6,6 +6,7 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "./ast";
+import type { CreditWeights } from "./credits";
 import { extractCourseCodes, parseRequisite } from "./parse";
 
 export type EdgeKind = "prereq" | "coreq" | "recprep";
@@ -40,6 +41,11 @@ export interface RequisiteGraph {
 export interface TraversalOptions {
   depth?: number;
   kinds?: EdgeKind[];
+}
+
+/** What each course is worth in the timetable, for `evaluateReq`. */
+export function creditWeights(graph: RequisiteGraph): CreditWeights {
+  return { get: (code) => graph.nodes.get(code)?.offerings[0]?.maxCredit };
 }
 
 const ALL_KINDS: EdgeKind[] = ["prereq", "coreq", "recprep"];

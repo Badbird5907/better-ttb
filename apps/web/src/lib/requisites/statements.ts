@@ -1,5 +1,6 @@
 import type { RequisiteKind } from "./ast";
-import { CODE, matchGradePrefix, protectProse, startsRule } from "./patterns";
+import { CODE } from "./codes";
+import { matchGradePrefix, protectProse, startsRule } from "./patterns";
 
 /**
  * Splits a requirement into statements and says what each one does, so advice,

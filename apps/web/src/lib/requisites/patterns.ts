@@ -1,13 +1,10 @@
-import { CREDIT_HEAD } from "./credits";
+import { CODE, CODE_LIST } from "./codes";
+import { matchCredits } from "./credits";
 
 /**
  * Wording that both the statement splitter and the tokenizer need to agree on:
  * what a course code looks like, and what counts as the start of a readable rule.
  */
-
-// UofT course codes: 3 or 4 letters, then 2-3 digits (UTSC/UTM 4-letter codes
-// use 2 digits, e.g. CSCC69H3), a session length H/Y, and a campus digit.
-export const CODE = "[A-Z]{3,4}\\d{2,3}[HY]\\d";
 
 export const COURSE_START = new RegExp(`^${CODE}`);
 export const COURSE_OR_GROUP = new RegExp(`^(?:${CODE}|[([])`);
@@ -18,9 +15,10 @@ export const ANY_OF_MARKER = /^(?:from\s+)?any(?:\s+one)?\s+of(?:\s+the\s+follow
 
 /** Lead-ins that add nothing to the rule after them. */
 const LEAD_IN = new RegExp(
-  "^(?:(?:(?:open\\s+to\\s+)?students\\s+(?:must|who)\\s+have\\s+|must\\s+have\\s+)?(?:the\\s+)?" +
-    "(?:(?:successful(?:ly)?|satisfactory)\\s+)?(?:completion\\s+of|completed)" +
-    "|the\\s+combination\\s+of|including|which\\s+(?:must\\s+)?includes?)\\s+",
+  "^(?:(?:(?:(?:(?:\\w+\\s+\\d00-level\\s+courses\\s+are\\s+)?open\\s+to\\s+)?students\\s+(?:must|who)\\s+|must\\s+)?have\\s+)?" +
+    "(?:the\\s+)?(?:(?:successful(?:ly)?|satisfactory)\\s+)?" +
+    "(?:completion\\s+of|completed|taken|obtained\\s+standing\\s+in)" +
+    "|the\\s+combination\\s+of|including|which\\s+(?:must\\s+)?includes?|in(?=\\s+any\\s+\\d))\\s+",
   "i",
 );
 
@@ -102,7 +100,7 @@ export function matchGradeSuffix(rest: string): GradeSuffix | null {
 export function startsRequirement(text: string): boolean {
   return (
     COURSE_OR_GROUP.test(text) ||
-    CREDIT_HEAD.test(text) ||
+    matchCredits(text) !== null ||
     QUANTIFIER.test(text) ||
     ANY_OF_MARKER.test(text) ||
     matchGradePrefix(text) !== null
@@ -120,16 +118,15 @@ export function startsRule(text: string): boolean {
   return startsRequirement(text) || leadInLength(text) > 0;
 }
 
-const CODE_LIST = `${CODE}(?:(?:\\s*[,/]?\\s*(?:and|or)\\s+|\\s*[,/]\\s*)${CODE})*`;
-
 /**
- * Courses that are named without being asked for: "excluding HIS262H1", a
- * range such as "FREB01H3-FREB84H3", or "placement in FSL102H1", where the
- * course is where a test would put you.
+ * What is named without being asked for: "excluding HIS262H1", a range such as
+ * "FREB01H3-FREB84H3", "placement in FSL102H1", where the course is where a
+ * test would put you, or a GPA "over the last 5.0 credits".
  */
 const NOT_ASKED_FOR =
   "\\b(?:except(?:\\s+for)?|excluding|other\\s+than|placement\\s+in(?:to)?):?\\s+" +
-  `(?:${CODE_LIST}|[([]\\s*${CODE_LIST}\\s*[)\\]])|${CODE}\\s?[-\u2013]\\s?${CODE}`;
+  `(?:${CODE_LIST}|[([]\\s*${CODE_LIST}\\s*[)\\]])|${CODE}\\s?[-\u2013]\\s?${CODE}` +
+  "|\\blast\\s+\\d+(?:\\.\\d+)?\\s+credits?\\b(?:\\s+equivalents?)?";
 const STARTS_NOT_ASKED_FOR = new RegExp(`^(?:,\\s*)?(?:${NOT_ASKED_FOR})`, "i");
 
 /** Length of a leading "excluding A, B", or 0. */
