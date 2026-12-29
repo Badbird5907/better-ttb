@@ -670,9 +670,10 @@ function normalize(node: ReqNode): ReqNode {
     return { type: "text", text: "" };
   }
 
-  const label = labelOf(node);
-  if (label !== undefined) {
-    return { type: "and", label, children };
+  if (node.type === "and") {
+    if (node.label !== undefined) return { ...node, children };
+    const pair = withPairAverage(children);
+    if (pair) return pair;
   }
 
   if (children.length === 1) {
@@ -680,6 +681,18 @@ function normalize(node: ReqNode): ReqNode {
   }
 
   return { type: node.type, children };
+}
+
+/** "(A, B) (average of both must be 80%)" puts one minimum on the pair. */
+function withPairAverage(children: ReqNode[]): ReqNode | null {
+  const [first, second, note] = children;
+  if (children.length !== 3 || first?.type !== "course" || second?.type !== "course" || note?.type !== "text") {
+    return null;
+  }
+  const match = note.text.match(/^average of both must be (\d{1,3})\s*%$/i);
+  if (!match || first.code === second.code) return null;
+  const minAverage = Number(match[1]);
+  return { type: "and", children: [first, second], minAverage, label: `Minimum average of ${minAverage}%` };
 }
 
 function labelOf(node: GroupNode): string | undefined {
