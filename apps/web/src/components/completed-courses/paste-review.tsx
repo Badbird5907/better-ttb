@@ -19,6 +19,7 @@ const QUESTION_LABELS: Readonly<Record<ImportQuestion, string>> = {
   "credit-only": "CR",
   extra: "EXT",
   "fall-or-failed": "Fall or failed?",
+  unclear: "Did you pass?",
 };
 
 /** What was recognised in pasted or typed text, to check before adding it. */
@@ -116,6 +117,8 @@ function reviewNotes(
       "CR courses count toward credits and breadth, but usually not toward a program. Adding one counts it for all three, so they start unticked.",
     asks("extra") &&
       "Extra (EXT) courses may count toward a program, but not toward your degree credits. Adding one counts it for both, so they start unticked.",
+    asks("unclear") &&
+      "Some results are unclear. Tick the courses you passed to add them without a mark.",
     asks("fall-or-failed") &&
       "An F on its own can mean the Fall term or a failing grade. Tick the courses you passed.",
     entries.some((entry) => entry.kind === "new" && entry.typedAs) &&
@@ -166,7 +169,14 @@ function ReviewRow({
       >
         {(added || selected) && <Check className="size-3" />}
       </span>
-      <CourseLabel code={entry.code} name={name ?? "Not in the current catalog"} />
+      <span className="min-w-0 flex-1">
+        <CourseLabel code={entry.code} name={name ?? "Not in the current catalog"} />
+        {!added && entry.rowText && (
+          <span className="block text-xs wrap-anywhere whitespace-pre-line text-muted-foreground">
+            {entry.rowText}
+          </span>
+        )}
+      </span>
       {detail && (
         <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
           {detail}
