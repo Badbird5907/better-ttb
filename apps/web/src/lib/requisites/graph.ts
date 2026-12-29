@@ -10,7 +10,7 @@ import {
   type ReqNode,
 } from "./ast";
 import { accepts, matchCredits, type CreditWeights } from "./credits";
-import { isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
+import { inExclusionPool, isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
 import { parseRequisite } from "./parse";
 
 export type EdgeKind = "prereq" | "coreq" | "recprep";
@@ -265,7 +265,9 @@ function completesGroup(
   code: string,
   taken: ReadonlySet<string>,
 ): boolean {
-  if (!collectCourseCodes(exclusion.rule).some((name) => isWrittenAs(name, code))) return false;
+  if (exclusion.pool) {
+    if (!inExclusionPool(exclusion.pool, code)) return false;
+  } else if (!collectCourseCodes(exclusion.rule).some((name) => isWrittenAs(name, code))) return false;
   const others = new Set(taken);
   others.delete(host);
   const weights = creditWeights(graph);
@@ -309,13 +311,13 @@ export function isRuledOutForSection(
     for (const exclusion of exclusionsOf(graph, other)) {
       const { order, rule, pool } = exclusion;
       if (order === "before" && !later) continue;
-      if (pool && accepts(pool, code)) return true;
+      if (pool && !exclusion.threshold && inExclusionPool(pool, code)) return true;
       if (rule.type === "course" && isWrittenAs(rule.code, code)) return true;
-      if (!isGroupNode(rule)) continue;
+      if (!isGroupNode(rule) && !exclusion.threshold) continue;
       // An ordered group uses the pin's own timeline. An unordered group
       // can span both terms, even when the pin is in the fall.
       const eligible = new Set(counted);
-      if (order) {
+      if (order || exclusion.threshold) {
         for (const [peer, term] of planned) {
           if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
         }

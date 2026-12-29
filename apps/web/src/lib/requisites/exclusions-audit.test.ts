@@ -108,3 +108,63 @@ describe("printed course codes", () => {
     expect(catalog({ [host]: printed + " (when offered as a joint course)" }).blocked(host, printed)).toBe(false);
   });
 });
+
+describe("printed counts, levels and credits", () => {
+  it("counts two distinct geography courses for GGR207H5 or GGR124H1 alone", () => {
+    const { blocked } = catalog({
+      GGR207H5: "GGR124H1 or a combination of any two of:GGRA03H3 or GGRB05H3 or GGRC10H3",
+    });
+    const codes = ["GGRA03H3", "GGRB05H3", "GGRC10H3"];
+    expect(blocked("GGR207H5", "GGR124H1")).toBe(true);
+    for (const code of codes) {
+      expect(blocked("GGR207H5", code, code)).toBe(false);
+      expect(blocked("GGR207H5", ...codes.filter((other) => other !== code))).toBe(true);
+      expect(blocked(code, "GGR207H5")).toBe(false);
+    }
+    expect(blocked("GGRC10H3", "GGR207H5", "GGRA03H3")).toBe(true);
+  });
+
+  it("reads both sets of STAD29H3 levels and every exception", () => {
+    const { blocked, planned } = catalog({
+      STAD29H3: "All C-level/300-level and D-level/400-level STA courses or equivalents except STAC32H3, STAC53H3, STAC51H3 and STA322H.",
+    });
+    for (const code of ["STAC67H3", "STAD57H3", "STA302H1", "STA437H5"]) {
+      expect(blocked("STAD29H3", code)).toBe(true);
+      expect(planned(code, "F", { STAD29H3: "F" })).toBe(true);
+    }
+    for (const code of ["STAC32H3", "STAC53H3", "STAC51H3", "STA322H1", "STA322H5", "STAB57H3", "MAT301H1"]) {
+      expect(blocked("STAD29H3", code)).toBe(false);
+      expect(planned(code, "F", { STAD29H3: "F" })).toBe(false);
+    }
+  });
+
+  it("adds published ENG credits for ENG101H5 and applies PHL201H1's strict threshold", () => {
+    const { blocked, planned } = catalog({
+      ENG101H5: "1.5 ENG credits or greater",
+      PHL201H1: "PHL100Y1, PHL101Y1, or more than 1.0 PHL course",
+      ENG202H5: "",
+    }, { ENG202H5: 0 });
+    const eng = ["ENG110H5", "ENG121H5"];
+    const phl = ["PHL245H1", "PHL232H1"];
+    expect(blocked("ENG101H5", ...eng, "ENG202H5", "ENG122H1", "ENG1122H5")).toBe(false);
+    expect(blocked("ENG101H5", ...eng, "ENG122H5")).toBe(true);
+    expect(blocked("PHL201H1", ...phl)).toBe(false);
+    expect(blocked("PHL201H1", ...phl, "PHL240H1")).toBe(true);
+    expect(blocked("PHL201H1", "PHL100Y1")).toBe(true);
+    expect(planned("ENG122H5", "F", { ENG101H5: "S" })).toBe(false);
+    expect(planned("ENG122H5", "F", { ENG101H5: "S" }, ...eng)).toBe(true);
+  });
+
+  it.each([
+    ["FSL205H5", "FSL205Y5 or FSL121Y1 or FSL120H1 or FSL122H1"],
+    ["FSL206H5", "FSL205Y5 or FSL121Y1 or FSL122H1"],
+    ["FSL305H5", "FRE180H5 or FRE181H5 or FSL305Y5 or FSL220H1 or FSL222H1 or FSL22Y1"],
+    ["FSL306H5", "FRE180H5 or FRE181H5 or FSL305Y5 or FSL221Y1 or FSL222H1"],
+  ])("limits higher courses for %s to the printed prefix and numbering system", (host, list) => {
+    const { blocked } = catalog({ [host]: list + " or higher level FSL course, all high school grade levels in French Immersion." });
+    expect(blocked(host, "FSL442H1")).toBe(true);
+    expect(blocked(host, "FSL405H5")).toBe(true);
+    expect(blocked(host, "FSL105H5", "FSLD01H3", "FRE442H1", "FSL1442H1")).toBe(false);
+    expect(blocked("FSL405H5", host)).toBe(false);
+  });
+});

@@ -1,6 +1,8 @@
+import { courseLevel, courseSubject } from "@better-ttb/shared";
+
 import type { ReqNode } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
-import { accepts, matchCoursePool, type CreditPool, type CreditWeights } from "./credits";
+import { accepts, creditsFor, matchCoursePool, type CreditPool, type CreditWeights } from "./credits";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
 import { NO_REQUIREMENT, NOTE_TO_END, splitSentences, talksAboutCourses } from "./statements";
@@ -19,7 +21,9 @@ export interface Exclusion {
    */
   rule: ReqNode;
   /** The courses that wording such as "Any PHY course" covers. */
-  pool?: CreditPool;
+  pool?: CreditPool & { campuses?: string[] };
+  /** A subject credit threshold, inclusive unless the text says "more than". */
+  threshold?: { credits: number; strict: boolean };
   /** Set when only this order counts. Taking it later is fine. */
   order?: "before" | "before or with";
   /** The wording stays visible. Only planned sections establish overlap. */
@@ -199,9 +203,9 @@ function readList(text: string, course: ExclusionContext): Exclusion[] {
     // courses only help to describe something else.
     const introduces = next && !JOIN_AT_END.test(gap);
     if (introduces && !/\bincluding$/i.test(prose)) {
-      return [...result, ...readProse(text.slice(from + separator.length))];
+      return [...result, ...readProse(text.slice(from + separator.length), course, result)];
     }
-    result.push(...readProse(prose));
+    result.push(...readProse(prose, course, result));
   }
 
   close();
@@ -320,8 +324,57 @@ function noteOn(prose: string, courseName = ""): string | null {
 
 const lettersOf = (text: string) => text.toLowerCase().replace(/[^a-z]/g, "");
 
+const COMBINATION = new RegExp(`^(?:a combination of )?any (two|three) of:? *(${CODE_LIST})$`, "i");
+const PAIRED_LEVELS = /^All ([A-D])-level\/([1-4]00)-level and ([A-D])-level\/([1-4]00)-level ([A-Z]{3}) courses(?: or equivalents)? except (.+)$/;
+const AT_LEAST = /^(\d+\.\d+) ([A-Z]{3}) credits? or greater$/;
+const MORE_THAN = /^more than (\d+\.\d+) ([A-Z]{3}) courses?$/;
+const HIGHER = /^or higher level ([A-Z]{3}) course(?:,|$)/;
+
+/** Paired UTSC and numeric levels cover both numbering systems. Read every exception or none of the rule. */
+function pairedLevels(text: string): CreditPool | null {
+  const match = text.match(PAIRED_LEVELS);
+  if (!match) return null;
+  const [, first, low, second, high, subject, exceptions] = match;
+  const levels = [Number(low), Number(high)];
+  const letterLevel = (letter: string) => ("ABCD".indexOf(letter) + 1) * 100;
+  if (letterLevel(first!) !== levels[0] || letterLevel(second!) !== levels[1]) return null;
+  const excludes = exceptions!.split(/,\s*(?:and )?| and /);
+  if (!excludes.every((code) => ONLY_A_COURSE.test(code))) return null;
+  return { subjects: [subject!], levels, excludes };
+}
+
 /** Whole subjects, and wording that stays as written. */
-function readProse(prose: string): Exclusion[] {
+function readProse(prose: string, course: ExclusionContext, listed: readonly Exclusion[]): Exclusion[] {
+  const combination = prose.match(COMBINATION);
+  if (combination) {
+    const codes = new Set(combination[2]!.match(new RegExp(CODE, "g")));
+    const children = [...codes].map((code): ReqNode => ({ type: "course", code }));
+    return [{ rule: { type: "nOf", n: combination[1]!.toLowerCase() === "two" ? 2 : 3, children } }];
+  }
+
+  const paired = pairedLevels(prose);
+  if (paired) return [{ ...wording(prose), pool: paired }];
+
+  const amount = prose.match(AT_LEAST) ?? prose.match(MORE_THAN);
+  if (amount && course.code) {
+    const pool = { subjects: [amount[2]!], campuses: [course.code.at(-1)!] };
+    const threshold = { credits: Number(amount[1]), strict: MORE_THAN.test(prose) };
+    return [{ ...wording(prose), pool, threshold }];
+  }
+
+  const higher = prose.match(HIGHER);
+  if (higher && course.code && higher[1] === courseSubject(course.code)) {
+    const level = courseLevel(course.code);
+    const campuses = course.code.endsWith("3") ? ["3"] : ["1", "5"];
+    const sameLevel = listed.some(({ rule }) =>
+      rule.type === "course" && courseSubject(rule.code) === higher[1] &&
+      courseLevel(rule.code) === level && campuses.includes(rule.code.at(-1)!),
+    );
+    if (level && level < 1000 && sameLevel) {
+      return [{ ...wording(prose), pool: { subjects: [higher[1]!], minLevel: level + 100, campuses } }];
+    }
+  }
+
   const result: Exclusion[] = [];
   let rest = prose;
 
@@ -349,9 +402,23 @@ function waysToWrite(code: string): string[] {
   return [code, code.slice(0, -1), code.slice(0, -2)];
 }
 
+export function inExclusionPool(pool: NonNullable<Exclusion["pool"]>, code: string): boolean {
+  if (/\d{4}[HY]/.test(code) || (pool.campuses && !pool.campuses.includes(code.at(-1)!))) return false;
+  return accepts(pool, code) && !pool.excludes?.some((except) => isWrittenAs(except, code));
+}
+
 /** Whether `taken` includes everything the exclusion names. */
-export function isExcludedBy({ rule, pool }: Exclusion, taken: ReadonlySet<string>, weights?: CreditWeights): boolean {
-  if (pool) return [...taken].some((code) => accepts(pool, code));
+export function isExcludedBy(
+  { rule, pool, threshold }: Exclusion,
+  taken: ReadonlySet<string>,
+  weights?: CreditWeights,
+): boolean {
+  if (pool) {
+    const matches = (code: string) => inExclusionPool(pool, code);
+    if (!threshold) return [...taken].some(matches);
+    const credits = creditsFor([...taken].filter(matches), weights);
+    return threshold.strict ? credits > threshold.credits : credits >= threshold.credits;
+  }
   if (rule.type === "text") return false;
   if (rule.type === "course") {
     if (taken.has(rule.code)) return true;
