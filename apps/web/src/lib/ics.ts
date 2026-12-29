@@ -33,8 +33,6 @@ export function buildIcsCalendar({
     `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
   ];
   const events: string[] = [];
-  const omitted = new Set<string>();
-  const weeksUnknown = new Set<string>();
 
   selectedSections.forEach((selection) => {
     TERMS.forEach((term) => {
@@ -43,13 +41,7 @@ export function buildIcsCalendar({
       }
 
       activeMeetingsForTerm(selection.section, term).forEach((meeting, index) => {
-        // Manual slots have a weekday and time but no dates, even for the first event.
-        if (isManualMeeting(meeting)) {
-          omitted.add(`${selection.course.code} ${selection.section.name} (${term})`);
-          return;
-        }
-        if (meeting.alternateWeeks?.start === null) {
-          weeksUnknown.add(`${selection.course.code} ${selection.section.name} (${term})`);
+        if (isManualMeeting(meeting) || weeksUnknown(meeting)) {
           return;
         }
         events.push(
@@ -65,19 +57,9 @@ export function buildIcsCalendar({
     });
   });
 
-  const notes: string[] = [];
-  if (omitted.size > 0) {
-    notes.push(
-      `Manual dates unavailable. Check ACORN for omitted meetings: ${[...omitted].join(", ")}`,
-    );
-  }
-  if (weeksUnknown.size > 0) {
-    notes.push(
-      `Omitted because they meet every other week and the timetable does not say which: ${[...weeksUnknown].join(", ")}`,
-    );
-  }
-  if (notes.length > 0) {
-    lines.push(`X-WR-CALDESC:${escapeIcsText(notes.join(". "))}`);
+  const omissions = calendarOmissions(selectedSections);
+  if (omissions.length > 0) {
+    lines.push(`X-WR-CALDESC:${escapeIcsText(omissions.join(". "))}`);
   }
   lines.push(...vtimezoneLines(), ...events, "END:VCALENDAR");
 
@@ -107,6 +89,44 @@ export function escapeIcsText(value: string): string {
     .replace(/\n/g, "\\n")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,");
+}
+
+/** Says which classes the export leaves out, because their dates are not known. */
+export function calendarOmissions(
+  selectedSections: readonly SelectedTimetableSection[],
+): string[] {
+  // Manual slots have a weekday and time but no dates, even for the first event.
+  const manual = sectionsMeeting(selectedSections, isManualMeeting);
+  const alternate = sectionsMeeting(selectedSections, weeksUnknown);
+  const notes: string[] = [];
+
+  if (manual.length > 0) {
+    notes.push(`Manual dates unavailable. Check ACORN for omitted meetings: ${manual.join(", ")}`);
+  }
+  if (alternate.length > 0) {
+    notes.push(
+      `Omitted because they meet every other week and the timetable does not say which: ${alternate.join(", ")}`,
+    );
+  }
+
+  return notes;
+}
+
+function sectionsMeeting(
+  selectedSections: readonly SelectedTimetableSection[],
+  matches: (meeting: MeetingTime) => boolean,
+): string[] {
+  return selectedSections.flatMap(({ course, section }) =>
+    TERMS.filter(
+      (term) =>
+        courseAppliesToTerm(course.sectionCode, term) &&
+        activeMeetingsForTerm(section, term).some(matches),
+    ).map((term) => `${course.code} ${section.name} (${term})`),
+  );
+}
+
+function weeksUnknown(meeting: MeetingTime): boolean {
+  return meeting.alternateWeeks?.start === null;
 }
 
 function eventLines({
