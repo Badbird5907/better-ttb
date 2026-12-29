@@ -1,4 +1,4 @@
-import type { DivisionalEnrolmentIndicators, EnrolmentControl } from "@better-ttb/shared";
+import type { DivisionalEnrolmentIndicators, EnrolmentControl, Section } from "@better-ttb/shared";
 
 /**
  * Builds human-readable line items from a list of enrolment controls,
@@ -97,4 +97,58 @@ export function enrolmentIndicatorDescription(
   const match = divisionIndicators.find((indicator) => indicator.code.trim() === trimmed);
 
   return match?.name ?? null;
+}
+
+const INDICATOR_LABELS: Record<string, string> = {
+  P: "Priority enrolment",
+  R1: "Restricted",
+  R2: "Restricted",
+  E: "Enrol through the department",
+  A: "Approval required",
+  AP: "Priority enrolment, approval required",
+  AR1: "Restricted, approval required",
+};
+
+/** Short name for an Arts & Science indicator; "*" only changes its waitlists. */
+export function enrolmentIndicatorLabel(code: string): string | null {
+  return INDICATOR_LABELS[code.replace("*", "")] ?? null;
+}
+
+export interface EnrolmentControlGroup {
+  /** Trimmed indicator code, or "" for sections with rules but no code. */
+  code: string;
+  sectionNames: string[];
+  lineItems: string[];
+}
+
+/**
+ * Groups sections that share an indicator and the same rules. Sections without
+ * an indicator that are open to all students carry no restriction, so they are
+ * left out.
+ */
+export function groupEnrolmentControls(
+  sections: readonly Pick<Section, "name" | "enrolmentInd" | "enrolmentControls">[],
+): EnrolmentControlGroup[] {
+  const groups = new Map<string, EnrolmentControlGroup>();
+  const sorted = [...sections].sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const section of sorted) {
+    const code = (section.enrolmentInd ?? "").trim();
+    const lineItems = enrolmentControlLineItems(section.enrolmentControls);
+
+    if (!code && (lineItems.length === 0 || lineItems.includes("All students"))) {
+      continue;
+    }
+
+    const key = JSON.stringify([code, lineItems]);
+    const group = groups.get(key);
+
+    if (group) {
+      group.sectionNames.push(section.name);
+    } else {
+      groups.set(key, { code, sectionNames: [section.name], lineItems });
+    }
+  }
+
+  return [...groups.values()];
 }

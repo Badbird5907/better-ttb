@@ -18,7 +18,7 @@ import {
 
 /**
  * Emerald "satisfied" palette, kept consistent with SATISFIED_COURSE_CLASSES in
- * components/course/requisite-view.tsx.
+ * components/course/requisite-tree.tsx.
  */
 export const SATISFIED_CHIP_CLASSES =
   "border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300";
