@@ -779,7 +779,7 @@ function matchExclusions(rest: string): { len: number; codes: string[] } | null 
   return codes.length > 0 || trailer !== null ? { len, codes } : null;
 }
 
-const COURSES_RE = /^\s+(?:courses?|offerings)\b(?:\(s\))?/i;
+const COURSES_RE = /^\s+(?:half[- ])?(?:courses?|offerings)\b(?:\(s\))?/i;
 /** What can follow a list of bare codes ("2.0 credits in FSL or FRE, ..."). Any
  * other word may be a condition, such as "in FRE taught in French". */
 const SUBJECTS_END_RE =
