@@ -94,6 +94,8 @@ describe("pasted lines whose course isn't recognised", () => {
     ["CSC148H1 F LEC0101\nMon 10:00 CS236 F TUT0101", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nTUT0101 (cancelled)", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nCalculus TUT0101", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 Tue 10-12 MAT13", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 MA137H F", ["CSC148H1 F LEC0101"]],
     // The section on the line after it belongs to the skipped course too.
     ["CSC148H1 F LEC0101\nMAT13Y1 Y\nTUT0101", ["CSC148H1 F LEC0101"]],
   ])("skips the line with a warning instead of giving its sections away: %s", (text, found) => {
@@ -109,6 +111,11 @@ describe("pasted lines whose course isn't recognised", () => {
     // The timetable names the building without a room.
     "CSC148H1 F LEC0101 Monday 10:00 AM - 1:00 PM WW\nTUT0101 Tuesday 10:00 AM - 12:00 PM BA",
     "CSC148H1 F\nLEC0101\nTuesday 10:00 AM - 12:00 PM BA\nTUT0101",
+    // Hours without minutes, letters for days, and the building against the room.
+    "CSC148H1 F LEC0101\nTUT0101 Tue 10-12 BA1130",
+    "CSC148H1 F\nLEC0101 MWF 10-11 SS1069\nTUT0101 T 10-12 BA1130",
+    "CSC148H1 F\nLEC0101 BA1130 Mon 10-11, BA1130 Wed 10-11\nTUT0101 F 10-12, BA1130",
+    "CSC148H1 F\nLEC0101\nTue 10-12 BA1130\nTUT0101 (2h) in BA1130",
   ])("still continues a course with lines of only sections, times and rooms: %s", (text) => {
     expect(read(text)).toEqual({ found: ["CSC148H1 F LEC0101 TUT0101"], warnings: [] });
   });
@@ -120,11 +127,25 @@ describe("words after a section", () => {
     "TUT0101 ENROLLED",
     "TUT0101 Bahen Centre",
     "TUT0101 Tuesday 10:00 AM - 12:00 PM ES B142 S. Engels, Y. Sun",
+    "TUT0101 University College",
+    "TUT0101 Introduction to Computer Science",
+    "TUT0101 Introduction to Computer Sci Tue 10-12 BA1130",
   ])("keeps the section of %s", (line) => {
     expect(read(`CSC148H1 F LEC0101\n${line}`)).toEqual({
       found: ["CSC148H1 F LEC0101 TUT0101"],
       warnings: [],
     });
+  });
+
+  it.each([
+    "TUT0101 Introduction to Anthropology",
+    "TUT0101 Tue 10-12 BA1130 Introduction to Anthropology",
+    "TUT0101 Introduction to Anthropology - S. Engels",
+    "TUT0101 Calculus I for Mathematical Sc",
+  ])("skips %s, which has another course's title", (line) => {
+    const { found, warnings } = read(`CSC148H1 F LEC0101\n${line}`);
+    expect(found).toEqual(["CSC148H1 F LEC0101"]);
+    expect(warnings).toContain("Skipped pasted lines without a recognizable course.");
   });
 });
 

@@ -39,8 +39,21 @@ const methods: Record<string, string> = {
   LAB: "PRA",
 };
 
-const timePattern =
-  /\b(?:MON|TUES?|WED(?:NES)?|THU(?:RS?)?|FRI|SAT(?:UR)?|SUN)(?:DAYS?)?\b|\b\d{1,2}:\d{2}(?:\s*[AP]\.?M\b)?|\b\d{1,2}\s*[AP]\.?M\b/g;
+const hours = [
+  String.raw`\d{1,2}:\d{2}(?:\s*[AP]\.?M\b)?`,
+  String.raw`\d{1,2}\s*[AP]\.?M\b`,
+  String.raw`(?:1?\d|2[0-4])\s*[-–—]\s*(?:1?\d|2[0-4])\b`,
+].join("|");
+const timePattern = new RegExp(
+  [
+    String.raw`\b(?:MON|TUES?|WED(?:NES)?|THU(?:RS?)?|FRI|SAT(?:UR)?|SUN)(?:DAYS?)?\b`,
+    // Letters are only days in front of hours, as in "MWF 10-11". An F on its own
+    // is a term.
+    String.raw`\b(?:[MTWRFHU][MTWRFHU/]*\s*)?(?:${hours})`,
+    String.raw`\b\d(?:H|\s?H(?:OU)?RS?)\b`,
+  ].join("|"),
+  "g",
+);
 const detailPattern =
   /\b(?:ROOM|RM|LOCATION|SECTION|ONLINE|IN[ -]PERSON|HYBRID|A?SYNCHRONOUS|TB[AD]|FROM|TO|AND|AT|JAN(?:UARY)?|APR(?:IL)?|SEPT?(?:EMBER)?|DEC(?:EMBER)?)\b/g;
 
@@ -95,6 +108,12 @@ function calendarRecords(text: string, warnings: Set<string>): RecordText[] {
   return records;
 }
 
+/** A line without other courses' codes in its titles. A timetable has no transfer
+ * credits, so "(APS164 Transfer)" is part of a title too. */
+function withoutTitleCodes(text: string): string {
+  return blankTitleCodes(text).replace(/\([A-Z]{3}\s?\d{3}\s+TRANSFER\)/g, " ");
+}
+
 /** Course codes in a line. Four digits alone can also be a year or a time, so
  * those count only when the catalog has the course. */
 function findCodes(line: string, catalog: Catalog): RegExpExecArray[] {
@@ -110,11 +129,15 @@ function compact(code: string): string {
 /** A line without its sections, days, times and the rooms after them. A building
  * can go without a room number after a time, but "CS" after a section can't. */
 function withoutDetails(line: string): string {
-  return line
-    .replace(sectionPattern, "@")
-    .replace(timePattern, "#")
-    .replace(detailPattern, " ")
-    .replace(/[@#][^A-Z\d]*[A-Z]{2}(?:\s*|\s[A-Z])\d{2,4}[A-Z]?\b|#[^A-Z\d]*[A-Z]{2}\b/g, "#");
+  return (
+    line
+      .replace(sectionPattern, "@")
+      .replace(timePattern, "#")
+      .replace(detailPattern, " ")
+      .replace(/[@#][^A-Z\d]*[A-Z]{2}\s[A-Z]?\d{2,4}[A-Z]?\b|#[^A-Z\d]*[A-Z]{2}\b/g, "#")
+      // "BA1130" is a room wherever it comes, since a course code has more letters.
+      .replace(/[@#].*/, (rest) => rest.replace(/\b[A-Z]{2}\d{2,4}[A-G]?\b/g, "#"))
+  );
 }
 
 /** What a line says besides sections, times and rooms. */
@@ -141,29 +164,55 @@ function isAnnotatedSection(line: string): boolean {
   );
 }
 
-/** Whether what is left of a line is the title of the course a record names. */
-function isTitle(rest: string, record: RecordText, catalog: Catalog): boolean {
-  const titles = findCodes(record.text, catalog)
-    .flatMap(([, stem]) => catalog.get(compact(stem!)) ?? [])
-    .map((course) => unexplained(course.name.toUpperCase()));
-  if (titles.includes(rest)) return true;
-  if (strayCode.test(rest)) return false;
-  // A shortened title still takes its words from the full one.
-  const words = rest.match(/[A-Z]{4,}/g);
-  return !!words && titles.some((title) => {
+/** The titles of courses, reduced to the words that lines are compared by. */
+function titlesOf(courses: Iterable<Course>): string[] {
+  const names = new Set([...courses].map((course) => course.name.toUpperCase()));
+  return [...names].map(unexplained);
+}
+
+/** Whether what is left of a line is the title of the course a record names, or
+ * of another one. */
+function titleOwner(
+  rest: string,
+  record: RecordText,
+  catalog: Catalog,
+  allTitles: () => string[],
+): "same" | "other" | null {
+  const own = titlesOf(
+    findCodes(record.text, catalog).flatMap(([, stem]) => catalog.get(compact(stem!)) ?? []),
+  );
+  if (own.some((title) => `${title} `.startsWith(`${rest} `))) return "same";
+  if (allTitles().includes(rest)) return "other";
+  // Anything shorter can be a name too, like "University College".
+  const isCutFrom = (title: string) => rest.length >= 20 && title.startsWith(rest);
+  // A title in the student's own short form still takes its words from the full one.
+  const words = (!strayCode.test(rest) && rest.match(/[A-Z]{4,}/g)) || [];
+  const isShortFor = (title: string) => {
     const known = title.match(/[A-Z]{4,}/g) ?? [];
-    return words.every((word) =>
-      known.some((other) => other.startsWith(word) || word.startsWith(other)),
+    return (
+      words.length > 0 &&
+      words.every((word) =>
+        known.some((other) => other.startsWith(word) || word.startsWith(other)),
+      )
     );
-  });
+  };
+  if (own.some((title) => isCutFrom(title) || isShortFor(title))) return "same";
+  const isOther = allTitles().some(
+    (title) =>
+      // The rest can also hold a name after the title.
+      isCutFrom(title) || (title.includes(" ") && rest.startsWith(`${title} `)),
+  );
+  return isOther ? "other" : null;
 }
 
 function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): RecordText[] {
   const records: RecordText[] = [];
   let current: RecordText | undefined;
   let heading: SectionCode | undefined;
+  let titles: string[] | undefined;
+  const allTitles = () => (titles ??= titlesOf([...catalog.values()].flat()));
   for (const raw of text.split("\n")) {
-    const line = blankTitleCodes(raw).trim();
+    const line = withoutTitleCodes(raw).trim();
     if (!line) continue;
     const term = /^(FALL|WINTER|FULL[ -]YEAR)(?:\s+\d{4})?\s*:?$/.exec(line);
     if (term || /^\s*:?\s*$/.test(line.replace(FULL_SESSION, ""))) {
@@ -176,9 +225,10 @@ function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): R
       // Sections go to the course above only when nothing else on the line
       // could name a different course.
       const rest = unexplained(line);
+      const owner = current && rest ? titleOwner(rest, current, catalog, allTitles) : null;
       if (
         current &&
-        (!rest || isAnnotatedSection(line) || isTitle(rest, current, catalog))
+        (!rest || owner === "same" || (owner !== "other" && isAnnotatedSection(line)))
       ) {
         if (line.match(sectionPattern)) current.text += " " + line;
       } else {
@@ -255,7 +305,7 @@ function resolveCourse(
   catalog: Catalog,
   warnings: Set<string>,
 ): Course | undefined {
-  const title = blankTitleCodes(record.text);
+  const title = withoutTitleCodes(record.text);
   const codes = new Set<string>();
   const terms = new Set<string>();
   let fullSession = false;
@@ -265,7 +315,7 @@ function resolveCourse(
   }
   // Season names in free-form titles ("The Rise and Fall of Trade
   // Cooperation") aren't offering labels. Match only structured positions.
-  const termText = record.summary ? blankTitleCodes(record.summary) : title;
+  const termText = record.summary ? withoutTitleCodes(record.summary) : title;
   const fields = termText
     .replace(coursePattern, "|")
     .replace(sectionPattern, "|")
