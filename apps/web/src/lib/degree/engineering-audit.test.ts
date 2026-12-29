@@ -107,10 +107,16 @@ describe("Engineering certificates and minors", () => {
     const base = "MSE219H1 MIE498Y1 ECE350H1 ECE427H1 ";
     const courses = base + "MSE459H1";
     expect(plan("AEMINNANO", courses, [approval, core]).earnedCredits).toBe(2.5);
-    expect(plan("AEMINNANO", courses, [approval, full, core]).percent).toBe(100);
+    const electives = /^Three electives including two Advanced/;
+    // Confirming the project rows alone does not identify a substitute for
+    // the elective they hold. The student can confirm the electives too.
+    expect(plan("AEMINNANO", courses, [approval, full, core]).percent).toBeLessThan(100);
+    expect(plan("AEMINNANO", courses, [approval, full, core, electives]).percent).toBe(100);
     expect(plan("AEMINNANO", base + "ECE335H1", [approval, full, core]).percent).toBeLessThan(100);
-    // With the approved project in requirement 2, ECE442H1 can be an Advanced elective.
-    expect(plan("AEMINNANO", base + "ECE442H1", [approval, full, core]).percent).toBe(100);
+    const checked = plan("AEMINNANO", base + "ECE442H1", [approval, full, core]);
+    expect(checked.get(approval).matchedCourses).toEqual(["ECE442H1"]);
+    expect(checked.percent).toBeLessThan(100);
+    expect(plan("AEMINNANO", base + "ECE442H1", [approval, full, core, electives]).percent).toBe(100);
     // Without the full project, four courses still need two from Advanced.
     const ordinary = "MSE219H1 ECE442H1 BME346H1 ECE330H1 CHE562H1 ";
     expect(plan("AEMINNANO", ordinary + "CHM338H1", [core]).percent).toBe(100);
