@@ -13,6 +13,8 @@ import type {
   ProgramType,
 } from "../packages/shared/src/programs";
 
+type Limit = NonNullable<Extract<ProgramReq, { kind: "chooseCredits" }>["limit"]>;
+
 const origin = "https://engineering.calendar.utoronto.ca";
 const source = origin + "/jsonapi/node/programs";
 const output = new URL("../apps/web/public/programs/engineering.json", import.meta.url);
@@ -72,6 +74,8 @@ function codes(text: string) {
 interface Row {
   name: string;
   code: string | undefined;
+  /** Codes the course had before, from "CDN268H1 (formerly UNI268H1)". */
+  former: string[];
   credits: number | null;
 }
 
@@ -96,6 +100,7 @@ function parseTables(html: string) {
         return {
           name,
           code: name.match(/^\*?\s*([A-Z]{3,4}\d{2,3}[HY]\d)/)?.[1],
+          former: [...name.matchAll(/formerly ([A-Z]{3,4}\d{2,3}[HY]\d)/gi)].map((m) => m[1]!),
           credits: /^\d+(?:\.\d+)?$/.test(weight) ? Number(weight) : null,
         };
       })
@@ -115,7 +120,24 @@ function paragraphs(html: string) {
 }
 
 function clause(text: string, credits: number | null, req: ProgramReq | null): ProgramClause {
-  return { index: null, text, req, credits, courses: codes(text), advisory: req === null };
+  const courses = [...new Set([...codes(text), ...(req ? reqCodes(req) : [])])];
+  return { index: null, text, req, credits, courses, advisory: req === null };
+}
+
+function reqCodes(req: ProgramReq): string[] {
+  switch (req.kind) {
+    case "course":
+      return [req.code];
+    case "allOf":
+    case "oneOf":
+      return req.items.flatMap(reqCodes);
+    case "chooseCredits":
+      return req.from.flatMap(reqCodes);
+    case "coverage":
+      return req.courses ?? [];
+    default:
+      return [];
+  }
 }
 
 function manual(text: string, credits: number | null = null) {
@@ -130,26 +152,76 @@ function course(code: string): ProgramReq {
   return { kind: "course", code };
 }
 
+// A course not offered this year still counts for students who already took it.
 function required(row: Row) {
   if (!row.code || row.credits === null) throw new Error(`Missing course or weight: ${row.name}`);
-  if (/not offered/i.test(row.name)) return manual(row.name, row.credits);
   return clause(row.name, row.credits, course(row.code));
 }
 
-function choice(text: string, count = 1) {
-  const options = codes(text);
-  if (options.length < count) throw new Error(`Incomplete course choice: ${text}`);
-  if (!options.every((code) => /H\d$/.test(code))) return manual(text);
-  const credits = count * 0.5;
-  const items = options.map(course);
+/** The current code and any former ones. They're the same course. */
+function codesOf(row: Row) {
+  return row.code ? [row.code, ...row.former] : [];
+}
+
+/** Rows for courses named in prose, with whatever the tables say about them. */
+function rowsFor(names: string[], tables: Table[]): Row[] {
+  const rows = tables.flatMap((table) => table.rows);
+  return names.map(
+    (code) => rows.find((r) => r.code === code) ?? { name: code, code, former: [], credits: null },
+  );
+}
+
+/** One row per course. Lists repeat a course in every term it runs. */
+function distinct(rows: Row[]) {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const name = row.code ?? row.name;
+    return !seen.has(name) && !!seen.add(name);
+  });
+}
+
+/**
+ * A pick of one course, or of `credits` worth. Rows without a code ("Relevant
+ * capstone with approval") stay as text. They lead because the app folds the
+ * end of a long list away.
+ */
+function pick(rows: Row[], credits: number | null, limit?: Limit): ProgramReq {
+  const open = distinct(rows.filter((r) => !r.code)).map(
+    (r): ProgramReq => ({ kind: "text", text: r.name }),
+  );
+  const named = distinct(rows.filter((r) => r.code)).map((r) => codesOf(r).map(course));
+  if (credits === null) {
+    const items = [...open, ...named.flat()];
+    return items.length === 1 ? items[0]! : { kind: "oneOf", items };
+  }
+  const from = [
+    ...open,
+    ...named.map((same): ProgramReq => (same.length > 1 ? { kind: "oneOf", items: same } : same[0]!)),
+  ];
+  return { kind: "chooseCredits", credits, from, ...(limit && { limit }) };
+}
+
+/** A shared maximum for some of the rows. */
+function atMost(credits: number, rows: Row[]): Limit {
+  return { credits, courses: distinct(rows).flatMap(codesOf) };
+}
+
+/** "Choose two of": a number of half courses. */
+function choice(text: string, rows: Row[], count = 1, limit?: Limit) {
+  const named = distinct(rows.filter((r) => r.code));
+  if (named.length < count) throw new Error(`Incomplete course choice: ${text}`);
+  if (count === 1) return clause(text, 0.5, pick(rows, null));
+  // A full-year course is still one of the two, although it's worth 1.0 credit.
+  // It can't be combined with its own half-year version either.
+  const annual = named.filter((r) => /Y\d$/.test(r.code!));
+  if (annual.length > 1 || (annual.length && limit)) throw new Error(`Review annual options: ${text}`);
+  const same = annual.length
+    ? named.filter((r) => r.code!.slice(0, -2) === annual[0]!.code!.slice(0, -2))
+    : [];
   return clause(
     text,
-    credits,
-    count > 1
-      ? { kind: "chooseCredits", credits, from: items }
-      : items.length === 1
-        ? items[0]!
-        : { kind: "oneOf", items },
+    count * 0.5,
+    pick(rows, count * 0.5, limit ?? (same.length ? atMost(0.5, same) : undefined)),
   );
 }
 
@@ -163,7 +235,9 @@ function section(label: string, clauses: ProgramClause[]): ProgramReqSection {
 }
 
 function list(rows: Row[]) {
-  return rows.map((r) => r.code ?? r.name).join(", ");
+  return rows
+    .map((r) => (r.former.length ? `${r.code} (formerly ${r.former.join(", ")})` : (r.code ?? r.name)))
+    .join(", ");
 }
 
 // A heading applies until the next heading, not just the next course.
@@ -201,6 +275,138 @@ function conditionalRule(code: string, prose: string[]) {
   }
 }
 
+/**
+ * A required row with a footnote. The named course meets it. The way around it
+ * ("a half-year thesis and an elective") can't be checked, so it stays as text.
+ */
+function conditional(row: Row, rule: string) {
+  const code = row.code!;
+  const text: ProgramReq = { kind: "text", text: rule };
+  if (/^CAPSTONE REQUIREMENT:/i.test(rule)) {
+    const projects = rule.match(/one of the following courses: ([^(]+)\(.*?only (.+?) are eligible for (\w+)\)/);
+    if (!projects) throw new Error(`Review capstone rule: ${rule}`);
+    const items = codes(projects[1]!).map((project): ProgramReq =>
+      project === projects[3]
+        ? { kind: "allOf", items: [course(project), { kind: "text", text: `for ${projects[2]}` }] }
+        : course(project),
+    );
+    return listed(rule, row.credits, { kind: "oneOf", items });
+  }
+  const full = `${row.name}. ${rule}`;
+  // The older cohort took this course in Year 3 and owes another one now, so
+  // the course alone doesn't settle it.
+  if (/^Students who completed year \d prior to/i.test(rule))
+    return clause(full, row.credits, { kind: "allOf", items: [course(code), text] });
+  // Most alternatives start from another named course.
+  const other = codes(rule).find((c) => c !== code);
+  return clause(full, row.credits, {
+    kind: "oneOf",
+    items: [course(code), other ? { kind: "allOf", items: [course(other), text] } : text],
+  });
+}
+
+/** A requirement under the calendar's own words. Unlike a clause's text, a heading always shows. */
+function listed(text: string, credits: number | null, req: ProgramReq, heading = text) {
+  return clause(text, credits, { kind: "allOf", items: [{ kind: "text", text: heading }, req] });
+}
+
+interface Electives {
+  technical: Row[];
+  ece: Row[];
+  /** Physics' groups A and B. */
+  groups: Record<string, Row[]>;
+  /** Chemical's second table. Only two electives may come from it. */
+  substitutes: Row[];
+  /** Biomedical's focus areas, in page order. */
+  areas: Row[][];
+}
+
+/** Elective catalogues: tables of their own, or a heading inside a term's table. */
+function electiveLists(tables: Table[]): Electives {
+  const lists: Electives = { technical: [], ece: [], groups: {}, substitutes: [], areas: [] };
+  let before = "";
+  for (const table of tables) {
+    before = table.before || before;
+    const { label } = table;
+    const options = table.rows.filter((r) => r.code || /^Other technical elective$/i.test(r.name));
+    const group = label.match(/^Group ([AB]) Electives$/i)?.[1];
+    if (group) lists.groups[group] = options;
+    else if (/^ECE Electives$/i.test(label)) lists.ece = options;
+    else if (!label && /Technical Electives Substitutes$/i.test(before)) lists.substitutes = options;
+    else if (
+      /^Technical Electives$|^Electives [-–] (?:Fall|Winter) Term$/i.test(label) ||
+      /^(?:Thesis Electives|.+ Theme) [-–] Year \d$/i.test(label) ||
+      (/^Course Code$|^(?:Fall|Winter) Session [-–] Year 4$/i.test(label) &&
+        /technical electives$/i.test(before))
+    )
+      lists.technical.push(...options);
+    else if (/^(?:Fall|Winter) Session$/i.test(label)) {
+      // A focus area is introduced once and continues in the next term's table.
+      if (table.before) lists.areas.push([]);
+      lists.areas.at(-1)?.push(...options);
+      lists.technical.push(...options);
+    }
+    for (const { heading, rows } of groups(table.rows, (r) => !r.code && r.name.endsWith(":")))
+      if (/^(?:Choose from this list of )?Technical Electives(?: \(see note\))?:$/i.test(heading))
+        lists.technical.push(...rows.filter((r) => r.code));
+  }
+  return lists;
+}
+
+/** A row such as "Three (3) Technical Electives", with the list it draws from. */
+function electiveRow({ name, credits }: Row, lists: Electives, condition?: string) {
+  const counts = [...name.matchAll(/\((\d)\)/g)].map((m) => Number(m[1]));
+  // Physics prints 2.00 for three electives. The count agrees with the total it states.
+  const total = counts.length ? counts.reduce((sum, n) => sum + n) * 0.5 : credits;
+  const text = condition ? `${name}. ${condition}` : name;
+  let rows: Row[] = [];
+  let limit: Limit | undefined;
+  if (/ECE or Technical/i.test(name)) {
+    const ece = new Set(lists.ece.map((r) => r.code));
+    rows = [...lists.ece, ...lists.technical];
+    limit = atMost(counts.at(-1)! * 0.5, lists.technical.filter((r) => !ece.has(r.code)));
+  } else if (/\bGroups? [AB]\b/.test(name)) {
+    rows = [...name.matchAll(/\b[AB]\b/g)].flatMap(([group]) => lists.groups[group] ?? []);
+  } else if (/technical elective/i.test(name) && !/\bCS\b/.test(name)) {
+    rows = lists.technical;
+  }
+  if (!rows.length || total === null) return manual(text, total);
+  return listed(text, total, pick(rows, total > 0.5 ? total : null, limit), condition && limit ? text : name);
+}
+
+const isMixed = (c: ProgramClause) => c.text === "CS/HSS or Technical Elective";
+
+/**
+ * "CS/HSS or Technical Elective" rows. The credits stated for each kind leave
+ * only one way to divide them, in any order. The technical ones can be matched
+ * with the list and the others stay manual. CS/HSS comes first, as Materials
+ * suggests.
+ */
+function splitMixedRows(sections: ProgramReqSection[], prose: string[], technical: Row[]) {
+  const rows = sections.filter((s) => s.label?.startsWith("Year ")).flatMap((s) => s.clauses);
+  const mixed = rows.filter(isMixed);
+  if (!mixed.length) return [];
+  const text = prose.join(" ");
+  const credits = text.match(
+    /must complete ([\d.]+) credits? of Technical Electives, and ([\d.]+) credits? of Complementary Studies/i,
+  );
+  const counts = [/total of (\d) Technical Electives/, /total of (\d) half year .{0,20}Complementary Studies/];
+  const [needed, others] = credits
+    ? [Number(credits[1]), Number(credits[2])]
+    : counts.map((count) => Number(text.match(count)?.[1]) * 0.5);
+  const listedIn = (name: RegExp) =>
+    rows.filter((c) => !isMixed(c) && name.test(c.text)).reduce((sum, c) => sum + c.credits!, 0);
+  const open = others! - listedIn(/Complementary Studies Elective/);
+  if ((needed! - listedIn(/^Technical Elective/) + open) * 2 !== mixed.length)
+    throw new Error(`Review elective totals: ${text.slice(0, 80)}`);
+  return mixed.map((row, i) => {
+    const used = `${row.text}, counted as a ${i < open * 2 ? "CS/HSS" : "technical"} elective`;
+    row.req =
+      i < open * 2 ? { kind: "text", text: used } : listed(used, 0.5, pick(technical, null)).req;
+    return row;
+  });
+}
+
 function curriculum(id: string, tables: Table[], prose: string[]) {
   const sections: ProgramReqSection[] = [];
   const terms = new Set<string>();
@@ -216,6 +422,9 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
   }
   const alternatives = (code: string) =>
     substitutes.has(code) ? `${code} or ${substitutes.get(code)}` : code;
+  const lists = electiveLists(tables);
+  const electives = new Set<ProgramClause>();
+  const annual: TermChoice[] = [];
 
   for (const [i, table] of tables.entries()) {
     const label = curriculumLabel(table);
@@ -228,7 +437,11 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
         if (next.before || !curriculumLabel(next)) break;
         options.push(...next.rows);
       }
-      sections.push(section("Year 4 · Additional choice", [choice("One of: " + list(options))]));
+      // Before Year 4's electives, so that "the other course will be a Technical Elective".
+      const year = sections.findIndex((s) => s.label?.startsWith("Year 4"));
+      sections.splice(year, 0,
+        section("Year 4 · Additional choice", [choice("One of: " + list(options), options)]),
+      );
       continue;
     }
     if (
@@ -238,7 +451,9 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
     )
       continue;
     terms.add(label);
+    const old = id === "AEMECBASC" && label.startsWith("Year 4");
     const clauses: ProgramClause[] = [];
+    let complete = true;
     const rows = table.rows.filter((row) => !/^Core Required Courses?:?$/i.test(row.name));
     for (const { heading, rows: block } of groups(
       rows,
@@ -250,38 +465,50 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
         // Stream and technical lists can span sessions. Where the prose gives
         // one combined target, never charge each term's options separately.
         if (/^(?:and |at least )?(?:one|two) of:$/i.test(heading) && block.every((r) => r.code)) {
+          const options = block.flatMap((r) => [r, ...rowsFor(codes(alternatives(r.code!)).slice(1), tables)]);
           const text =
             heading.replace(/^and one/, "One") +
             " " +
             block.map((r) => alternatives(r.code!)).join(", ");
-          clauses.push(choice(text, /^two/i.test(heading) ? 2 : 1));
+          clauses.push(choice(text, options, /^two/i.test(heading) ? 2 : 1));
         } else if (
           /^Choose two technical|^Technical Electives? \(Choose|^Three courses in/i.test(heading)
         ) {
-          const options = heading + " " + list(block);
-          clauses.push(
-            block.every((row) => row.code && row.credits === 0.5)
-              ? choice(options, /Choose One/i.test(heading) ? 1 : /Choose two/i.test(heading) ? 2 : 3)
-              : manual(options),
-          );
-        } else if (id === "AEMECBASC" && /^Stream Courses/i.test(heading)) {
+          const count = /Choose One/i.test(heading) ? 1 : /Choose two/i.test(heading) ? 2 : 3;
+          if (block.some((r) => /Y\d$/.test(r.code ?? ""))) {
+            annual.push({ term: label.split(" · ")[1]!, heading, rows: block, count });
+            complete = false;
+          } else {
+            clauses.push(choice(heading + " " + list(block), block, count));
+          }
+        } else if (old && /^Stream Courses/i.test(heading)) {
           const streams = groups(block, (r) => !r.code)
             .map((g) => g.heading + " — " + list(g.rows))
             .join(". ");
           oldCurriculum.push(heading + " " + streams);
-        } else if (!/^(?:technical electives|choose from|and one of)/i.test(heading)) {
+          clauses.push(note("Old curriculum only: " + heading + " " + streams));
+        } else if (/^(?:technical electives|choose from|and one of)/i.test(heading)) {
+          complete &&= old;
+        } else {
           throw new Error(`Review ${id} choice group: ${heading}`);
         }
         continue;
       }
       for (const row of block) {
-        const { code, name, credits } = row;
+        const { code, name } = row;
         if (!code) {
           if (!/elective|CS\/HSS/i.test(name)) throw new Error(`Review ${id} row: ${name}`);
-          // The note specifies five electives across both terms, not five per term.
-          if (id === "AELMEBASC" && label.startsWith("Year 4")) continue;
-          if (id === "AECHEBASC") continue; // joint thesis/elective requirements below
-          if (id === "AEMECBASC" && label.startsWith("Year 4")) continue; // old curriculum
+          if (old) {
+            oldCurriculum.push(`${name} (${label.split(" · ")[1]})`);
+            clauses.push(note("Old curriculum only: " + name));
+            continue;
+          }
+          // Mineral's note specifies five electives across both terms, not five
+          // per term. Chemical has joint thesis/elective requirements below.
+          if (id === "AECHEBASC" || (id === "AELMEBASC" && label.startsWith("Year 4"))) {
+            complete = false;
+            continue;
+          }
           // These notes change the number of courses in the row or the
           // sessions they may be taken in. Keep them with the actual target.
           const adjustment = /ECE Electives and/i.test(name)
@@ -289,34 +516,40 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
             : /Group A Electives/i.test(name)
               ? prose.find((p) => /^Students who take 2 Group A electives/i.test(p))
               : undefined;
-          if (adjustment) conditions.add(adjustment);
-          clauses.push(adjustment ? manual(name + ". " + adjustment) : manual(name, credits));
+          const elective = electiveRow(row, lists, adjustment);
+          clauses.push(elective);
+          if (elective.req?.kind !== "text") electives.add(elective);
+          if (adjustment) {
+            conditions.add(adjustment);
+            if (!reqText(elective.req!).includes(adjustment)) clauses.push(note(adjustment));
+          }
           continue;
         }
         if (counted.has(code)) continue; // annual courses also appear in Winter
         counted.add(code);
         const rule = conditionalRule(code, prose);
-        if (id === "AEMECBASC" && label.startsWith("Year 4")) {
+        if (old) {
           // The published fourth-year table applies only to the old cohort.
           oldCurriculum.push(name);
           clauses.push(note("Old curriculum only: " + name));
         } else if (rule) {
           conditions.add(rule);
-          const exception = /in place of/i.test(rule);
-          clauses.push(manual(exception || !rule.includes(code) ? name + ". " + rule : rule, credits));
+          clauses.push(conditional(row, rule));
         } else if (substitutes.has(code)) {
-          clauses.push(choice(alternatives(code)));
+          clauses.push(choice(alternatives(code), rowsFor(codes(alternatives(code)), tables)));
         } else {
           clauses.push(required(row));
         }
       }
     }
     if (clauses.length) {
-      const old = id === "AEMECBASC" && label.startsWith("Year 4");
-      sections.push(section(old ? label + " (old curriculum)" : label, clauses));
+      const terms = section(old ? label + " (old curriculum)" : label, clauses);
+      // Without its electives a term would seem to need less than it does.
+      sections.push(complete ? terms : { ...terms, credits: null });
     }
   }
   if (!sections.length) throw new Error(`No curriculum found for ${id}`);
+  if (annual.length) sections.push(section("Year 4 · Additional choice", [bothTerms(annual)]));
   const rules: ProgramClause[] = [];
   for (const line of prose) {
     if (id === "AEMECBASC" && /^For students who entered Year 3/.test(line)) {
@@ -332,6 +565,18 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
       /^Students are able to substitute|^ENGINEERING ECONOMICS REQUIREMENT/i.test(line)
     )
       continue;
+    const linked = linkedRules(line, tables, lists);
+    if (linked) {
+      // Materials repeats its rule above each year's lists.
+      if (rules.some((rule) => rule.text === linked[0]!.text)) continue;
+      // Many science electives are also in a group. Settle that one course first.
+      const depth = /^MATH\/SCIENCE/.test(line) ? rules.findIndex((r) => /^DEPTH/.test(r.text)) : -1;
+      rules.splice(depth < 0 ? rules.length : depth, 0, ...linked);
+      // Aerospace's minimums are about the courses its own choices claim.
+      if (!/^Students must take/.test(line))
+        for (const rule of linked) if (rule.req && rule.req.kind !== "text") electives.add(rule);
+      continue;
+    }
     if (id === "AEINDBASC" && /^For students following the .* curriculum:/i.test(line)) {
       // Industrial repeats both cohorts after each year. Ask for a single
       // check of the applicable HSS minimum, without counting credits twice.
@@ -341,27 +586,15 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
       }
       continue;
     }
-    if (id === "AEMMSBASC" && /^The MSE Department Technical Electives/i.test(line)) {
-      const target = line.match(/A total of 5 Technical Electives[^.]+\./i)?.[0];
-      if (target && !rules.some((r) => r.text === target)) rules.push(manual(target));
-      continue;
-    }
     if (
-      /^(?:BREADTH|DEPTH|MATH\/SCIENCE|TECHNICAL ELECTIVE|FREE ELECTIVE|COMPLEMENTARY STUDIES) REQUIREMENT/i.test(
-        line,
-      ) ||
+      /^(?:FREE ELECTIVE|COMPLEMENTARY STUDIES) REQUIREMENT/i.test(line) ||
       /^(?:Students are required to complete 4 half-courses|\*In order to graduate|CS\/HSS Requirement -|At least two of the four half credit Complementary Studies)/i.test(
         line,
       ) ||
       /600 hours|all CEAB requirements|^To satisfy the CEAB|^All students must graduate/i.test(line) ||
-      /^In years 3 and 4,|^\*Note: Students are required to select|^Students must take at least|^Students must take a half-year thesis/i.test(
-        line,
-      ) ||
-      /^Students are required to take a minimum|students must complete [\d.]+ credits? of Technical Electives|^Students enrolled .* may take a maximum/i.test(
-        line,
-      )
+      /^In years 3 and 4,|students must complete [\d.]+ credits? of Technical Electives/i.test(line)
     ) {
-      rules.push(manual(line));
+      rules.push(manual(line, statedElectives(line)));
     } else if (
       (/elective|HSS|may take|may be taken|may not enroll|concurrently|capstone|thesis|curriculum change/i.test(
         line,
@@ -376,46 +609,259 @@ function curriculum(id: string, tables: Table[], prose: string[]) {
     }
   }
   if (rules.length) sections.push(section("Additional requirements and notes", rules));
-  // Group membership is needed to check ECE breadth and depth. A course
-  // may also appear in math/science, so leave the allocation to the student.
-  const options = eceOptions(tables);
+  for (const row of splitMixedRows(sections, prose, lists.technical))
+    if (row.req?.kind !== "text") electives.add(row);
+  reserveCore(sections, electives);
+  // Group membership is needed to see which lists the ECE breadth and depth
+  // rules draw from.
+  const options = id === "AEMECBASC" ? mechanicalOptions(lists.technical) : eceOptions(tables);
   if (options.length) sections.push(section("Years 3 and 4 · Course options", options));
   return sections;
 }
 
-function eceOptions(tables: Table[]) {
-  const options: ProgramClause[] = [];
-  const science = new Set<string>();
+interface TermChoice {
+  term: string;
+  heading: string;
+  rows: Row[];
+  count: number;
+}
+
+/**
+ * "Choose two" in Fall and again in Winter, with the full-year thesis printed in
+ * both lists. The thesis is one of the two in each term, so judge the terms
+ * together: either all half courses, or one fewer in each term and the thesis.
+ */
+function bothTerms(terms: TermChoice[]) {
+  const thesis = distinct(terms.flatMap((t) => t.rows).filter((r) => /Y\d$/.test(r.code ?? "")));
+  if (terms.length !== 2 || thesis.length !== 1 || terms[0]!.count !== terms[1]!.count)
+    throw new Error(`Review annual options: ${list(thesis)}`);
+  const { code } = thesis[0]!;
+  const options = (term: TermChoice, credits: number, halfThesis: boolean) => {
+    const elsewhere = new Set(terms.find((t) => t !== term)!.rows.map((r) => r.code));
+    const rows = term.rows.filter(
+      (r) => r.code && r.code !== code && (halfThesis || r.code.slice(0, -2) !== code!.slice(0, -2)),
+    );
+    const name = `the ${term.term} list, or another approved technical elective`;
+    return pick(
+      [
+        { name, code: undefined, former: [], credits: null },
+        // Use up what only this term offers before what the other term may need.
+        ...rows.filter((r) => !elsewhere.has(r.code)),
+        ...rows.filter((r) => elsewhere.has(r.code)),
+      ],
+      credits > 0.5 ? credits : null,
+    );
+  };
+  const credits = terms[0]!.count * 0.5;
+  return clause(
+    terms.map((t) => `${t.term}: ${t.heading} ${list(t.rows)}`).join(". "),
+    credits * 2,
+    {
+      kind: "oneOf",
+      items: [
+        { kind: "allOf", items: terms.map((t) => options(t, credits, true)) },
+        { kind: "allOf", items: [...terms.map((t) => options(t, credits - 0.5, false)), course(code!)] },
+      ],
+    },
+  );
+}
+
+function reqText(req: ProgramReq): string {
+  if (req.kind === "text") return req.text;
+  const parts = req.kind === "chooseCredits" ? req.from : "items" in req ? req.items : [];
+  return parts.map(reqText).join(" ");
+}
+
+/** Credits for rules that count electives no row of the table does. */
+function statedElectives(line: string) {
+  if (/^FREE ELECTIVE REQUIREMENT: One /.test(line)) return 0.5;
+  if (/^COMPLEMENTARY STUDIES REQUIREMENT: In each of terms 3F, 3S, 4F, and 4S/.test(line)) return 2;
+  const count = line.match(/^In years 3 and 4, students must complete (?:a total of )?(\d) /)?.[1];
+  return count ? Number(count) * 0.5 : null;
+}
+
+const numbers: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+
+/** Rules whose courses the page lists elsewhere. */
+function linkedRules(line: string, tables: Table[], lists: Electives): ProgramClause[] | undefined {
+  // ECE: "A minimum of three kernel courses from Group C and one kernel course from Group B"
+  if (/^(?:BREADTH|DEPTH) REQUIREMENT/.test(line)) {
+    const catalogue = eceCatalogue(tables);
+    // Leave courses that also count as math/science for that rule.
+    const science = new Set(scienceElectives(tables).map((r) => r.code));
+    const parts = [
+      ...line.matchAll(/(one|two|three) (?:additional )?(kernel )?courses? from (Group [ABC])/g),
+    ].map(([, count, kernel, group]) => ({
+      credits: numbers[count!]! * 0.5,
+      rows: catalogue
+        .filter((c) => c.name.startsWith(group!) && (!kernel || /kernel/i.test(c.name)))
+        .flatMap((c) => c.rows)
+        .sort((a, b) => Number(science.has(a.code)) - Number(science.has(b.code))),
+    }));
+    if (parts.length !== 2 || parts.some((p) => !p.rows.length)) throw new Error(`Review ${line}`);
+    const items: ProgramReq[] = [
+      { kind: "text", text: line },
+      ...parts.map(({ credits, rows }) => pick(rows, credits > 0.5 ? credits : null)),
+    ];
+    return [clause(line, parts[0]!.credits + parts[1]!.credits, { kind: "allOf", items })];
+  }
+  if (/^MATH\/SCIENCE REQUIREMENT: At least one /.test(line)) {
+    // Use a course that fits nowhere else before one that a group also needs.
+    const grouped = new Set(eceCatalogue(tables).flatMap((c) => c.rows.map((r) => r.code)));
+    const rows = scienceElectives(tables).sort(
+      (a, b) => Number(grouped.has(a.code)) - Number(grouped.has(b.code)),
+    );
+    return [listed(line, 0.5, pick(rows, null))];
+  }
+  if (/^TECHNICAL ELECTIVE REQUIREMENT: A minimum of three /.test(line)) {
+    const rows = eceCatalogue(tables).flatMap((c) => c.rows);
+    return [listed(line, 1.5, pick(rows, 1.5))];
+  }
+  // Chemical: four of the six must come from the first table.
+  if (/^In years 3 and 4, students must complete a total of 6 Technical Electives \(or 4 /.test(line)) {
+    const all = [...lists.technical, ...lists.substitutes];
+    const thesis = codes(line)[0]!;
+    const items = [
+      pick(all, 3, atMost(1, lists.substitutes)),
+      { kind: "allOf" as const, items: [pick(lists.technical, 2), course(thesis)] },
+    ];
+    return [listed(line, 3, { kind: "oneOf", items })];
+  }
+  // Mineral states three targets in one note.
+  const mineral = line.match(
+    /^\*Note: (Students are required to select 5 electives in Year 4\.) These must include (2 technical electives) \(1\.0 credits\) and (2 CS\/HSS electives) \(1\.0 credits\) and (1 Free Elective) \(0\.50 credits\)/,
+  );
+  if (mineral)
+    return [
+      listed("Year 4: " + mineral[2], 1, pick(lists.technical, 1)),
+      manual("Year 4: " + mineral[3], 1),
+      manual("Year 4: " + mineral[4], 0.5),
+      note(line),
+    ];
+  // Materials: the term rows count the five electives. This judges their level.
+  const materials = line.match(/A total of 5 Technical Electives[^.]+\./i)?.[0];
+  if (materials) {
+    const upper = lists.technical.filter((r) => /^[A-Z]{3}[45]/.test(r.code ?? ""));
+    if (!/at least two of which must be from the 400-\/500-/.test(materials)) throw new Error(`Review ${line}`);
+    const approval = line.match(/Other courses can (?:also )?be considered [^.]+\./)?.[0];
+    if (!approval) throw new Error(`Review ${line}`);
+    return [clause(materials, null, covers(1, upper, materials)), note(approval)];
+  }
+  // Aerospace: rules about the courses already picked from the term lists.
+  if (/^Students must take a half-year thesis in 4F or 4S, or take a full-year thesis/.test(line)) {
+    const theses = tables.flatMap((t) => t.rows).filter((r) => /^ESC499/.test(r.code ?? ""));
+    return [clause(line, null, covers(0.5, theses, line))];
+  }
+  const least = line.match(/^Students must take at least (one|three) of [A-Z]{3}\d/);
+  if (least) return [clause(line, null, covers(numbers[least[1]!]! * 0.5, rowsFor(codes(line), tables), line))];
+  // Biomedical: "a minimum of two technical electives from one focus area (A; B; C; or D)"
+  const areas = line.match(/^Students are required to take a minimum of two technical electives from one focus area \((.+)\)/);
+  if (areas) {
+    const names = areas[1]!.split(/; (?:or )?/);
+    if (names.length !== lists.areas.length) throw new Error(`Review focus areas: ${line}`);
+    const items = names.map((name, i) => covers(1, lists.areas[i]!, `two technical electives from ${name}`));
+    return [clause(line, null, { kind: "oneOf", items })];
+  }
+  // A maximum never needs completing.
+  if (/^Students enrolled .* may take a maximum/i.test(line)) return [note(line)];
+}
+
+/** A minimum over courses the other rows already count. */
+function covers(credits: number, rows: Row[], description: string): ProgramReq {
+  return { kind: "coverage", credits, courses: distinct(rows.filter((r) => r.code)).flatMap(codesOf), description };
+}
+
+/**
+ * Rows claim completed courses in order, so an elective row must not offer a
+ * course the program requires or one that a later choice needs.
+ */
+function reserveCore(sections: ProgramReqSection[], electives: Set<ProgramClause>) {
+  for (const s of sections) {
+    const first = s.clauses.findIndex((c) => electives.has(c));
+    const choices = s.clauses.filter(
+      (c, i) => first >= 0 && i > first && !electives.has(c) && c.req && c.req.kind !== "text",
+    );
+    if (choices.length)
+      s.clauses.splice(0, s.clauses.length, ...s.clauses.slice(0, first), ...choices,
+        ...s.clauses.slice(first).filter((c) => !choices.includes(c)));
+  }
+  const clauses = sections.flatMap((s) => s.clauses);
+  const core = clauses.filter((c) => !electives.has(c) && c.req);
+  for (const s of sections)
+    s.clauses = s.clauses.map((c) => {
+      if (!electives.has(c)) return c;
+      const rest = hasCoverage(c.req!) ? core : core.filter(
+        (other) => other.req!.kind === "course" || clauses.indexOf(other) > clauses.indexOf(c),
+      );
+      return clause(c.text, c.credits, without(c.req!, new Set(rest.flatMap((r) => reqCodes(r.req!)))));
+    });
+}
+
+function hasCoverage(req: ProgramReq): boolean {
+  return req.kind === "coverage" || ("items" in req && req.items.some(hasCoverage));
+}
+
+function without(req: ProgramReq, taken: Set<string>): ProgramReq {
+  const keep = (items: ProgramReq[]) =>
+    items.filter((r) => r.kind !== "course" || !taken.has(r.code)).map((r) => without(r, taken));
+  switch (req.kind) {
+    case "allOf":
+    case "oneOf":
+      return { ...req, items: keep(req.items) };
+    case "chooseCredits": {
+      const limit = req.limit && { ...req.limit, courses: req.limit.courses.filter((c) => !taken.has(c)) };
+      return { ...req, from: keep(req.from), ...(limit && { limit }) };
+    }
+    case "coverage":
+      return { ...req, courses: req.courses!.filter((c) => !taken.has(c)) };
+    default:
+      return req;
+  }
+}
+
+/** ECE's groups of kernel courses and technical electives. */
+function eceCatalogue(tables: Table[]) {
+  const sets = new Map<string, Row[]>();
   for (const table of tables) {
-    if (!/^(?:Fall|Winter) Term .*Year 3 or 4/i.test(table.label)) continue;
     const group = table.before.match(/Group [ABC] Courses$/i)?.[0];
-    if (group) {
-      const sets = new Map<string, Set<string>>();
-      for (const block of groups(table.rows, (r) => !r.code)) {
-        const set = sets.get(block.heading) ?? new Set<string>();
-        for (const row of block.rows) if (row.code) set.add(row.code);
-        sets.set(block.heading, set);
-      }
-      for (const [heading, set] of sets) {
-        options.push(note(group + " · " + heading.toLowerCase() + ": " + [...set].join(", ")));
-      }
-    } else if (/SCIENCE\/MATH ELECTIVES$/i.test(table.before) || science.size) {
-      for (const row of table.rows) if (row.code) science.add(row.code);
+    if (!group || !/^(?:Fall|Winter) Term .*Year 3 or 4/i.test(table.label)) continue;
+    for (const { heading, rows } of groups(table.rows, (r) => !r.code)) {
+      const name = group + " · " + heading.toLowerCase();
+      sets.set(name, [...(sets.get(name) ?? []), ...rows]);
     }
   }
-  if (science.size) options.push(note("Science/math electives: " + [...science].join(", ")));
+  return [...sets].map(([name, rows]) => ({ name, rows: distinct(rows) }));
+}
+
+function scienceElectives(tables: Table[]) {
+  const start = tables.findIndex((t) => /SCIENCE\/MATH ELECTIVES$/i.test(t.before));
+  if (start < 0) return [];
+  const rest = tables.slice(start).filter((t) => /^(?:Fall|Winter) Term .*Year 3 or 4/i.test(t.label));
+  return distinct(rest.flatMap((t) => t.rows).filter((r) => r.code));
+}
+
+function eceOptions(tables: Table[]) {
+  const options = eceCatalogue(tables).map(({ name, rows }) => note(name + ": " + list(rows)));
+  const science = scienceElectives(tables);
+  if (science.length) options.push(note("Science/math electives: " + list(science)));
   return options;
+}
+
+/** The two cohorts' elective counts are checked by hand. This is what they count. */
+function mechanicalOptions(technical: Row[]) {
+  const design = technical.filter((r) => r.name.includes("*"));
+  return [
+    note("Technical electives: " + list(distinct(technical))),
+    note("Engineering design courses marked with an asterisk: " + list(distinct(design))),
+  ];
 }
 
 // Certificates mostly use headings inside tables. The AI and Bioengineering
 // minors follow this convention too (even though AI's table says "Year 1").
 function tableRequirements(id: string, tables: Table[], prose: string[]) {
   const clauses: ProgramClause[] = [];
+  let project: Row[] = [];
   for (const { label, rows } of tables) {
-    if (/^As needed/i.test(label)) {
-      clauses.push(manual(label + " " + list(rows)));
-      continue;
-    }
     if (id === "AECERMINR") {
       const themes = groups(rows, (r) => !r.code);
       clauses.push(required(themes.shift()!.rows[0]!));
@@ -433,36 +879,55 @@ function tableRequirements(id: string, tables: Table[], prose: string[]) {
       continue;
     }
     for (const group of groups(rows, (r) => !r.code && r.name.endsWith(":"))) {
-      const { rows, heading } = group;
+      const heading = group.heading || (/^As needed/i.test(label) ? label : "");
+      let { rows } = group;
+      if (/^As needed to bring credit weight to 3\.0/i.test(heading)) {
+        // Bioengineering's themes also name courses from its earlier choices, which
+        // count here once those choices are filled.
+        const themes = prose.filter((p) => /\btheme: [A-Z]{3}\d/.test(p)).flatMap(codes);
+        rows = distinct([...rows, ...rowsFor(themes, tables)]);
+        // The last choice can itself be a full-year project, so the top-up
+        // list is conditional. Keep both in one target, of which at least one
+        // course comes from the first list.
+        const { text } = clauses.pop()!;
+        const total = 3 - section("Core", clauses).credits!;
+        const first = new Set(project.map((r) => r.code));
+        const extra = rows.filter((r) => !first.has(r.code));
+        clauses.push(
+          clause(
+            `${text}. ${heading} ${list(rows)}`,
+            total,
+            pick([...project, ...rows], total, atMost(total - 0.5, extra)),
+          ),
+        );
+        continue;
+      }
       if (/^(?:required|mandatory)/i.test(heading) || (!heading && rows.length === 1)) {
         clauses.push(...rows.map(required));
         continue;
       }
       const title = heading || prose.find((p) => /minimum of 3 courses from the list/i.test(p));
       if (!title) throw new Error(`Review ${id}: unlabelled course list`);
-      const text = title + " " + list(rows);
-      const count = /(?:three|3)\b/i.test(title) ? 3 : /two/i.test(title) ? 2 : 1;
-      if (/^as needed|^one or two/i.test(title) || rows.some((r) => !r.code || r.credits !== 0.5)) {
-        // The Bioengineering prose explicitly requires one 0.5 FCE course
-        // here, despite a 0.54 table cell. The later project group varies.
-        const half =
-          id === "AEMINBIO" &&
-          /^At least one/i.test(title) &&
-          rows.every((r) => r.code) &&
-          prose.some((p) => /^Choose at least 1 course \(0\.5 FCE\)/i.test(p));
-        clauses.push(half ? choice(text) : manual(text));
-      } else {
-        clauses.push(choice(text, count));
-      }
+      const count = /(?:three|3)\b/i.test(title) ? 3 : /^(?!one or two).*two/i.test(title) ? 2 : 1;
+      clauses.push(choice(title + " " + list(rows), rows, count, exclusions(prose, rows)));
+      project = rows;
     }
   }
   return clauses;
 }
 
+/** "Only one of ECE345, ECE358, CSC263 and MIE245 may be taken as they are exclusions." */
+function exclusions(prose: string[], rows: Row[]) {
+  const line = prose.find((p) => /Only one of (?:[A-Z]{3}\d{3}(?:, | and )?)+ may be taken/.test(p));
+  const names: string[] = line?.match(/[A-Z]{3}\d{3}/g) ?? [];
+  const same = rows.filter((r) => names.includes(r.code?.slice(0, 6) ?? ""));
+  return same.length > 1 ? atMost(0.5, same) : undefined;
+}
+
 // Some programs describe the requirements in prose and repeat the courses
 // sorted by term. Those tables indicate availability only. Parse the prose
 // before the first table, preserving repeated "One of" headings in order.
-function proseRequirements(id: string, html: string, tables: Table[]) {
+function proseRequirements(id: string, html: string, tables: Table[], prose: string[]) {
   // A nested list can be followed by a required course in the parent
   // list (e.g. BME498Y1). End a run of options at the closing list tag.
   const lines = html.split(/<table\b/i)[0]!
@@ -471,19 +936,14 @@ function proseRequirements(id: string, html: string, tables: Table[]) {
   const start = lines.findIndex((line) => /^The requirements for/i.test(line));
   if (start < 0) throw new Error(`Missing requirements for ${id}`);
   const clauses: ProgramClause[] = [];
-  if (id === "AECERJEDI") clauses.push(manual(lines[start]!));
-  const rows = tables.flatMap((table) => table.rows);
+  // A condition on the three courses below, worth nothing by itself.
+  if (id === "AECERJEDI") clauses.push(manual(lines[start]!, 0));
   for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i]!;
     if (/^Notes?:/i.test(line)) break;
     if (/^(?:(?:two|three|four) (?:\(\d\) )?(?:course electives|other)|4\) Choose)/i.test(line)) {
-      if (id === "AEMINNANO") {
-        const project = clauses.pop()!;
-        clauses.push(manual(project.text + " " + line, 2.5));
-      } else {
-        const credits = /^two/i.test(line) ? 1 : /^three/i.test(line) ? 1.5 : 2;
-        clauses.push(manual(line.replace(/^4\) /, ""), credits));
-      }
+      const credits = /^two/i.test(line) ? 1 : /^three/i.test(line) ? 1.5 : 2;
+      clauses.push(minorElectives(line.replace(/^4\) /, ""), credits, tables, prose));
       break;
     }
     if (
@@ -491,49 +951,82 @@ function proseRequirements(id: string, html: string, tables: Table[]) {
     ) {
       const items: string[] = [];
       while (lines[i + 1]?.match(/^[A-Z]{3,4}\d{2,3}[HY]\d/)) items.push(lines[++i]!);
-      const text = line + " " + codes(items.join(" ")).join(", ");
+      const rows = rowsFor(codes(items.join(" ")), tables);
+      const text = line + " " + list(rows);
       if (lines[i + 1]?.startsWith("Thesis or Capstone")) {
-        clauses.push(manual(text + " or " + lines[++i]!));
+        const name = lines[++i]!;
+        const project: Row = { name, code: undefined, former: [], credits: null };
+        clauses.push(choice(text + " or " + name, [project, ...rows]));
       } else {
-        clauses.push(choice(text));
+        clauses.push(choice(text, rows));
       }
       continue;
     }
     if (/^Required Departmental|^MUN\d/.test(line)) {
-      clauses.push(choice(line));
+      clauses.push(choice(line, rowsFor(codes(line), tables)));
       continue;
     }
     if (/^(?:\d\) )?[A-Z]{3,4}\d{2,3}[HY]\d/.test(line)) {
-      const code = codes(line)[0]!;
-      const row = rows.find((r) => r.code === code);
-      if (id === "AEMINBME" && code === "CHE353H1") {
+      const row = rowsFor(codes(line).slice(0, 1), tables)[0]!;
+      if (id === "AEMINBME" && row.code === "CHE353H1") {
         const exception = lines.find((line) => line.includes("can replace CHE353H1"));
         if (!exception) throw new Error("Review Biomedical Engineering transfer exception");
-        clauses.push(manual(line + ". " + exception, 0.5));
-      } else if (row) clauses.push(required(row));
-      else clauses.push(choice(line));
+        clauses.push(conditional({ ...row, name: line, credits: 0.5 }, exception));
+      } else if (row.credits !== null) clauses.push(required(row));
+      else clauses.push(choice(line, rowsFor(codes(line), tables)));
     }
   }
   return clauses;
+}
+
+/**
+ * "Four (4) other electives from the list of designated courses". The page
+ * splits the list in two and asks for a minimum from one of the halves, which
+ * makes the rest of the target a maximum for the other.
+ */
+function minorElectives(line: string, credits: number, tables: Table[], prose: string[]) {
+  const lists = minorLists(tables);
+  const rule = [line, ...prose].join(" ");
+  const [preferred, minimum] =
+    /at least (?:2|two)(?: electives)? must be from the Advanced category/i.test(rule)
+      ? ["Advanced Courses", 1]
+      : /at least 1\.0 FCE must come from List A/i.test(rule)
+        ? ["List A", 1]
+        : /At least one elective \(0\.5 FCE\) must come from the Technical/i.test(rule)
+          ? ["One (1) Technical Elective", 0.5]
+          : [undefined, 0];
+  if (preferred ? !lists.has(preferred) || lists.size !== 2 : lists.size !== 1)
+    throw new Error(`Review elective lists: ${line}`);
+  const rows = [...lists.values()].flat();
+  const first = new Set(preferred && lists.get(preferred)!.map((r) => r.code));
+  const rest = rows.filter((r) => r.code && !first.has(r.code));
+  return listed(
+    line,
+    credits,
+    pick(rows, credits, preferred ? atMost(credits - minimum, rest) : undefined),
+  );
 }
 
 function credential(id: string, html: string, tables: Table[], prose: string[]) {
   const useProse =
     ["AECERJEDI", "AECERPHEN", "AECERPPGE"].includes(id) ||
     (id.startsWith("AEMIN") && !["AEMINAIEN", "AEMINBIO"].includes(id));
-  const clauses = useProse ? proseRequirements(id, html, tables) : tableRequirements(id, tables, prose);
+  const clauses = useProse
+    ? proseRequirements(id, html, tables, prose)
+    : tableRequirements(id, tables, prose);
   if (!clauses.length) throw new Error(`Empty requirements for ${id}`);
-  // When a final choice can itself be a full-year project, the top-up
-  // list is conditional. Keep both in a single manual credit target.
-  if (/^As needed to bring credit weight to 3\.0/i.test(clauses.at(-1)!.text)) {
-    const topUp = clauses.pop()!;
-    const project = clauses.pop()!;
-    const earlier = section("Core", clauses).credits;
-    clauses.push(manual(project.text + ". " + topUp.text, earlier === null ? null : 3 - earlier));
-  }
+  // Music Technology prints 0.00 beside one of "3 courses (1.5 FCE)".
+  const stated = Number(prose.join(" ").match(/minimum of \d courses \((\d\.\d) FCE\)/)?.[1]);
+  const blank = clauses.filter((c) => c.req?.kind === "course" && c.credits === 0);
+  if (stated && blank.length === 1)
+    blank[0]!.credits = stated - section("Core", clauses).credits!;
   const notes: ProgramClause[] = [];
   for (const line of prose) {
-    if (/^Of the |^At least 2 electives/i.test(line)) notes.push(manual(line));
+    // The elective choice already has the Advanced minimum, and a limit on
+    // sharing courses with the degree is nothing to complete.
+    if (/^Of the .*core course|(?:^Of the |^At least 2 electives).*Advanced category/i.test(line))
+      notes.push(note(line));
+    else if (/^Of the /i.test(line)) notes.push(manual(line));
     else if (
       /not eligible|with the exception of students|except (?:those|students|the Lassonde)|not allowed|only open to|may be only used|^Robotics Major students/i.test(
         line,
@@ -544,6 +1037,8 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
       /^Note: (?:Only|Enrollment)|^Students may only receive|^If a student|^A (?:thesis|Biomedical Engineering Minor student)|^Either a /i.test(
         line,
       ) ||
+      // Conditions on the electives the app now matches with the list.
+      /^Some departments may require|^(?:Faculty of )?Arts and Science courses listed below/i.test(line) ||
       /^If a Thesis|^Entry into|^\*|^#|^This minor program will no longer|^Courses requiring special|^Enrolment in/i.test(
         line,
       )
@@ -564,17 +1059,20 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
   const sections = [section("Course requirements", clauses)];
   if (notes.length) sections.push(section("Conditions and exclusions", notes));
   if (useProse && id.startsWith("AEMIN")) {
-    const electives = minorOptions(tables);
+    const electives = [...minorLists(tables)].map(([name, rows]) => note(name + ": " + list(rows)));
     if (electives.length) sections.push(section("Elective options", electives));
   }
   return sections;
 }
 
-function minorOptions(tables: Table[]) {
-  const lists = new Map<string, Set<string>>();
+function minorLists(tables: Table[]) {
+  const lists = new Map<string, Row[]>();
   let category = "";
   for (const table of tables) {
-    for (const row of [{ name: table.before }, { name: table.label }, ...table.rows]) {
+    const headings = [table.before, table.label].map(
+      (name): Row => ({ name, code: undefined, former: [], credits: null }),
+    );
+    for (const row of [...headings, ...table.rows]) {
       const heading = row.name.match(
         /(Introductory Courses|Advanced Courses|Elective Courses|List [AB]|One \(1\) Technical Elective)$/i,
       );
@@ -583,14 +1081,11 @@ function minorOptions(tables: Table[]) {
         /^(?:Core Requirement Courses|Required Courses|Engineering Economics Course)/i.test(row.name)
       )
         category = "";
-      else if (category && "code" in row && (row.code || /capstone|thesis|MUSXXX/i.test(row.name))) {
-        const set = lists.get(category) ?? new Set<string>();
-        set.add(row.code ?? row.name);
-        lists.set(category, set);
-      }
+      else if (category && (row.code || /capstone|thesis|MUSXXX/i.test(row.name)))
+        lists.set(category, distinct([...(lists.get(category) ?? []), row]));
     }
   }
-  return [...lists].map(([name, set]) => note(name + ": " + [...set].join(", ")));
+  return lists;
 }
 
 function programType(code: string): ProgramType {

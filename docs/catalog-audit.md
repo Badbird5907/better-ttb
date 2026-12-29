@@ -51,12 +51,13 @@ matched all 458 program identities and official aliases.
   clause, 115 have partial structure and two History programs require manual
   checks. Only 52 have no residual prose. The Biological Physics umbrella has
   no completion text. Select the named stream for its requirements.
-- **Engineering** has 47 entries and 187 source tables. Changes to 12 programs
-  include the Biomedical Engineering minor capstone, Mineral Resources theme
-  pairs and Mechanical Engineering cohort rules. All checklists retain manual
-  steps. Confirm approvals, substitutions and elective allocations against the
-  calendar. The Music Technology core weights do not reconcile with its stated
-  total, so that total is left unresolved.
+- **Engineering** has 47 entries and 187 source tables. Named choices, technical
+  electives, minor electives and the ECE breadth and depth rules are matched with
+  the lists on the same page. In 26 of the 28 minors and certificates, every row
+  can be checked this way. Degrees and majors still ask students to confirm
+  complementary studies and free electives, approvals, practical hours and
+  their Mechanical Engineering cohort. The Music Technology core weights do not
+  add up to its stated 1.5 credits, so the unweighted core course makes up the rest.
 - The [archived calendars](https://artsci.calendar.utoronto.ca/archived-calendars)
   now include 19 additional shared focus records from 2021–22 through 2025–26.
   All 3,002 existing records were retained. PDF layout, uncoded headings and
