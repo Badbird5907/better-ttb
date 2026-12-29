@@ -13,6 +13,7 @@ import {
   type ReqNode,
   type RequisiteContext,
 } from "./ast";
+import { facultyFor } from "./audience";
 import { CODE } from "./codes";
 import { canEvaluateCredits, INCLUDING, isAdditional, rulesBeside, rulesUsingCredits } from "./credits";
 import { EQUIVALENT, REQUIREMENT_CODE, withoutUnaskedCourses } from "./patterns";
@@ -119,7 +120,7 @@ function askedFor(statement: Statement, kind: RequisiteContext["kind"]): string 
 function noteText(statement: Statement, hasMainRule: boolean): string[] {
   if (statement.kind === "note" || statement.kind === "dropped") return [statement.text];
   // Another faculty's list beside the main rule also stays readable in full.
-  if (hasMainRule && statement.kind === "branch" && /^(?:pre|co)-?requisites?\b/i.test(statement.label)) {
+  if (statement.kind === "branch" && (facultyFor(statement.label) || (hasMainRule && /^(?:pre|co)-?requisites?\b/i.test(statement.label)))) {
     return [`${statement.label}: ${statement.text}`];
   }
   return [];
@@ -136,7 +137,7 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
 
   for (const note of of("alongside")) {
     if (root) root = mapCourses(root, (course) => course.code === note.code
-      ? { type: "or", children: [course, text(note)] }
+      ? { type: "or", children: [course, { type: "text", text: note.text, concurrentWith: course }] }
       : course);
   }
   for (const note of [...of("concurrent"), ...of("substitute")]) {
@@ -159,10 +160,10 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
   } else if (root === null && branches.length === 1) {
     root = onlyFor(branches[0]!.label, branches[0]!.text);
   } else if (branches.length > 0) {
-    root = joinNodes("or", [
-      ...(root ? [root] : []),
-      ...branches.map(({ label, text }): ReqNode => ({ type: "and", label, children: [parseRule(text)] })),
-    ]);
+    const paths = branches.map(({ label, text }) => audiencePath(label, text));
+    const exceptFaculties = paths.flatMap((path) => path.faculties ?? []);
+    if (root && exceptFaculties.length) root = { ...normalize(root), exceptFaculties };
+    root = joinNodes("or", [...(root ? [root] : []), ...paths]);
   }
 
   root = joinNodes("or", [...(root ? [root] : []), ...of("alternative").map((route): ReqNode =>
@@ -179,8 +180,14 @@ function joinNodes(type: "and" | "or", children: ReqNode[]): ReqNode | null {
   return children.length > 1 ? { type, children } : (children[0] ?? null);
 }
 
-/** A rule for some students. The app does not know who is one of them. */
+function audiencePath(label: string, rule: string): ReqNode {
+  const faculty = facultyFor(label);
+  return { type: "and", label, children: [parseRule(rule)], ...(faculty ? { faculties: [faculty] } : {}) };
+}
+
+/** An unknown program or placement stays conditional on the student. */
 function onlyFor(audience: string, rule: string): ReqNode {
+  if (facultyFor(audience)) return { type: "or", children: [audiencePath(audience, rule)] };
   return {
     type: "or",
     children: [parseRule(rule), { type: "text", text: `Only needed by ${studentsIn(audience)}` }],
@@ -202,7 +209,7 @@ function applyCourseNote(root: ReqNode, note: Extract<Statement, { kind: "concur
     if (course.code !== note.code) return course;
     if (note.kind === "concurrent") {
       // The transcript can prove prior completion but cannot rule out concurrent enrolment.
-      const concurrent: ReqNode = { type: "text", text: `Enrol concurrently in ${note.text}` };
+      const concurrent: ReqNode = { type: "text", text: `Enrol concurrently in ${note.text}`, concurrentWith: normalize(options) };
       return { type: "and", children: [course, { type: "or", children: [options, concurrent] }] };
     }
     const audience: ReqNode = { type: "text", text: `Only for ${note.audience}` };
@@ -695,7 +702,7 @@ function normalize(node: ReqNode): ReqNode {
 
   if (node.type === "and" || node.type === "or") {
     children = children.flatMap((child) =>
-      child.type === node.type && labelOf(child) === undefined ? child.children : [child],
+      child.type === node.type && labelOf(child) === undefined && !child.exceptFaculties ? child.children : [child],
     );
   }
 
@@ -718,11 +725,12 @@ function normalize(node: ReqNode): ReqNode {
     if (pair) return pair;
   }
 
-  if (children.length === 1) {
+  // An audience must remain a separate path, even if it is the only one.
+  if (children.length === 1 && !children[0]!.faculties && !children[0]!.exceptFaculties) {
     return children[0]!;
   }
 
-  return { type: node.type, children };
+  return { ...node, children };
 }
 
 /** "(A, B) (average of both must be 80%)" puts one minimum on the pair. */

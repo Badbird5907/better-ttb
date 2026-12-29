@@ -27,14 +27,23 @@ export interface CountNode {
   besides?: ReqNode[];
 }
 
-export type ReqNode =
+/** Restrictions on a route, or the meaning of prose on that route. */
+export type RuleAnnotations = {
+  faculties?: readonly string[];
+  exceptFaculties?: readonly string[];
+  concurrentWith?: ReqNode;
+  condition?: "permission" | "equivalence" | "gpa" | "standing" | "review";
+};
+
+export type ReqNode = RuleAnnotations & (
   | { type: "course"; code: string; minGrade?: number } // minGrade = percent, e.g. 70
   // A labelled group stays together, e.g. a particular audience or a shared mark.
   | { type: "and"; children: ReqNode[]; label?: string; minAverage?: number }
   | { type: "or"; children: ReqNode[] }
   | CountNode
   | CreditsNode
-  | { type: "text"; text: string }; // free-text leaf
+  | { type: "text"; text: string } // free-text leaf
+);
 
 export type ParseConfidence = "full" | "partial" | "none";
 
