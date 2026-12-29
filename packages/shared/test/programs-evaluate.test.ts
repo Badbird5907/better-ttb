@@ -175,14 +175,16 @@ describe("options that need two courses", () => {
     expect(rows[0]).toMatchObject({ status: "met", matchedCourses: ["CHM217H1", "CHM247H1"] });
   });
 
-  // SCSPE1203: "BIOC10H3 Cell Biology or BIOC12H3 ..." can reach us as a pair.
-  it("stays unsure when the half has unread prose in it", () => {
+  // "BIOC10H3 Cell Biology or BIOC12H3 ..." can reach us as a pair.
+  it("stays unsure when the half has unread prose in it (SCSPE1203)", () => {
     const cell = clause(
       "0.5 credit from: BIOC10H3 Cell Biology or BIOC12H3",
       choose(0.5, all("BIOC10H3", text("Cell Biology or"), "BIOC12H3")),
       0.5,
     );
     expect(statusOf(cell, "BIOC10H3")).toBe("unknown");
+    // It is still a start on a clause that asks for more.
+    expect(statusOf(clause("", all("BIOB10H3", cell.req!)), "BIOC10H3")).toBe("partial");
   });
 });
 
@@ -447,6 +449,26 @@ describe('"N credits, including X"', () => {
     );
     expect(statusOf(seminars, "CAS400H1 CAS310H1")).toBe("met");
     expect(statusOf(seminars, "CAS310H1 CAS320H1")).toBe("partial");
+  });
+
+  it("checks each level minimum on its own (ASMAJ1451)", () => {
+    const latin = clause(
+      "4.0 credits from LAT courses, of which 1.0 credit must be at the 300-level and 1.0 credit at the 400-level",
+      {
+        kind: "chooseCredits",
+        credits: 4,
+        from: [pool(null, { subject: "LAT" })],
+        minimums: [
+          { level: 300, credits: 1, exact: true },
+          { level: 400, credits: 1, exact: true },
+        ],
+      },
+      4,
+    );
+    const lower = "LAT201H1 LAT202H1 LAT203H1 LAT204H1";
+    expect(statusOf(latin, `${lower} LAT341H1 LAT342H1 LAT430H1 LAT435H1`)).toBe("met");
+    expect(statusOf(latin, `${lower} LAT430H1 LAT435H1 LAT440H1 LAT445H1`)).toBe("partial");
+    expect(statusOf(latin, `${lower} LAT341H1 LAT342H1 LAT343H1 LAT430H1`)).toBe("partial");
   });
 
   it("adds X on top when the clause is worth more than N", () => {

@@ -2362,10 +2362,13 @@ function claimReq(
       if (node.credits <= 0) return "unknown";
       const need = round2(node.credits - creditsOf(inside, completed));
       const limit = Math.min(cap ?? Infinity, round2(start + need));
-      const { unfinished, unclear } =
-        node.minimums || node.limit
-          ? claimConstrainedChoice(node, state, completed, limit, inside)
-          : claimOptions(node, state, completed, limit);
+      let unfinished = 0;
+      let unclear = 0;
+      if (node.minimums || node.limit) {
+        claimConstrainedChoice(node, state, completed, limit, inside);
+      } else {
+        ({ unfinished, unclear } = claimOptions(node, state, completed, limit));
+      }
       state.earned = Math.min(state.earned, round2(start + Math.max(0, need)));
       const finished = round2(state.earned - start - unfinished);
       if (finished - unclear >= need) return "met";
@@ -2452,7 +2455,7 @@ function claimEvery(
   if (statuses.every((s) => s === "unknown")) return "unknown";
   if (statuses.every((s) => s === "met")) return "met";
   if (statuses.every((s) => s !== "unmet" && s !== "partial")) return "readable";
-  return statuses.some((s) => s !== "unmet" && s !== "unknown") ? "partial" : "unmet";
+  return state.claimed.length > first ? "partial" : "unmet";
 }
 
 /**
@@ -2509,8 +2512,8 @@ function claimOptions(
 }
 
 /**
- * Fill the most restrictive level first, reserving room for any shortfall.
- * Each successive target includes the credits already taken at higher levels.
+ * Fills the most restrictive level first. Credits a minimum still lacks keep
+ * their room, so courses at other levels can't make the choice look finished.
  * A shared maximum applies even to courses admitted through an open pool.
  */
 function claimConstrainedChoice(
@@ -2519,25 +2522,34 @@ function claimConstrainedChoice(
   completed: Readonly<Record<string, number | null>>,
   cap: number,
   inside: readonly string[],
-): { unfinished: number; unclear: number } {
-  const start = state.earned;
+): void {
+  type AtLevel = { level: number; credits: number };
+  const sum = (parts: readonly AtLevel[]): number =>
+    parts.reduce((total, part) => round2(total + part.credits), 0);
   const candidates = [...state.available].filter((code) => requirementAccepts(node, code)).sort();
-  const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits }]
-    .sort((a, b) => b.level - a.level);
   const isLimited = (code: string): boolean => node.limit?.courses.includes(code) ?? false;
   let remaining = round2(
     (node.limit?.credits ?? Infinity) - creditsOf(inside.filter(isLimited), completed),
   );
-  let reserved = 0;
+  const counted: AtLevel[] = inside.map((code) => ({
+    level: courseLevel(code) ?? 0,
+    credits: weightOf(code, completed),
+  }));
+  const missing: AtLevel[] = [];
+
+  const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits, exact: false }]
+    .sort((a, b) => b.level - a.level || Number(b.exact ?? false) - Number(a.exact ?? false));
   for (const { level, credits, exact } of targets) {
-    const counts = (code: string): boolean => {
-      const value = courseLevel(code) ?? 0;
-      return exact ? value === level : value >= level;
-    };
-    const have = creditsOf(inside.filter(counts), completed);
-    const target = Math.min(cap, round2(start + credits - have - reserved));
+    const applies = (part: { level: number }): boolean =>
+      exact ? part.level === level : part.level >= level;
+    const end = round2(cap - sum(missing));
+    const wanted = round2(
+      credits - sum(counted.filter(applies)) - sum(missing.filter(applies)),
+    );
+    const target = Math.min(end, round2(state.earned + wanted));
     claimBestFit(
-      candidates.filter((code) => state.available.has(code) && counts(code)),
+      candidates.filter((code) =>
+        state.available.has(code) && applies({ level: courseLevel(code) ?? 0 })),
       (code) => weightOf(code, completed),
       (code, bound) => {
         const limited = isLimited(code);
@@ -2555,15 +2567,14 @@ function claimConstrainedChoice(
           state.earned = Math.min(state.earned, round2(before + remaining));
           remaining = round2(remaining - (state.earned - before));
         }
-        state.earned = Math.min(state.earned, cap - reserved);
+        counted.push({ level: courseLevel(code) ?? 0, credits: round2(state.earned - before) });
       },
       state,
       target,
     );
-    reserved = round2(reserved + Math.max(0, target - state.earned));
+    missing.push({ level, credits: Math.max(0, round2(target - state.earned)) });
+    state.earned = Math.min(state.earned, end);
   }
-  // Whatever is still reserved is a level minimum that hasn't been reached.
-  return { unfinished: reserved, unclear: 0 };
 }
 
 /** The most credits an option can be worth, whichever branch is taken. */
