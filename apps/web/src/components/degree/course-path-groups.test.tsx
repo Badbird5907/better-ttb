@@ -53,10 +53,29 @@ describe("corequisites in the course path", () => {
     expect(text).not.toContain("One of");
   });
 
-  it("does not ask to take recommended corequisites", () => {
-    const text = readView("CHM327H1", { coreq: "Recommended: CHM326H1 or CHM328H1" });
-    expect(text).toContain("CHM326H1 or CHM328H1");
+  it.each([
+    ["CHM327H1", "Recommended: CHM326H1 or CHM328H1"],
+    ["CHM110H5", "Recommended Corequisite: (MAT132H5 and MAT134H5) or (MAT135H5 and MAT136H5) or MAT137Y5"],
+    ["MGT420H5", "Highly Recommended: MGT421H5 and MGT422H5 and (MGT326H5 or MGT426H5) and MGT429H5"],
+  ])("does not ask to take the recommended corequisites of %s", (code, coreq) => {
+    const text = readView(code, { coreq });
+    expect(text).toContain(coreq);
     expect(text).not.toContain("Take together");
+  });
+
+  it("names MAT157H5's corequisite beside the term it is recommended in", () => {
+    const text = readView("MAT157H5", {
+      coreq: "MAT102H5 (strongly recommended in the Fall term for students taking MAT157H5 in their first year).",
+    });
+    expect(text).toContain("Take together: MAT102H5");
+    expect(text).toContain("strongly recommended in the Fall term");
+  });
+
+  it("shows PHL233H1's choice of subjects as one amount", () => {
+    const coreq = "1.0 credit in Mathematics, Physics, Chemistry, Engineering, or Computer Science";
+    const text = readView("PHL233H1", { coreq });
+    expect(text).toContain(`Take together: ${coreq}`);
+    expect(text).not.toContain("One of");
   });
 });
 

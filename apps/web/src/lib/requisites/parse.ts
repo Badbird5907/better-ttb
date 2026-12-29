@@ -49,9 +49,9 @@ function computeParsedRequisite(
     const statements = readStatements(lines, context.kind ?? "prereq");
     const hasMainRule = statements.some((statement) => statement.kind === "rule");
     const notes = statements.flatMap((statement) => noteText(statement, hasMainRule));
-    const rules = statements.flatMap((statement) => (isNote(statement) ? [] : [statement.text]));
+    const asked = statements.map((statement) => askedFor(statement, context.kind));
     const dropped = statements.flatMap((statement) => (statement.kind === "dropped" ? [statement.code] : []));
-    const ruleCodes = scanCourseCodes(withoutUnaskedCourses(rules.join(" "))).filter((code) => !dropped.includes(code));
+    const ruleCodes = scanCourseCodes(withoutUnaskedCourses(asked.join(" "))).filter((code) => !dropped.includes(code));
     const requirement = combineStatements(statements);
     const own = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
     const root = own && withRulesBeside(own);
@@ -90,8 +90,12 @@ function scanCourseCodes(text: string): string[] {
 // Combining statements
 // ---------------------------------------------------------------------------
 
-function isNote(statement: Statement): statement is Extract<Statement, { kind: "note" | "none" }> {
-  return statement.kind === "note" || statement.kind === "none";
+/** The wording that names courses to take. Notes only do so in recommended preparation. */
+function askedFor(statement: Statement, kind: RequisiteContext["kind"]): string {
+  if (statement.kind === "none") return "";
+  if (statement.kind !== "note") return statement.text;
+  // "that MATA34H3 be taken simultaneously with MGEA02H3" recommends one course.
+  return kind === "recprep" ? statement.text.replace(/\b(?:simultaneously|concurrently)\s+with\b.*/i, "") : "";
 }
 
 /** Statements worth showing under the tree. */

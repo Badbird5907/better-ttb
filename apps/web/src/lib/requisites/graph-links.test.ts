@@ -112,6 +112,34 @@ describe("links between courses", () => {
     ]);
   });
 
+  it.each([
+    ["HPS316H1", "1.0 HPS/ HIS credit. HPS202H1/HPS205H1/HPS220H1 would be especially useful.", ["HPS202H1", "HPS205H1", "HPS220H1"]],
+    [
+      "CSB280H1",
+      "Students should familiarize themselves with basic summary and statistical analyses. Preferably, EEB125H1 or GGR274H1",
+      ["EEB125H1", "GGR274H1"],
+    ],
+    [
+      "EDS325H5",
+      "Open to all students, but the completion of EDS100H5 or other EDS courses or experience that has directly supported an understanding of teaching and learning are recommended but not required.",
+      ["EDS100H5"],
+    ],
+    [
+      "MGEA02H3",
+      "Completion of Grade 12 Calculus is strongly recommended. It is also recommended that MATA34H3 (or equivalents) be taken simultaneously with MGEA02H3 and MGEA06H3.",
+      ["MATA34H3"],
+    ],
+    [
+      "MAT158H1",
+      "Preparing for University Math (PUMP) Level. Students may also want to take MAT138H1 concurrently with MAT158H1.",
+      ["MAT138H1"],
+    ],
+  ])("links the courses %s recommends in a sentence", (code, recprep, expected) => {
+    expect(sources(code, { recprep }, "recprep")).toEqual(expected);
+    // The same advice beside a prerequisite asks for nothing.
+    expect(sources(code, { prereq: `CSC108H1. ${recprep.split(". ")[1]}` })).toEqual(["CSC108H1"]);
+  });
+
   it("keeps the minimum grade of each course", () => {
     const graph = graphOf({ CSC207H1: { prereq: "60% or higher in CSC148H1/ 60% or higher in CSC111H1" } });
     expect(graph.edgesTo.get("CSC207H1")?.map((edge) => [edge.from, edge.minGrade])).toEqual([
