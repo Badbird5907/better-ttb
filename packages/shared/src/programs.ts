@@ -3319,6 +3319,62 @@ function scopedMinimums(sections: ProgramReqSection[]): ProgramClause[] {
   return extra;
 }
 
+/** Distribution tables sometimes name the subject only once. A bare
+ * level elsewhere on the page is not permission to count every subject. */
+function resolveDistribution(clauses: ProgramClause[]): void {
+  const heading = clauses[0]?.text.match(/^At least [\d.]+ ([A-Z]{3}) credits(?: fulfilling the following distribution requirements:|, and [\d.]+ credits in one or more languages)/);
+  for (const [i, clause] of clauses.entries()) {
+    if (clause.advisory || clause.courses.length) continue;
+    const text = normalizeCreditUnits(clause.text);
+    if (heading && clause.req?.kind === "pool" && !namesSubject(clause.req) &&
+        /^(?:at least (?:one )?)?[\d.]+ credits? at the \d00[+ -]*level(?:, including at least (?:one )?[\d.]+ credits? at the \d00-level)?\.?$/i.test(text)) {
+      const [level, subset] = levelMinimums(text);
+      if (!level) continue;
+      const pool: ProgramReq = { ...level, kind: "pool", subject: heading[1]! };
+      clause.req = subset ? addMinimum(pool, { pool: subset, credits: subset.credits, raw: subset.description, direct: true }) : pool;
+    }
+    // A spelled-out department follows a rule giving its code. Only
+    // resolve the name when all the preceding course codes agree.
+    const named = text.match(/^An additional ([\d.]+ credits?) in (\w+) (at the \d00 or \d00-level) \(([\d.]+ of which must be taken at the \d00-level), i\.e\., [\d.]+ credits? \3 and [\d.]+ at the \d00-level\)\.$/i);
+    const previous = clauses[i - 1]?.req;
+    if (named && previous?.kind === "pool" && previous.subject && named[2]!.toUpperCase().startsWith(previous.subject)) {
+      const codes = clauses.slice(0, i).flatMap((row) => row.advisory ? [] : row.courses);
+      if (codes.length && codes.every((code) => courseSubject(code) === previous.subject)) {
+        const req = reparseClause(`${named[1]} in ${previous.subject} ${named[3]}, ${named[4]}`);
+        if (req?.kind === "chooseCredits" && req.minimums) clause.req = req;
+      }
+    }
+    // "Additional ... courses, to a total of ... meeting the following
+    // two conditions". The numbered rows are minima within the same total.
+    const total = text.match(/Additional ([A-Z]{3}) courses, to a total of ([\d.]+) credits and meeting the following two conditions:$/);
+    const first = clauses[i + 1], second = clauses[i + 2], alternatives = clauses[i + 3];
+    if (!total || first?.index !== "1" || second?.index !== "2" ||
+        !alternatives?.text.endsWith("may also be used in meeting the above two conditions.")) continue;
+    const lower = levelMinimums(first.text), upper = levelMinimums(second.text);
+    if (lower.length !== 1 || upper.length !== 2 || lower[0]?.minLevel !== 200 ||
+        upper[0]?.minLevel !== 300 || upper[1]?.levels?.join() !== "400") continue;
+    const credits = Number(total[2]);
+    const introductory = clauses[i - 1]?.text.match(/up to ([\d.]+) credit at the 100 level will count/i);
+    if (!introductory) continue;
+    clause.req = {
+      kind: "chooseCredits", credits,
+      from: [{ kind: "pool", subject: total[1]!, credits: null, description: total[1]! },
+        ...alternatives.courses.map((code) => ({ kind: "course" as const, code }))],
+      // Reserve room for the higher years when more than the total is available.
+      minimums: [
+        { level: 200, credits: credits - Number(introductory[1]) },
+        { level: 300, credits: upper[0].credits },
+        { level: 400, exact: true, credits: upper[1].credits },
+      ],
+    };
+    clause.credits = credits;
+    first.req = lower[0]!;
+    second.req = combine("allOf", upper);
+    first.credits = second.credits = null;
+    markAsReference(alternatives);
+  }
+}
+
 function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | null): void {
   const clauses = sections.flatMap((section) => section.clauses);
   const extra = scopedMinimums(sections);
@@ -3704,6 +3760,7 @@ export function parseCompletionRequirements(
       suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
     }
   }
+  resolveDistribution(clauses);
   checkProgramMinimums(sections, dropped);
   const confidence = scoreConfidence(sections);
   return {

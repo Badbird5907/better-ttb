@@ -193,3 +193,37 @@ describe("credit labels and subtotals", () => {
     expect(evaluate("PRT258H1", ["0.0"])).toMatchObject({ totalClauses: 1, earnedCredits: 0.5, totalCredits: 7 });
   });
 });
+
+describe("the subject of a distribution requirement", () => {
+  it("uses the subject in the distribution heading (ASMAJ0908)", () => {
+    const { evaluate } = page("At least 6.0 FAH credits fulfilling the following distribution requirements:",
+      "3.0 credits at the 300+ level, including at least one 0.5 credit at the 400-level.");
+    const lower = "FAH303H1 FAH330H1 FAH340H1 FAH363H1 FAH370H1";
+    expect(evaluate(lower + " FAH401H1").metClauses).toBe(1);
+    expect(evaluate(lower + " HIS401H1").metClauses).toBe(0);
+    expect(evaluate(lower + " FAH309H1").metClauses).toBe(0);
+  });
+
+  it("uses the preceding subject for a spelled-out additional amount (ASMAJ1013)", () => {
+    const { evaluate } = page("SOC100H1 and SOC150H1", "0.5 SOC credit at the 400-level",
+      "An additional 2.0 credits in Sociology at the 200 or 300-level (0.5 of which must be taken at the 300-level, " +
+      "i.e., 1.5 credits at the 200 or 300-level and 0.5 at the 300-level).");
+    const core = "SOC100H1 SOC150H1 SOC410H1 SOC205H1 SOC207H1 SOC212H1";
+    expect(evaluate(core + " SOC305H1").metClauses).toBe(3);
+    expect(evaluate(core + " HIS305H1").metClauses).toBe(2);
+    expect(evaluate(core + " SOC240H1").metClauses).toBe(2);
+  });
+
+  it("checks the two conditions against the subject total only (ASMAJ0667)", () => {
+    const { evaluate } = page("(7.0 credits)",
+      "First Year (recommended): 0.5 credit from any HPS 100-level courses; up to 1.0 credit at the 100 level will count towards the major.",
+      "Higher Years (required): Additional HPS courses, to a total of 7.0 credits and meeting the following two conditions:",
+      "1. At least 1.0 credit at the 200+ level.", "2. At least 2.0 credits at the 300+ level, 0.5 of which must be at the 400-level.",
+      "JHE353H1, JHE355H1, or PHL357H1 may also be used in meeting the above two conditions.");
+    const core = "HPS100H1 HPS110H1 HPS200H1 HPS201H1 HPS202H1 HPS203H1 HPS208H1 HPS212H1 HPS222H1 HPS300H1 HPS301H1 HPS318H1 HPS324H1";
+    expect(evaluate(core + " HPS413H1")).toMatchObject({ metClauses: 3, totalClauses: 3, earnedCredits: 7 });
+    expect(evaluate(core + " HIS413H1").metClauses).toBe(1);
+    expect(evaluate(core.replace("HPS324H1", "PHL357H1") + " HPS413H1").metClauses).toBe(3);
+    expect(evaluate(core.replace("HPS222H1", "HPS111H1") + " HPS413H1").percent).toBeLessThan(100);
+  });
+});
