@@ -496,7 +496,8 @@ describe("rules for different students", () => {
       "Open to all students, but the completion of EDS100H5 or other EDS courses or experience that has directly supported an understanding of teaching and learning are recommended but not required.";
     const result = parseRequisite(raw, { courseCode: "EDS325H5", kind: "recprep" });
     expect(result.notes[0]).toMatch(/^The completion of EDS100H5 or other EDS courses/);
-    expect(result.root).toBeNull();
+    expect(status(raw, "EDS100H5", { kind: "recprep" })).toBe("met");
+    expect(parseRequisite(raw, { kind: "prereq" }).root).toBeNull();
   });
 
   it("does not read an ordinary heading as a group of students", () => {

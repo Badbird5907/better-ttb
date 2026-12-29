@@ -46,9 +46,8 @@ function computeParsedRequisite(
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
-    const kind = context.kind ?? "prereq";
-    const statements = readStatements(lines, kind);
-    if (html && kind === "prereq" && context.corequisitesText) {
+    const statements = readStatements(lines, context.kind);
+    if (html && (context.kind ?? "prereq") === "prereq" && context.corequisitesText) {
       statements.push(...prerequisiteExemptions(context.corequisitesText));
     }
     const hasMainRule = statements.some((statement) => statement.kind === "rule");

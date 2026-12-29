@@ -157,3 +157,18 @@ describe("minimum marks on credits", () => {
     expect(status(text, "MAT257Y5")).toBe("met");
   });
 });
+
+describe("recommended preparation", () => {
+  it.each([
+    ["EDS325H5", "Open to all students, but the completion of EDS100H5 or other EDS courses or experience that has directly " +
+      "supported an understanding of teaching and learning are recommended but not required.", "EDS100H5", "unknown"],
+    ["FSC340H5", "It is <em><strong>highly recommended</strong></em> that students complete FSC341H5 prior to enrolment in this course.",
+      "FSC341H5", "unmet"],
+    ["TRN410H1", "POL208Y1 or HIS344H1 are recommended as preparation or taken concurrently.", "POL208Y1", "unmet"],
+  ])("checks %s's suggestion without requiring it for admission", (_course, text, enough, absent) => {
+    expect(status(text, enough, "recprep")).toBe("met");
+    expect(status(text, "", "recprep")).toBe(absent);
+    expect(parseRequisite(text, { kind: "prereq" }).root).toBeNull();
+    expect(parseRequisite(text, { kind: "coreq" }).root).toBeNull();
+  });
+});

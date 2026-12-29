@@ -1,5 +1,5 @@
 import type { RequisiteKind } from "./ast";
-import { CODE } from "./codes";
+import { CODE, CODE_LIST } from "./codes";
 import { matchGradePrefix, protectProse, startsRule } from "./patterns";
 import { htmlToLines, LIST_END } from "./text";
 
@@ -105,7 +105,30 @@ export function talksAboutCourses(text: string): boolean {
   return TALKS_ABOUT.test(text.replace(/\([^()]*\)/g, ""));
 }
 
-export function readStatements(lines: readonly string[], kind: RequisiteKind): Statement[] {
+const RECOMMENDED_BEFORE = new RegExp(
+  `^it is (?:(?:highly|strongly) )?recommended that students (?:complete|take) (${CODE_LIST}) (?:prior to enrolment in|before taking) this course\\.?$`,
+  "i",
+);
+const RECOMMENDED_PREPARATION = new RegExp(
+  `^(${CODE_LIST}) (?:are|is) recommended as preparation(?: or taken concurrently)?\\.?$`,
+  "i",
+);
+
+/** Advice may be the entire recommended preparation, but never a mandatory rule. */
+function standaloneAdvice(line: string, kind: RequisiteKind | undefined): Statement[] | null {
+  const advice = line.replace(/^open to all students, but the completion of /i, "The completion of ");
+  const courses = advice.match(RECOMMENDED_BEFORE)?.[1] ?? advice.match(RECOMMENDED_PREPARATION)?.[1] ??
+    advice.match(/^the completion of ([^.;]+) (?:is|are) recommended but not required\.?$/i)?.[1];
+  if (!courses || !HAS_COURSE.test(courses) || !startsRule(courses)) return null;
+  const note: Statement = { kind: "note", text: advice };
+  return kind === "prereq" || kind === "coreq" ? [note] : [{ kind: "rule", text: courses }, note];
+}
+
+export function readStatements(lines: readonly string[], source?: RequisiteKind): Statement[] {
+  const advice = lines.length === 1 && standaloneAdvice(lines[0]!, source);
+  if (advice) return advice;
+
+  const kind = source ?? "prereq";
   const statements: Statement[] = [];
 
   for (const line of joinContinuedLines(lines)) {
