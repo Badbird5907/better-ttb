@@ -120,3 +120,28 @@ describe("mandatory groups within credit ranges", () => {
     expect(run(subject, courses.split(" ").slice(0, -1).join(" ")).clauses["1.0"]!.status).toBe("partial");
   });
 });
+
+describe("old and new Mechanical Engineering curricula", () => {
+  const subject = program("AEMECBASC");
+  it("keeps a completed fifth elective when a stream course is added in AEMECBASC", () => {
+    const list = "MIE438H1 MIE507H1";
+    const before = run(subject, list);
+    expect(before.metClauses).toBe(1);
+    const after = run(subject, list + " MIE458H1");
+    expect(after.metClauses).toBe(1);
+    for (const [key, row] of Object.entries(before.clauses)) {
+      if (row.status === "met") expect(after.clauses[key]!.status).toBe("met");
+    }
+  });
+
+  it("prefers more met rows, then more credits, and honours a confirmed row in AEMECBASC", () => {
+    const list = "MIE410H1 MIE441H1 MIE402H1 MIE438H1 MIE491Y1";
+    const before = run(subject, list);
+    expect(before).toMatchObject({ metClauses: 2, earnedCredits: 3 });
+    const extra = list + " MIE369H1";
+    expect(run(subject, extra)).toMatchObject({ metClauses: 3, earnedCredits: 2.5 });
+    const path = Object.values(before.clauses).find((row) => row.matchedCourses.includes("MIE491Y1"))!;
+    expect(run(subject, extra, [path.overrideKey])).toMatchObject({ metClauses: 3, earnedCredits: 3 });
+    expect(run(subject, extra + " MIE422H1 MIE458H1")).toMatchObject({ metClauses: 3, earnedCredits: 4 });
+  });
+});

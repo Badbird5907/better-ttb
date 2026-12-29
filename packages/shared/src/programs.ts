@@ -7296,6 +7296,41 @@ function allocateCourses(
   return best;
 }
 
+/** A capstone and streams can compete with a fifth elective. Compare the
+ * whole allocations, since choosing within that row alone can reopen another.
+ * A manual check settles its row whichever curriculum is displayed. */
+function allocateCurricula(
+  entries: readonly Entry[],
+  curriculum: Entry,
+  completed: Readonly<Record<string, number | null>>,
+  manualOverrides: ReadonlySet<string>,
+): Map<Entry, Claim> {
+  if (curriculum.req.kind !== "oneOf") return allocateCourses(entries, completed);
+  let best: Map<Entry, Claim> | undefined;
+  let mostMet = -1;
+  let mostCredits = -1;
+  for (const req of curriculum.req.items) {
+    const path = { ...curriculum, req };
+    const claims = allocateCourses(entries.map((entry) => entry === curriculum ? path : entry), completed);
+    const chosen = claims.get(path)!;
+    claims.delete(path);
+    claims.set(curriculum, chosen);
+    let met = 0;
+    let credits = 0;
+    for (const [entry, claim] of claims) {
+      const confirmed = manualOverrides.has(entry.overrideKey);
+      if (confirmed || claim.status === "met") met++;
+      credits += confirmed && entry.cap !== null ? entry.cap : Math.min(entry.cap ?? Infinity, claim.earned);
+    }
+    if (met > mostMet || (met === mostMet && credits > mostCredits)) {
+      best = claims;
+      mostMet = met;
+      mostCredits = credits;
+    }
+  }
+  return best ?? allocateCourses(entries, completed);
+}
+
 type CoverageMinimum = Extract<ProgramReq, { kind: "coverage" }>;
 
 function minimums(req: ProgramReq): CoverageMinimum[] {
@@ -7423,6 +7458,7 @@ export function evaluateProgram(
 
   const checkKeys = programCheckKeys(program);
   const entries: Entry[] = [];
+  let curriculum: Entry | undefined;
   const coverage: Entry[] = [];
   let totalClauses = 0;
   /** Credits contributed by overridden clauses that claim nothing at all. */
@@ -7456,7 +7492,7 @@ export function evaluateProgram(
         clause.text.match(/^(\d+(?:\.\d+)?)\s*(?:to|[-–—])\s*(\d+(?:\.\d+)?) credits? from /i);
       const upper = range && Number(range[1]) === clause.credits && namesCourses(req)
         ? Number(range[2]) : undefined;
-      (hasCoverage(req) ? coverage : entries).push({
+      const entry: Entry = {
         key,
         overrideKey,
         ...(clause.coverageOf && { coverageOf: clause.coverageOf }),
@@ -7465,7 +7501,11 @@ export function evaluateProgram(
         ...(upper && { upper }),
         explicit: !reqHasPool(req),
         checkable: isCheckable(req, clause.credits),
-      });
+      };
+      (hasCoverage(req) ? coverage : entries).push(entry);
+      if (req.kind === "oneOf" && /^Old curriculum: .*New curriculum:/i.test(clause.text)) {
+        curriculum = entry;
+      }
     });
   });
 
@@ -7473,7 +7513,9 @@ export function evaluateProgram(
 
   const ordered = [...entries].sort((a, b) =>
     Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit));
-  const claims = allocateCourses(ordered, completed);
+  const claims = curriculum
+    ? allocateCurricula(ordered, curriculum, completed, manualOverrides)
+    : allocateCourses(ordered, completed);
   if (coverage.length) improveCoverage(claims, entries, coverage, completed);
   // A tick confirms the whole row. It cannot tell us which alternative
   // the student used, so its courses stay reserved.
