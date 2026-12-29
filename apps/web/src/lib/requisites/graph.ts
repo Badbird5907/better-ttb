@@ -55,13 +55,21 @@ export function creditWeights(graph: RequisiteGraph): CreditWeights {
       const offerings = graph.nodes.get(code)?.offerings;
       if (!offerings?.length) return undefined;
       const answers = offerings.map((course) => matchesCategory(course, categories));
+      if (answers[0] === "half" && new Set(offerings.map((course) => getCourseBreadthCodes(course).join())).size > 1) {
+        return undefined;
+      }
       return answers.every((answer) => answer === answers[0]) ? answers[0] : undefined;
     },
   };
 }
 
-/** A code alone cannot settle a split category or a change between offerings. */
-function matchesCategory(course: Course, categories: readonly string[]): boolean | undefined {
+function matchesCategory(course: Course, categories: readonly string[]): boolean | "half" | undefined {
+  if (categories.includes("Sci")) {
+    const distribution = course.cmCourseInfo?.distributionRequirements ?? [];
+    if (!/[15]$/.test(course.code) || distribution.length !== 1) return undefined;
+    if (distribution.includes("Science")) return true;
+    return ["Social Science", "Humanities", "None"].includes(distribution[0]!) ? false : undefined;
+  }
   if (categories.includes("SSc")) {
     const distribution = course.cmCourseInfo?.distributionRequirements ?? [];
     if (course.code.endsWith("5") && distribution.length) {
@@ -79,7 +87,12 @@ function matchesCategory(course: Course, categories: readonly string[]): boolean
   const listed = getCourseBreadthCodes(course);
   if (!listed.length) return undefined;
   if (listed.every((category) => categories.includes(category))) return true;
-  return listed.some((category) => categories.includes(category)) ? undefined : false;
+  if (!listed.some((category) => categories.includes(category))) return false;
+  // Timetable tags alone can vary by topic. Only count the fixed split
+  // published in the Arts & Science calendar for a full credit.
+  if (course.code.endsWith("Y1") && course.maxCredit === 1 && listed.length === 2 &&
+      course.cmCourseInfo?.breadthRequirements?.length === 2) return "half";
+  return undefined;
 }
 
 const ALL_KINDS: EdgeKind[] = ["prereq", "coreq", "recprep"];

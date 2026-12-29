@@ -165,7 +165,7 @@ function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: 
 
   for (const rule of besides) {
     if (rule.type !== "credits") continue;
-    const total = coversBoth(rule, node, completed, weights);
+    const total = coversBoth(rule, node, completed, weights, used);
     // "10.0 credits, INS201Y1, plus 2.0 additional INS credits" may mean 10.0 or 12.0 in all.
     if (total !== "met") return besides.every(({ type }) => type === "credits") ? total : "unknown";
   }

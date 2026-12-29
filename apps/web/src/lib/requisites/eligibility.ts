@@ -10,6 +10,7 @@ import {
   type RequisiteKind,
 } from "./ast";
 import { courseRequirements } from "./conditions";
+import { descriptionStatus } from "./course-descriptions";
 import { creditProgress, matchCredits } from "./credits";
 import type { EligibilityContext, EligibilityResult, EligibilityStatus, RuleResult } from "./eligibility-types";
 import { creditWeights, type RequisiteGraph } from "./graph";
@@ -128,6 +129,11 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
     if (node.type === "text") {
       if (node.concurrentWith) return check(node.concurrentWith, true);
       if (node.condition === "permission" && context.permissions.has(course.code)) return result("met");
+      const status = descriptionStatus(node.text, projected, course, graph);
+      if (status === "unmet") return gap(node.text);
+      if (status === "met") {
+        return result(descriptionStatus(node.text, completed, course, graph) === "met" ? "met" : "on-track");
+      }
       return result("review", [node.text]);
     }
 

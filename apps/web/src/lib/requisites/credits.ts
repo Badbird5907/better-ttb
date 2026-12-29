@@ -14,7 +14,7 @@ import { CODE, CODE_LIST } from "./codes";
 export interface CreditWeights {
   get(code: string): number | undefined;
   /** Absent for a transcript without the timetable. */
-  matchesCategory?(code: string, categories: readonly string[]): boolean | undefined;
+  matchesCategory?(code: string, categories: readonly string[]): boolean | "half" | undefined;
 }
 
 /** The courses an amount can come from. No limits means any course. */
@@ -48,6 +48,7 @@ export interface CreditAmount {
   fields?: { names: string[]; codes: string[] };
   /** An open-ended list can prove a match but cannot rule out other courses. */
   examples?: string[];
+  exampleEnding?: { subject: string; digit: string };
   /** Set for "no more than 9.0 credits". */
   max?: number;
   pool: CreditPool;
@@ -186,7 +187,7 @@ function readFields(text: string, amount: CreditAmount): number {
   return end;
 }
 
-const FILLER = /^(?:courses?(?:\s+codes?)?|credits?)(?![A-Za-z])|^completed\b/;
+const FILLER = /^(?:course(?:s|\(s\))?(?:\s+codes?)?|credits?)(?![A-Za-z])|^completed\b/;
 const ANY_FIELD =
   /^\s*(?:\(\s*in\s+any\s+field\s*\)|in\s+any\s+(?:field|subject|discipline)\b|towards?\s+(?:their|the|a)\s+degree\b)/i;
 const WITHOUT = "(?:excluding|except(?:\\s+for)?|other\\s+than|but\\s+not)\\s+";
@@ -242,6 +243,15 @@ const DESCRIBED_COURSE = new RegExp(
 
 /** "Two HPS courses", "one other B-level course in Mathematics", "one half course". */
 function matchCourseCount(text: string): CreditAmount | null {
+  const qualified = text.match(/^the completion of a (\d00)-level quantitative and basic scientific credit\b/i);
+  if (qualified) {
+    // The level is required, but it cannot establish the content of the credit.
+    const length = qualified[0].length;
+    return {
+      credits: 1, countCourses: true, additional: false, complete: false,
+      pool: { levels: [Number(qualified[1])] }, length, unitEnd: length,
+    };
+  }
   const described = text.match(DESCRIBED_COURSE);
   if (described && AMOUNT_END.test(text.slice(described[0].length))) {
     const length = described[0].length;
@@ -389,6 +399,11 @@ const DISTRIBUTION = /^(?:social sciences? (?:and|or) humanities|humanities (?:a
 /** "1.0 SSc credit", "300 level (SSc)", "in BR=1/ BR=2". */
 function readCategories(text: string, amount: CreditAmount): number {
   if (amount.categories) return 0;
+  const science = text.match(/^sci(?:ence)?(?=\s+(?:credits?|courses?)\b)/i);
+  if (science) {
+    amount.categories = ["Sci"];
+    return science[0].length;
+  }
   const distribution = text.match(/^(?:SSc\b|\(SSc\))/i);
   if (distribution) {
     amount.categories = ["SSc"];
@@ -439,9 +454,23 @@ function readUnit(text: string, amount: CreditAmount, unit: RegExp): boolean {
   }
 }
 
+const LAB_EXAMPLES = new RegExp(
+  '^ in advanced laboratory or research courses in Psychology at the (\\d00 or \\d00) level ' +
+    '\\(e\\.g\\., ([A-Z]{3}) courses ending in "(\\d)" at the \\1 level, and (' + CODE + ')\\)',
+);
+
 /** Length of the next part after the unit: a level, subjects, exceptions or filler. */
 function readQualifier(text: string, amount: CreditAmount): number {
   const rest = text.slice(amount.length);
+  const examples = rest.match(LAB_EXAMPLES);
+  if (examples) {
+    amount.pool.levels = examples[1]!.split(" or ").map(Number);
+    amount.pool.subjects = [];
+    amount.openSubjects = true;
+    amount.exampleEnding = { subject: examples[2]!, digit: examples[3]! };
+    amount.examples = [examples[4]!];
+    return examples[0].length;
+  }
   // A qualification can leave the field open but not erase a printed level.
   const qualification = rest.match(/^ (?:in advanced laboratory or research courses in Psychology|Linguistics(?:\/Literature\/Second Language Learning)?)(?= at the [1-4]00)/i);
   if (qualification) {
@@ -791,14 +820,18 @@ export function coversBoth(
   second: CreditsNode,
   completed: Grades,
   weights?: CreditWeights,
+  used?: ReadonlySet<string>,
 ): CreditProgress["status"] {
   const amounts = [first, second].map((node) => creditRule(node.raw)?.amounts[0]);
   const needed = amounts.reduce((sum, amount) => sum + (amount?.credits ?? 0), 0);
   const checks = amounts.flatMap((amount, i) =>
     amount ? [eligibility(amount, i === 0 ? first : second, weights, completed)] : [],
   );
-  const codes = Object.keys(completed);
-  if (creditsFor(codes.filter((code) => checks.some((match) => match(code))), weights) >= needed) return "met";
+  // Separate distribution pools must leave the named courses aside. A
+  // general credit total, by contrast, can include those courses.
+  const reserve = amounts.every((amount) => amount?.categories);
+  const codes = Object.keys(completed).filter((code) => !reserve || !used?.has(code));
+  if (creditsFor(codes.filter((code) => checks.some((match) => match(code) === true)), weights) >= needed) return "met";
   const possible = codes.filter((code) => checks.some((match) => match(code) !== false));
   return creditsFor(possible, weights) >= needed ? "unknown" : "unmet";
 }
@@ -845,20 +878,20 @@ function eligibility(amount: CreditAmount, node: CreditsNode, weights?: CreditWe
     ...pool, subjects: [...fields.codes, ...fields.names.flatMap((field) => fieldSubjects(field, campus))],
   } : pool;
 
-  return (code: string): boolean | undefined => {
+  return (code: string): boolean | "half" | undefined => {
     const listed = amount.examples?.includes(code) || (fields && node.includedCodes?.includes(code));
-    const matches = accepts(direct, code) || (listed && accepts(limits, code));
+    const ending = amount.exampleEnding;
+    const numbered = ending && campus && courseSubject(code) === ending.subject && code.at(-3) === ending.digit;
+    const matches = accepts(direct, code) || ((listed || numbered) && accepts(limits, code));
     if (!matches && !(amount.openSubjects && accepts(limits, code))) return false;
     const mark = grades?.[code];
     if (minGrade !== undefined && mark != null && mark < minGrade) return false;
     // A transfer may count, but neither a matching prefix nor the other
     // campus's distribution can establish an equivalence.
     if (!listed && campus && !code.endsWith(campus)) return undefined;
-    if (categories) {
-      const category = inCategory(code, amount, categories, weights);
-      if (category !== true) return category;
-    }
-    return matches && (minGrade === undefined || mark != null) ? true : undefined;
+    const category = categories ? inCategory(code, amount, categories, weights) : true;
+    if (category === false) return false;
+    return matches && (minGrade === undefined || mark != null) ? category : undefined;
   };
 }
 
@@ -918,21 +951,30 @@ export function creditProgress(
   // Each included minimum inherits the constraints of the pool above it.
   let certain = [...completed];
   let possible = certain;
+  const split = new Set<string>();
   let met = rule.complete;
   let earned = 0;
   for (const amount of rule.amounts) {
     const { credits, max = Infinity, minAverage } = amount;
     const matches = eligibility(amount, node, weights, grades);
     possible = possible.filter((code) => matches(code) !== false);
-    certain = certain.filter((code) => matches(code) === true);
+    certain = certain.filter((code) => {
+      const match = matches(code);
+      if (match === "half") split.add(code);
+      return match === true || match === "half";
+    });
     const available = (codes: string[]) => countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
     const tally = (codes: string[]) => amount.countCourses ? codes.length : creditsFor(codes, weights);
-    earned = tally(available(certain));
+    // A split full credit guarantees half towards this minimum. Keep the
+    // whole course in the upper bound when the wording allows discretion.
+    const counted = available(certain);
+    const whole = split.size ? counted.filter((code) => !split.has(code)) : counted;
+    earned = tally(whole) + (amount.countCourses ? 0 : (counted.length - whole.length) * 0.5);
     const potential = tally(available(possible));
     if (potential < credits || earned > max) return { status: "unmet", earned: displayedCredits(rule, earned) };
     if (earned < credits || potential > max) met = false;
     if (minAverage !== undefined) {
-      const status = averageStatus(amount, minAverage, available(certain), available(possible), grades, weights);
+      const status = averageStatus(amount, minAverage, whole, available(possible), grades, weights);
       if (status === "unmet") return { status, earned: null };
       if (status === "unknown") met = false;
     }

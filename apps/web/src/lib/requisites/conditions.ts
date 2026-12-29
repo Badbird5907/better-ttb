@@ -12,6 +12,7 @@ import {
 } from "./ast";
 import { facultyFor } from "./audience";
 import { CODE, CODE_LIST } from "./codes";
+import { FIRST_YEAR_CALCULUS } from "./course-descriptions";
 import type { RequisiteGraph } from "./graph";
 import { offeringNotes } from "./offering-notes";
 import { parseRequisite } from "./parse";
@@ -139,6 +140,7 @@ function annotate(node: ReqNode): ReqNode {
 const CONCURRENT_PERMISSION = new RegExp(`^(${CODE_LIST}) as co-?requisites? with (permission)\\.?$`, "i");
 const CONCURRENT_ALTERNATIVE = new RegExp(`^students without these prerequisites .* if they are concurrently enrolled in (${CODE_LIST})\\.?$`, "i");
 const WITH_PERMISSION = new RegExp(`^(${CODE}) (?:may be|is) acceptable with (permission.*)$`, "i");
+const CONSULTATION = new RegExp(`^exceptions? for (${CODE_LIST}) may be made with consultation of .+$`, "i");
 const GPA = /\b(?:[ac]?gpa|grade point average)\b/i;
 const STANDING = /\b(?:standing|(?:first|second|third|fourth|final|[1-4](?:st|nd|rd|th))[- ]year|year [1-4])\b/i;
 const REQUEST = /\b(?:permission|consent|approval)\b/i;
@@ -148,6 +150,11 @@ const APPROVER = /^(?:(?:with|by|the) )?(?:[\w’'-]+ ){0,3}(?:instructor|chair|
 
 /** Only an explicit permission clause may be satisfied by self-report. */
 function prose(text: string): ReqNode {
+  const exception = text.match(CONSULTATION);
+  if (exception) {
+    const alternative = parseRequisite(exception[1]).root;
+    if (alternative) return { type: "and", children: [alternative, { type: "text", text, condition: "review" }] };
+  }
   const concurrent = text.match(CONCURRENT_PERMISSION);
   if (concurrent) {
     const concurrentWith = parseRequisite(concurrent[1]).root;
@@ -187,7 +194,7 @@ function prose(text: string): ReqNode {
 function conditionFor(text: string): NonNullable<RuleAnnotations["condition"]> {
   if (EQUIVALENT.test(text) || /\bor equivalent\b/i.test(text)) return "equivalence";
   if (GPA.test(text)) return "gpa";
-  if (STANDING.test(text) && !/^approval to register/i.test(text)) return "standing";
+  if (STANDING.test(text) && !/^approval to register/i.test(text) && !FIRST_YEAR_CALCULUS.test(text)) return "standing";
   if (/\b(?:not|without|if|unless|petition|waiver|application|portfolio|audition|equivalent|placement test|proposal|experience|permitted to|request|enroll?ment in|admission to|restricted|interview|test|exam|form|grade|completion|coursework)\b/i.test(text)) return "review";
   return PERMISSION.test(text) || DIRECT_PERMISSION.test(text) || APPROVER.test(text) ? "permission" : "review";
 }
