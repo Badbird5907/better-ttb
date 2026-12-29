@@ -24,13 +24,19 @@ import {
 } from "@/lib/degree/breadth";
 import { hasAvailableSpace } from "@/lib/search";
 import { collectCourseCodes, type ReqNode } from "@/lib/requisites/ast";
-import type { CreditWeights } from "@/lib/requisites/credits";
+import { courseRequirements } from "@/lib/requisites/conditions";
+import { evaluateEligibility, evaluateRule } from "@/lib/requisites/eligibility";
+import type {
+  EligibilityContext,
+  EligibilityResult,
+  EligibilityStatus,
+  RuleResult,
+} from "@/lib/requisites/eligibility-types";
 import { creditWeights, isRuledOut, isRuledOutForSection, type RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
 import { TERM_LABELS } from "@/lib/term";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
 import { courseAppliesToTerm, type Term } from "@/lib/timetable";
-import type { PinnedCourse } from "@/stores/plan";
 
 /**
  * Course suggestions for a term.
@@ -78,12 +84,11 @@ export interface SuggestionProgram {
   overrides: ReadonlySet<string>;
 }
 
-export interface SuggestionInput {
+export interface SuggestionInput extends Omit<EligibilityContext, "planned"> {
   target: PlanningTerm;
   graph: RequisiteGraph;
   programs: readonly SuggestionProgram[];
-  completed: CompletedCourses;
-  pinned: readonly PinnedCourse[];
+  pinned: EligibilityContext["planned"];
   /** The picks for the term before, to build on. Full-year ones are still running. */
   assumed?: readonly string[];
   breadthIndex: BreadthIndex;
@@ -109,6 +114,7 @@ export interface Suggestion {
   breadth: BreadthCategory[];
   /** Courses the programs still need that list this one as a prerequisite. */
   leadsTo: string[];
+  eligibility: EligibilityResult;
   /** Something in the prerequisites or corequisites to look into first. */
   check: string | null;
   full: boolean;
@@ -121,9 +127,9 @@ export interface SuggestedPick extends Suggestion {
 
 /** Courses already pinned for the term. */
 export function pinnedInTerm(
-  pinned: readonly PinnedCourse[],
+  pinned: EligibilityContext["planned"],
   target: PlanningTerm,
-): PinnedCourse[] {
+): EligibilityContext["planned"] {
   return target.published
     ? pinned.filter((course) => courseAppliesToTerm(course.sectionCode, target.term))
     : [];
@@ -132,9 +138,6 @@ export function pinnedInTerm(
 interface Candidate {
   code: string;
   course: Course;
-  /** "text" when only the wording is unclear, not a course that's missing. */
-  prereq: "met" | "text" | "unknown";
-  check: string | null;
   capacity: number;
   full: boolean;
 }
@@ -149,18 +152,50 @@ interface Scored extends Suggestion {
 export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
   const { target, graph, breadthIndex, breadthAssignments, programs } = input;
   const { fullYearCount = Infinity } = input;
-  const counted = new Set([
-    ...Object.keys(input.completed),
-    ...input.pinned.map((course) => course.courseCode),
-    ...(input.assumed ?? []),
-  ]);
+  if (input.count <= 0) return [];
+
+  const assumed: EligibilityContext["planned"] = (input.assumed ?? []).map((courseCode) => ({
+    courseCode,
+    sectionCode: target.published ? assumedSection(graph, courseCode) ?? "F" : "S",
+  }));
+  const prior = [...input.pinned, ...assumed];
+  const counted = new Set([...Object.keys(input.completed), ...prior.map((pin) => pin.courseCode)]);
+  // The exclusion guard only needs sections within the target academic year.
   const planned = new Map<string, SectionCode>();
-  // In the unpublished fall, every pin and assumed pick is from last year.
   if (target.published) {
-    for (const pin of input.pinned) planned.set(pin.courseCode, pin.sectionCode);
-    for (const code of input.assumed ?? []) planned.set(code, assumedSection(graph, code) ?? "F");
+    for (const pin of prior) planned.set(pin.courseCode, pin.sectionCode);
   }
+  let context: EligibilityContext = {
+    completed: input.completed,
+    planned: target.published ? prior : prior.map((pin) => ({ ...pin, previousYear: true })),
+    faculty: input.faculty,
+    historyComplete: input.historyComplete,
+    permissions: input.permissions,
+  };
   const candidates = findCandidates(input, counted, planned);
+
+  // Most of the catalog never fills a gap. Check only the courses that do,
+  // and reuse the result until an added companion could change it.
+  const checks = new Map<Course, EligibilityResult>();
+  function eligibilityFor(course: Course): EligibilityResult {
+    const cached = checks.get(course);
+    if (cached) return cached;
+    const result = evaluateEligibility(course, graph, context);
+    checks.set(course, result);
+    return result;
+  }
+
+  // Open clauses change after every pick, but each clause accepts the same course codes.
+  const matches = new Map<ProgramReq, Set<string>>();
+  function accepts(req: ProgramReq, code: string): boolean {
+    let codes = matches.get(req);
+    if (!codes) {
+      codes = new Set([...candidates.keys()].filter((candidate) => requirementAccepts(req, candidate)));
+      matches.set(req, codes);
+    }
+    return codes.has(code);
+  }
+
   const picks: SuggestedPick[] = [];
   const breadthPicks: Scored[] = [];
   const wantsBreadthPick = input.count >= 3;
@@ -172,7 +207,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
       wantsBreadthPick &&
       picks.length === input.count - 1 &&
       picks.every((pick) => pick.breadth.length === 0);
-    const scored = scoreCandidates(candidates, input, counted, gaps);
+    const scored = scoreCandidates(candidates, counted, gaps);
     const fullYearPicks = picks.filter(isFullYear).length;
     // Past a couple of breadth courses, what's left is the student's own choice.
     const eligible = scored.filter(
@@ -183,8 +218,13 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
           (breadthPicks.length < MAX_BREADTH_PICKS &&
             !breadthPicks.some((pick) => pick.breadth[0] === entry.breadth[0]))),
     );
-    const best =
+    const first =
       (reserved && eligible.find((entry) => entry.breadth.length > 0)) || eligible[0];
+    // Prefer a clear path for the same requirement, without losing a required
+    // course to an unrelated elective just because its wording needs review.
+    const best = first?.check
+      ? eligible.find((entry) => entry.gap === first.gap && !entry.check) ?? first
+      : first;
 
     if (!best) {
       break;
@@ -206,18 +246,25 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     planned.set(best.code, best.course.sectionCode);
     candidates.delete(best.code);
 
-    for (const [code, candidate] of candidates) {
-      if (isRuledOutForSection(graph, candidate.course, counted, planned)) {
-        candidates.delete(code);
-      }
+    context = {
+      ...context,
+      planned: [...context.planned, { courseCode: best.code, sectionCode: best.course.sectionCode }],
+    };
+    for (const [course, { prereq, coreq }] of checks) {
+      if (needsCheck(coreq.status) || prereq.options.includes(best.code)) checks.delete(course);
     }
   }
 
+  // A later pick in the same column may supply the first pick's companion.
+  for (const pick of picks) {
+    if (!pick.check) continue;
+    pick.eligibility = eligibilityFor(pick.course);
+    pick.check = advice(pick.course, pick.eligibility, graph, context);
+  }
   return picks;
 
   function scoreCandidates(
     pool: ReadonlyMap<string, Candidate>,
-    { completed }: SuggestionInput,
     taken: ReadonlySet<string>,
     gaps: readonly BreadthCategory[],
   ): Scored[] {
@@ -225,35 +272,21 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     const weights = Object.fromEntries(
       [...taken].map((code) => [code, publishedWeight(graph, code)]),
     );
-    // A winter pin overlaps a full-year offering, but starts too late for
-    // a fall half course. Both still count toward the degree.
-    const throughFall: Record<string, number | null> = { ...completed };
-    const throughWinter: Record<string, number | null> = { ...completed };
-    for (const code of taken) {
-      if (planned.get(code) !== "S") throughFall[code] ??= null;
-      throughWinter[code] ??= null;
-    }
     const standing = yearOfStudy(taken);
     const states = programs.map((entry) => programState(entry, weights));
-    const leads = leadsToByCode(states, graph, taken, completed);
+    const leads = leadsToByCode(states, graph, taken, context, target.term);
     const redundant = redundantCourses(programs, taken, graph);
     const insisted = new Set(states.flatMap((state) => insistedOn(state, taken)));
     const stillOpen = [...insisted].filter((code) => !isRuledOut(graph, code, taken));
     // A full course isn't worth waiting for when it rules out one a program asks for.
     const costsMore = ({ code, full }: Candidate) => {
+      if (!full) return false;
       const withIt = new Set([...taken, code]);
-      return full && stillOpen.some((other) => isRuledOut(graph, other, withIt));
+      return stillOpen.some((other) => isRuledOut(graph, other, withIt));
     };
     const scored: Scored[] = [];
 
     for (const candidate of pool.values()) {
-      if (
-        !insisted.has(candidate.code) &&
-        (redundant.has(candidate.code) || costsMore(candidate))
-      ) {
-        continue;
-      }
-
       const entry = scoreCandidate(candidate, {
         states,
         weights,
@@ -261,12 +294,21 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
         leads,
         gaps,
         breadth: breadthIndex.listed.get(candidate.code) ?? [],
-        coreq: coreqCheck(graph, candidate.code, candidate.course.sectionCode === "F" ? throughFall : throughWinter),
+        graph,
+        context,
+        eligibilityFor,
+        accepts,
       });
 
-      if (entry) {
-        scored.push(entry);
+      if (!entry) continue;
+      if (!insisted.has(candidate.code) && (redundant.has(candidate.code) || costsMore(candidate))) {
+        continue;
       }
+      if (picks.length && isRuledOutForSection(graph, candidate.course, taken, planned)) {
+        candidates.delete(candidate.code);
+        continue;
+      }
+      scored.push(entry);
     }
 
     return scored.sort(
@@ -280,18 +322,11 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
 
 /** Everything offered in the term that the student could enrol in. */
 function findCandidates(
-  { target, graph, completed }: SuggestionInput,
+  { target, graph }: SuggestionInput,
   counted: ReadonlySet<string>,
   planned: ReadonlyMap<string, SectionCode>,
 ): Map<string, Candidate> {
-  const finished: Record<string, number | null> = { ...completed };
-  for (const code of counted) {
-    const section = planned.get(code);
-    if (!section || (target.term === "winter" && section === "F")) finished[code] ??= null;
-  }
-
   const candidates = new Map<string, Candidate>();
-  const published = creditWeights(graph);
 
   for (const [code, node] of graph.nodes) {
     const course = offeringFor(node.offerings, target.term);
@@ -308,12 +343,6 @@ function findCandidates(
       continue;
     }
 
-    const prereq = requisiteStatus(node.requisites.prereq, finished, published);
-
-    if (prereq === "unmet") {
-      continue;
-    }
-
     const capacity = lecturesRunning(course).reduce(
       (sum, section) => sum + section.maxEnrolment,
       0,
@@ -322,15 +351,6 @@ function findCandidates(
     candidates.set(code, {
       code,
       course,
-      prereq:
-        prereq === "unknown" &&
-        missingLeaves(node.requisites.prereq?.root ?? null, finished, graph).size === 0
-          ? "text"
-          : prereq,
-      check:
-        prereq === "unknown"
-          ? prereqCheck(node.requisites.prereq?.root ?? null, finished, published)
-          : null,
       capacity,
       // Enrolment this year says nothing about next year's.
       full: target.published && !hasAvailableSpace(course),
@@ -369,81 +389,46 @@ function lecturesRunning(course: Course): Section[] {
       );
 }
 
-function requisiteStatus(
-  requisite: { root: ReqNode | null; confidence: string } | null,
-  completed: CompletedCourses,
-  weights: CreditWeights,
-): "met" | "unmet" | "unknown" {
-  if (!requisite || (requisite.root === null && requisite.confidence === "full")) {
-    return "met";
-  }
-
-  return evaluateReq(requisite.root, completed, weights);
+function needsCheck(status: EligibilityStatus): boolean {
+  return status === "review" || status === "grade-pending" || status === "missing";
 }
 
-/** What has to be taken alongside, or `null` when it's covered. */
-function coreqCheck(
+/** Only name standalone options. One course in a pair would be misleading. */
+function coreqCheck(node: ReqNode | null, result: RuleResult): string {
+  const simple = node?.type === "course" ||
+    (node?.type === "or" && node.children.every((child) => child.type === "course"));
+  if (result.status === "missing" && simple && result.options.length) {
+    return `Take it with ${result.options.slice(0, 2).join(" or ")}`;
+  }
+  return "Check its corequisites";
+}
+
+function advice(
+  course: Course,
+  eligibility: EligibilityResult,
   graph: RequisiteGraph,
-  code: string,
-  taken: CompletedCourses,
+  context: EligibilityContext,
 ): string | null {
-  const coreq = graph.nodes.get(code)?.requisites.coreq ?? null;
-  if (!coreq?.root) return null;
-  const status = evaluateReq(coreq.root, taken, creditWeights(graph));
-  if (status === "met") return null;
-  if (status === "unknown") return "Check its corequisites";
+  const { prereq, coreq } = eligibility;
+  if (!needsCheck(prereq.status) && !needsCheck(coreq.status)) return null;
 
-  // Flattening "(A and B) or C" would offer either half of the pair alone.
-  const rule = coreq.root;
-  if (rule.type === "nOf" || ("children" in rule && rule.children.some((child) => child.type !== "course"))) {
-    return "Check its corequisites";
+  const rules = prereq.status === "grade-pending" || coreq.status === "missing"
+    ? courseRequirements(course, graph)
+    : null;
+  const checks: string[] = [];
+  if (needsCheck(prereq.status)) {
+    const root = rules?.prereq.root;
+    const options = root?.type === "or" ? root.children : [root];
+    const pending = prereq.status === "grade-pending" && options.find((item) =>
+      item?.type === "course" && item.minGrade !== undefined &&
+      evaluateRule(item, "prereq", course, graph, context).status === "grade-pending",
+    );
+    checks.push(pending && pending.type === "course"
+      ? `Needs ${pending.minGrade}% in ${pending.code}`
+      : "Check its prerequisites");
   }
-
-  const missing = [...missingLeaves(rule, taken, graph)];
-
-  return missing.length === 0 || (coreq.root.type === "and" && missing.length > 1)
-    ? "Check its corequisites"
-    : `Take it with ${missing.slice(0, 2).join(" or ")}`;
-}
-
-/** Spells out the part of a prerequisite we can't settle. */
-function prereqCheck(node: ReqNode | null, completed: CompletedCourses, weights: CreditWeights): string {
-  const unclear = node && unclearLeaf(node, completed, weights);
-
-  if (!unclear) {
-    return "Check its prerequisites";
-  }
-
-  if (unclear.type === "course") {
-    return `Needs ${unclear.minGrade}% in ${unclear.code}`;
-  }
-
-  const text = (unclear.type === "credits" ? unclear.raw : unclear.text)
-    .replace(/^[\s(]+|[\s).]+$/g, "");
-
-  // A fragment that ends at a join would hide part of the rule.
-  const cutOff = /\b(?:in|of|from|and|or|with|at least)$/i.test(text);
-
-  return text.length > 0 && text.length <= 70 && !cutOff
-    ? `Prerequisite: ${text}`
-    : "Check its prerequisites";
-}
-
-type LeafNode = Exclude<ReqNode, { children: ReqNode[] }>;
-
-function unclearLeaf(node: ReqNode, completed: CompletedCourses, weights: CreditWeights): LeafNode | null {
-  if (evaluateReq(node, completed, weights) !== "unknown") {
-    return null;
-  }
-
-  if (!("children" in node)) {
-    return node;
-  }
-
-  const leaves = node.children.flatMap((child) => unclearLeaf(child, completed, weights) ?? []);
-
-  // A course already taken says more than wording like "or equivalent".
-  return leaves.find((leaf) => leaf.type === "course") ?? leaves[0] ?? null;
+  if (needsCheck(coreq.status)) checks.push(coreqCheck(rules?.coreq.root ?? null, coreq));
+  return checks.join(" · ");
 }
 
 /** 1 for a first-year student, up to 4. */
@@ -587,7 +572,8 @@ function leadsToByCode(
   states: readonly ProgramState[],
   graph: RequisiteGraph,
   taken: ReadonlySet<string>,
-  completed: CompletedCourses,
+  context: EligibilityContext,
+  term: Term,
 ): Map<string, LeadsTo[]> {
   const targets = new Map<string, boolean>();
 
@@ -599,19 +585,34 @@ function leadsToByCode(
     }
   }
 
+  // For leads only, look beyond this plan. A course already under way should
+  // stop us from suggesting a second route into the same future requirement.
+  const future = {
+    ...context,
+    planned: context.planned.map((pin) => ({ ...pin, previousYear: true })),
+  };
   const known: Record<string, number | null> = {};
 
   for (const code of taken) {
-    known[code] = completed[code] ?? null;
+    known[code] = context.completed[code] ?? null;
   }
 
-  const prereqOf = (code: string) => graph.nodes.get(code)?.requisites.prereq?.root ?? null;
+  const courseFor = (code: string) => {
+    const offerings = graph.nodes.get(code)?.offerings ?? [];
+    return offeringFor(offerings, term) ?? offerings[0];
+  };
   // One course listing two calculus sequences as alternatives settles it for the
   // others, which may only name half of one. A start the program itself still asks
   // for is no repeat.
-  const shared = [...new Set(states.flatMap(({ named }) => [...named.keys()]))]
-    .flatMap((code) => restartsIn(prereqOf(code), known, graph))
-    .filter((code) => !targets.has(code));
+  const restartsByCode = new Map<string, string[]>();
+  for (const code of new Set(states.flatMap(({ named }) => [...named.keys()]))) {
+    const course = courseFor(code);
+    if (course) {
+      const { prereq } = courseRequirements(course, graph);
+      restartsByCode.set(code, restartsIn(prereq.root, known, graph));
+    }
+  }
+  const shared = new Set([...restartsByCode.values()].flat().filter((code) => !targets.has(code)));
   const result = new Map<string, LeadsTo[]>();
 
   for (const [code, required] of targets) {
@@ -619,10 +620,14 @@ function leadsToByCode(
       continue;
     }
 
-    const prereq = prereqOf(code);
-    const restarts = new Set([...restartsIn(prereq, known, graph), ...shared]);
+    const course = courseFor(code);
+    if (!course) continue;
+    const { prereq } = evaluateEligibility(course, graph, future);
+    if (!needsCheck(prereq.status)) continue;
+    const restarts = restartsByCode.get(code);
 
-    for (const missing of missingLeaves(prereq, known, graph, restarts)) {
+    for (const missing of prereq.options) {
+      if (taken.has(missing) || shared.has(missing) || restarts?.includes(missing)) continue;
       const list = result.get(missing) ?? [];
       list.push({ code, required });
       result.set(missing, list);
@@ -639,41 +644,6 @@ function leadsToByCode(
   }
 
   return result;
-}
-
-/** The courses that would still help with a requisite, leaving out `restarts`. */
-function missingLeaves(
-  node: ReqNode | null,
-  known: CompletedCourses,
-  graph: RequisiteGraph,
-  restarts: ReadonlySet<string> = new Set(restartsIn(node, known, graph)),
-): Set<string> {
-  if (node === null || evaluateReq(node, known, creditWeights(graph)) === "met") {
-    return new Set();
-  }
-
-  if (node.type === "course") {
-    return new Set(node.code in known ? [] : [node.code]);
-  }
-
-  if (!("children" in node)) {
-    return new Set();
-  }
-
-  const missing = node.children.map((child) => missingLeaves(child, known, graph, restarts));
-
-  if (node.type !== "or") {
-    return new Set(missing.flatMap((codes) => [...codes]));
-  }
-
-  // What an option under way still needs is never a restart.
-  return new Set(
-    node.children.flatMap((child, index) =>
-      collectCourseCodes(child).some((code) => code in known)
-        ? [...missing[index]!]
-        : [...missing[index]!].filter((code) => !restarts.has(code)),
-    ),
-  );
 }
 
 /** First-year courses that would start over something finished or under way. */
@@ -863,10 +833,11 @@ const CHOICE_SCORE: Record<Choice["kind"], number> = {
 /** Below this a pick would be arbitrary. */
 const MIN_SCORE = 1;
 const FULL_PENALTY = 3;
+const CHECK_PENALTY = 3;
 
-/** Being full moves a course down the list, but it's still one a program needs. */
-function isWorthListing({ score, full }: Scored): boolean {
-  return score + (full ? FULL_PENALTY : 0) >= MIN_SCORE;
+/** Capacity and unresolved conditions affect order, not usefulness to a program. */
+function isWorthListing({ score, full, check }: Scored): boolean {
+  return score + (full ? FULL_PENALTY : 0) + (check ? CHECK_PENALTY : 0) >= MIN_SCORE;
 }
 
 interface ScoreContext {
@@ -876,12 +847,15 @@ interface ScoreContext {
   leads: ReadonlyMap<string, LeadsTo[]>;
   gaps: readonly BreadthCategory[];
   breadth: readonly BreadthCategory[];
-  coreq: string | null;
+  graph: RequisiteGraph;
+  context: EligibilityContext;
+  eligibilityFor: (course: Course) => EligibilityResult;
+  accepts: (req: ProgramReq, code: string) => boolean;
 }
 
 function scoreCandidate(
   candidate: Candidate,
-  { states, weights, standing, leads, gaps, breadth, coreq }: ScoreContext,
+  { states, weights, standing, leads, gaps, breadth, graph, context, eligibilityFor, accepts }: ScoreContext,
 ): Scored | null {
   const { code } = candidate;
   const programs: ProgramReason[] = [];
@@ -890,12 +864,14 @@ function scoreCandidate(
   let gapScore = 0;
 
   for (const { program, overrides, open, earned } of states) {
-    const accepting = open.filter(({ req }) => requirementAccepts(req, code));
+    const accepting = open.filter(({ req }) => accepts(req, code));
 
     if (accepting.length === 0) {
       continue;
     }
 
+    // Skip the program evaluation for a known missing prerequisite.
+    if (eligibilityFor(candidate.course).prereq.status === "missing") return null;
     const after = evaluateProgram(program, { ...weights, [code]: candidate.course.maxCredit }, overrides);
     const clause = accepting.find(({ key }) =>
       after.clauses[key]?.matchedCourses.includes(code),
@@ -941,8 +917,6 @@ function scoreCandidate(
       score = 3;
     } else if (
       fills.length > 0 &&
-      candidate.prereq === "met" &&
-      coreq === null &&
       level <= 2 &&
       !isRestricted(candidate.course) &&
       isRegularCourse(candidate.course, standing)
@@ -956,15 +930,17 @@ function scoreCandidate(
     return null;
   }
 
+  const eligibility = eligibilityFor(candidate.course);
+  if (eligibility.prereq.status === "missing") return null;
+  if (gap.startsWith("breadth:") && needsCheck(eligibility.status)) return null;
+  const check = advice(candidate.course, eligibility, graph, context);
+
   score += Math.min(4, 2 * leadsTo.filter((lead) => lead.required).length);
   score += leadsTo.length > 0 ? 1 : 0;
   score += fills.length > 0 ? 1.5 : 0;
   score -= Math.max(0, level - standing) * 3 + (level - 1) * 0.75;
-  // For a first-year course, unclear wording is nearly always high school credit.
-  score -=
-    candidate.prereq === "met" ? 0 : candidate.prereq === "unknown" ? 3 : level > 1 ? 1 : 0.5;
-  score -= coreq === null ? 0 : 1;
   score -= candidate.full ? FULL_PENALTY : 0;
+  score -= check ? CHECK_PENALTY : 0;
 
   return {
     code,
@@ -972,7 +948,8 @@ function scoreCandidate(
     programs,
     breadth: fills,
     leadsTo: leadsTo.map((lead) => lead.code),
-    check: candidate.check ?? coreq,
+    eligibility,
+    check,
     full: candidate.full,
     score,
     capacity: candidate.capacity,

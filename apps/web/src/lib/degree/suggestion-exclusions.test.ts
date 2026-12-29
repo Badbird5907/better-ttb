@@ -67,6 +67,8 @@ function isSuggested(code: string, ...done: string[]): boolean {
     graph: buildRequisiteGraph(courses),
     programs: [{ program, overrides: new Set() }],
     completed: Object.fromEntries(done.map((taken) => [taken, null])),
+    historyComplete: true,
+    permissions: new Set(),
     pinned: [],
     breadthIndex: buildBreadthIndex(courses),
     breadthAssignments: {},

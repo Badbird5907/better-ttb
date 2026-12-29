@@ -1,4 +1,4 @@
-import type { DegreeProgram } from "@better-ttb/shared";
+import type { DegreeProgram, SectionCode } from "@better-ttb/shared";
 import { ChevronDown, ChevronRight, Pin } from "lucide-react";
 import * as React from "react";
 
@@ -13,14 +13,15 @@ import {
   type SuggestedPick,
   type Suggestion,
 } from "@/lib/degree/suggestions";
+import type { EligibilityContext } from "@/lib/requisites/eligibility-types";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { eligibilityLabel, useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import { TERM_LABELS } from "@/lib/term";
-import { useActivePlan, useCoursesByKey } from "@/lib/use-active-plan";
+import { useCoursesByKey } from "@/lib/use-active-plan";
 import { cn } from "@/lib/utils";
 import { useBreadthStore } from "@/stores/breadth";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
 import { NO_OVERRIDES, useDegreePlanStore } from "@/stores/degree";
-import { usePlanStore, type PinnedCourse } from "@/stores/plan";
+import { usePlanStore } from "@/stores/plan";
 import { useTermStore } from "@/stores/term";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,7 +39,7 @@ export function NextCoursesPanel({
 }: {
   programs: readonly DegreeProgram[];
   graph: RequisiteGraph | null;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
 }): React.ReactElement {
   const breadthIndex = useBreadthIndex();
 
@@ -75,11 +76,10 @@ function Terms({
   programs: readonly DegreeProgram[];
   graph: RequisiteGraph;
   breadthIndex: BreadthIndex;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
 }): React.ReactElement {
   const term = useTermStore((state) => state.term);
-  const plan = useActivePlan();
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const context = useEligibilityContext();
   const overrides = useDegreePlanStore((state) => state.manualOverrides);
   const breadthAssignments = useBreadthStore((state) => state.assignments);
   const [current, next] = planningTerms(term);
@@ -92,14 +92,14 @@ function Terms({
         graph,
         breadthIndex,
         breadthAssignments,
-        completed,
-        pinned: plan.pinned,
+        ...context,
+        pinned: context.planned,
         programs: programs.map((program) => ({
           program,
           overrides: new Set(overrides[program.id] ?? NO_OVERRIDES),
         })),
       }),
-      [breadthAssignments, breadthIndex, completed, graph, overrides, plan.pinned, programs],
+      [breadthAssignments, breadthIndex, context, graph, overrides, programs],
     ),
   );
   const [currentPicks, continuing, nextPicks] = React.useMemo(() => {
@@ -131,14 +131,14 @@ function Terms({
     <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
       <TermColumn
         target={current}
-        pinned={pinnedInTerm(plan.pinned, current)}
+        pinned={pinnedInTerm(context.planned, current)}
         picks={currentPicks}
         note="In order of what your programs need most."
         onOpenCourse={onOpenCourse}
       />
       <TermColumn
         target={next}
-        pinned={pinnedInTerm(plan.pinned, next)}
+        pinned={pinnedInTerm(context.planned, next)}
         continuing={continuing}
         picks={nextPicks}
         note={
@@ -161,12 +161,12 @@ function TermColumn({
   onOpenCourse,
 }: {
   target: PlanningTerm;
-  pinned: readonly PinnedCourse[];
+  pinned: EligibilityContext["planned"];
   /** Full-year courses suggested for the term before. */
   continuing?: readonly SuggestedPick[];
   picks: readonly SuggestedPick[];
   note: string;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
 }): React.ReactElement {
   const coursesByKey = useCoursesByKey();
   // The ranking lags a click on Pin by a frame; don't list the course twice.
@@ -194,16 +194,17 @@ function TermColumn({
             onOpenCourse={onOpenCourse}
           />
         ))}
-        {carriedOver.map(({ code, course }) => (
+        {carriedOver.map((pick) => (
           <CourseRow
-            key={code}
-            code={code}
-            name={course.name}
-            sectionCode={course.sectionCode}
+            key={pick.code}
+            code={pick.code}
+            name={pick.course.name}
+            sectionCode={pick.course.sectionCode}
             pinnable={target.published}
             onOpenCourse={onOpenCourse}
           >
             <p className="mt-0.5 text-xs text-muted-foreground">Continues from the fall</p>
+            <Notes suggestion={pick} />
           </CourseRow>
         ))}
         {visible.map((pick) => (
@@ -219,7 +220,7 @@ function TermColumn({
       {listed < FULL_LOAD && (
         <p className="border-t py-2.5 text-xs text-muted-foreground">
           {listed === 0
-            ? "Nothing your programs still need runs this term with your prerequisites. Take what you like."
+            ? "No suggestions for this term. Check your course history and program requirements."
             : "Fill the rest with electives you like."}
         </p>
       )}
@@ -234,7 +235,7 @@ function PickRow({
 }: {
   pick: SuggestedPick;
   target: PlanningTerm;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(false);
   const { alternatives } = pick;
@@ -300,10 +301,10 @@ function CourseRow({
 }: {
   code: string;
   name: string;
-  sectionCode: PinnedCourse["sectionCode"];
+  sectionCode: SectionCode;
   pinnable: boolean;
   compact?: boolean;
-  onOpenCourse: (code: string) => void;
+  onOpenCourse: (code: string, sectionCode?: SectionCode) => void;
   children?: React.ReactNode;
 }): React.ReactElement {
   const pinned = usePlanStore((state) =>
@@ -321,7 +322,7 @@ function CourseRow({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => onOpenCourse(code)}
+          onClick={() => onOpenCourse(code, sectionCode)}
           className={cn(
             "min-w-0 flex-1 truncate rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
             compact ? "text-xs" : "text-sm",
@@ -387,18 +388,35 @@ function describe({ programs, breadth, leadsTo }: Suggestion): string {
   return reasons.join(" · ");
 }
 
-function Notes({ suggestion: { check, full } }: { suggestion: Suggestion }) {
-  if (!check && !full) {
+function Notes({ suggestion: { check, full, eligibility } }: { suggestion: Suggestion }) {
+  const { status, prereq, coreq } = eligibility;
+  if (!check && !full && status !== "on-track") {
     return null;
   }
 
+  const reasons = [...new Set([...prereq.reasons, ...coreq.reasons])];
+  const details = reasons.map((reason) => <p key={reason}>{reason}</p>);
+
   return (
-    <p className="mt-0.5 text-xs text-muted-foreground">
+    <div className="mt-0.5 text-xs break-words text-muted-foreground">
       {full && (
         <span className="text-amber-700 dark:text-amber-400">No open spots right now</span>
       )}
-      {full && check && " · "}
-      {check}
-    </p>
+      {full && (check || status === "on-track") && " · "}
+      {status === "on-track" && "On track if you complete the planned courses"}
+      {check && (
+        <>
+          <span className="text-amber-700 dark:text-amber-400">
+            {eligibilityLabel(status)} · {check}
+          </span>
+          {reasons.join(" ").length > 150 ? (
+            <details>
+              <summary className="cursor-pointer hover:text-foreground">Show requirements</summary>
+              {details}
+            </details>
+          ) : details}
+        </>
+      )}
+    </div>
   );
 }
