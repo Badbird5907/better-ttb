@@ -98,3 +98,28 @@ describe("course alternatives", () => {
     expect(check(host, raw, { kind })(short + " " + extra)).toBe("unknown");
   });
 });
+
+describe("marks on a credit amount", () => {
+  it.each([
+    ["HIS498H1", "Minimum 80% over 3.0 HIS credits at the 200-level or above", "HIS208Y1:70 HIS220Y1:90 HIS250Y1", 80],
+    ["CRI205H1", "2.0 credits from ECO/HIS/PHL/POL/PSY/SOC with a combined average of at least 70%", "PHL100Y1:60 HIS103Y1", 80],
+    ["IRE395H1", "at least 68% in 0.5 credit in IRE at the 300+ level", "IRE339H1", 68],
+    ["WRI390H5", "8.0 credits including 1.5 WRI credits with a mark of 77% or higher in each",
+      full(7) + " WRI173H5:90 WRI227H5:85 WRI225H5", 77],
+    ["CLT451Y1", "2.0 CLT credits with a B+ average", "CLT141Y1:74 CLT242Y1", 80],
+  ] as const)("%s checks the right threshold", (host, raw, codes, mark) => {
+    const status = check(host, raw);
+    expect(status(codes + ":" + mark)).toBe("met");
+    expect(status(codes + ":" + (mark - 1))).toBe("unmet");
+    expect(status(codes)).toBe("unknown");
+  });
+
+  it("MST435H1 checks the included courses and leaves a mixed B+ grade for review", () => {
+    const status = check("MST435H1", "10.0 credits including at least 2.0 MST credits with at least a B+ grade");
+    const done = full(8) + " MST201H1:90 MST202H1:90 MST210H1:90 MST212H1:70";
+    expect(status(done)).toBe("unknown");
+    expect(status(done.replace("70", "90"))).toBe("met");
+    expect(status(done.replaceAll("90", "55"))).toBe("unmet");
+    expect(status(done.replace("70", "90").replace("212H1", "212H5"))).toBe("unknown");
+  });
+});

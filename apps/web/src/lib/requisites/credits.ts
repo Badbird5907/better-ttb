@@ -31,6 +31,9 @@ export interface CreditAmount {
   credits: number;
   /** Minimum for each course used to reach the amount. */
   minGrade?: number;
+  minAverage?: number;
+  /** "With a B+ grade" does not say whether every course needs the mark. */
+  gradeOrAverage?: boolean;
   /** Count courses individually, regardless of their credit weight. */
   countCourses?: boolean;
   /** Arts & Science breadth or UTM distribution, as published for a course. */
@@ -248,6 +251,17 @@ export function matchCredits(text: string, nested = false): CreditAmount | null 
   const fromRange = matchCourseFromRange(text);
   if (fromRange) return fromRange;
 
+  const prefix = text.match(/^(?:minimum |at least )?(\d{2,3})% (over|in) (?=\d+\.\d+ credits?\b|\d+\.\d+ [A-Z]{3} credits?\b)/i);
+  if (prefix) {
+    const amount = matchCredits(text.slice(prefix[0].length), nested);
+    if (!amount) return null;
+    if (prefix[2] === "over") amount.minAverage = Number(prefix[1]);
+    else if (amount.credits === 0.5) amount.minGrade = Number(prefix[1]);
+    else return null;
+    amount.length += prefix[0].length;
+    amount.unitEnd += prefix[0].length;
+    return amount;
+  }
   const head = text.match(HEAD);
   if (!head) return matchCourseCount(text);
 
@@ -268,7 +282,7 @@ export function matchCredits(text: string, nested = false): CreditAmount | null 
   return amount;
 }
 
-const COURSE_GRADE = /^ with (?:a )?(?:minimum (?:grade|mark) of |(?:grade|mark) of at least )(\d{2,3})%( in each(?: course)?)?(?=$|[.;,)\]]| and | or )/i;
+const COURSE_GRADE = /^ with (?:a )?(?:minimum )?(?:grade|mark) of (?:at least )?(\d{2,3})%(?: or higher)?( in each(?: course)?)?(?=$|[.;,)\]]| and | or )/i;
 
 function finishAmount(text: string, amount: CreditAmount): void {
   amount.unitEnd = amount.length;
@@ -281,6 +295,12 @@ function finishAmount(text: string, amount: CreditAmount): void {
   if (grade && (grade[2] || amount.credits === 0.5)) {
     amount.minGrade = Number(grade[1]);
     amount.length += grade[0].length;
+  }
+  const average = text.slice(amount.length).match(/^ with (?:a combined average of at least (\d{2,3})%|(?:at least )?a B\+ (average|grade))(?=$|[.;,)\]]| and )/i);
+  if (average) {
+    amount.minAverage = average[1] ? Number(average[1]) : 77;
+    if (average[2] === "grade") amount.gradeOrAverage = true;
+    amount.length += average[0].length;
   }
   const rest = text.slice(amount.length);
   if (AND_SUBJECT.test(rest)) {
@@ -734,14 +754,32 @@ export function creditProgress(
     certain = certain.filter((code) =>
       accepts(pool, code) && category(code) === true && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
     );
-    const tally = (codes: string[]) => {
-      const available = countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
-      return amount.countCourses ? available.length : creditsFor(available, weights);
-    };
+    const available = (codes: string[]) => countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
+    const tally = (codes: string[]) => amount.countCourses ? available(codes).length : creditsFor(available(codes), weights);
     earned = tally(certain);
     const potential = tally(possible);
     if (potential < credits || earned > max) return { status: "unmet", earned: displayedCredits(rule, earned) };
     if (earned < credits || potential > max) met = false;
+    if (amount.minAverage !== undefined) {
+      const minimum = amount.minAverage;
+      const eligible = available(possible);
+      // Even counting the best marks first and allowing partial course
+      // weights, the minimum must be reachable. Missing marks may be 100.
+      let remaining = credits;
+      let points = 0;
+      const best = (code: string) => grades[code] ?? 100;
+      for (const code of eligible.sort((a, b) => best(b) - best(a))) {
+        const weight = Math.min(remaining, creditsFor([code], weights));
+        remaining -= weight;
+        points += weight * best(code);
+      }
+      if (points < minimum * credits) return { status: "unmet", earned: null };
+      // When choosing a subset or interpreting "grade" could affect the
+      // answer, only pass if enough courses individually clear the mark.
+      const high = available(certain).filter((code) => (grades[code] ?? -1) >= minimum);
+      if (creditsFor(high, weights) < credits && (amount.gradeOrAverage || potential !== credits ||
+          earned !== credits || eligible.some((code) => grades[code] == null))) met = false;
+    }
   }
   return { status: met ? "met" : "unknown", earned: displayedCredits(rule, earned) };
 }
@@ -749,5 +787,5 @@ export function creditProgress(
 /** A single credit tally would misrepresent a count, a grade test or nested minimums. */
 function displayedCredits(rule: CreditRule, earned: number): number | null {
   const first = rule.amounts[0]!;
-  return rule.amounts.length === 1 && !first.countCourses && !first.minGrade ? earned : null;
+  return rule.amounts.length === 1 && !first.countCourses && !first.minGrade && !first.minAverage ? earned : null;
 }

@@ -421,7 +421,7 @@ function prereqCheck(node: ReqNode | null, completed: CompletedCourses, weights:
   const text = (unclear.type === "credits" ? unclear.raw : unclear.text)
     .replace(/^[\s(]+|[\s).]+$/g, "");
 
-  // "at least 68% in 0.5 credit in IRE" leaves its credits as a separate item.
+  // A fragment that ends at a join would hide part of the rule.
   const cutOff = /\b(?:in|of|from|and|or|with|at least)$/i.test(text);
 
   return text.length > 0 && text.length <= 70 && !cutOff

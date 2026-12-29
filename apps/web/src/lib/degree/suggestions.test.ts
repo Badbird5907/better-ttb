@@ -203,7 +203,7 @@ describe("suggestCourses", () => {
     ["60% or higher in (CSC148H1/ CSC148H5)", "Needs 60% in CSC148H1"],
     ["A minimum grade of 78% is required in CSC148H1", "Needs 78% in CSC148H1"],
     // IRE395H1's wording
-    ["at least 68% in 0.5 credit in CSC", "Check its prerequisites"],
+    ["at least 68% in 0.5 credit in CSC", "Prerequisite: at least 68% in 0.5 credit in CSC"],
   ])("explains the prerequisite %s", (prereq, check) => {
     const graded = [...courses, course("CSC258H1", "S", { prereq })];
     const pick = suggest({
