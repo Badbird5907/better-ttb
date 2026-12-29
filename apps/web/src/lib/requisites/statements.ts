@@ -141,7 +141,7 @@ function standaloneAdvice(line: string, kind: RequisiteKind | undefined): Statem
 
 /** A campus-specific exception still requires the courses printed in the note. */
 function campusAlternative(sentence: string): Statement | null {
-  const route = sentence.match(/^(UTM|UTSC|UTSG) students who have completed (.+) will be permitted to enrol\b/i);
+  const route = sentence.match(/^(UTM|UTSC|UTSG) students who have completed (.+) will be permitted to enroll?\b/i);
   if (!route) return null;
   const courses = route[2]!.replace(new RegExp(` \\(exclusion to ${CODE}\\)`, "gi"), "");
   if (!new RegExp(`^${CODE}(?: (?:and|&) ${CODE})+$`).test(courses)) return null;

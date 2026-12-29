@@ -20,6 +20,17 @@ function check(course: Course, completed: CompletedCourses = {}, context: Partia
   return evaluateEligibility(course, buildRequisiteGraph([course]), { ...complete, completed, ...context });
 }
 
+it("keeps the BCH210H1 transfer pair together and leaves the ordinary route open", () => {
+  const course = offering("BCH210H1", "F", "(CHM135H1, CHM136H1)/CHM151Y1 NOTE: UTM students who have completed " +
+    "CHM110H5 (exclusion to CHM135H1) &amp; CHM242H5 (exclusion to CHM136H1) will be permitted to enrol in BCH210H1.");
+  const pair = { CHM110H5: 70, CHM242H5: 70 };
+  expect(check(course, pair, { faculty: "ERIN" }).status).toBe("met");
+  expect(check(course, pair, { faculty: "ARTSC" }).status).toBe("missing");
+  expect(check(course, pair).status).toBe("review");
+  expect(check(course, { CHM110H5: 70 }, { faculty: "ERIN" }).status).toBe("missing");
+  expect(check(course, { CHM151Y1: 70 }, { faculty: "ERIN" }).status).toBe("met");
+});
+
 // Wording from the 2026–27 timetable, including the second paragraphs.
 describe("CSC309H1 engineering alternative", () => {
   const course = offering("CSC309H1", "S",

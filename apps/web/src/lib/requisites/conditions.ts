@@ -115,6 +115,19 @@ function annotate(node: ReqNode): ReqNode {
     return parsed;
   }
   if (!isGroupNode(node)) return node;
+  // The context-free parser keeps the audience as an unknown condition.
+  // Scope the entire alternative here so the ordinary route stays available.
+  if (node.type === "and" && !node.faculties && node.children.length > 1) {
+    const audience = node.children.find((child) => child.type === "text" && /^Only for (UTM|UTSC) students$/i.test(child.text));
+    if (audience?.type === "text") {
+      const label = audience.text.slice("Only for ".length);
+      const faculty = facultyFor(label);
+      if (faculty) return {
+        ...node, label, faculties: [faculty],
+        children: node.children.filter((child) => child !== audience).map(annotate),
+      };
+    }
+  }
   const children = node.children.map(annotate);
   if (node.type === "and" && node.label && !node.faculties && node.minAverage === undefined) {
     children.unshift({ type: "text", text: node.label, condition: "review" });
@@ -123,11 +136,6 @@ function annotate(node: ReqNode): ReqNode {
   return { ...node, children };
 }
 
-const CAMPUS_CREDIT = new RegExp(
-  `^(UTM|UTSC) students who have completed (${CODE}) \\(exclusion to ${CODE}\\) (?:&|and) ` +
-    `(${CODE}) \\(exclusion to ${CODE}\\) will be permitted to enroll? in ${CODE}\\.?$`,
-  "i",
-);
 const CONCURRENT_PERMISSION = new RegExp(`^(${CODE_LIST}) as co-?requisites? with (permission)\\.?$`, "i");
 const CONCURRENT_ALTERNATIVE = new RegExp(`^students without these prerequisites .* if they are concurrently enrolled in (${CODE_LIST})\\.?$`, "i");
 const WITH_PERMISSION = new RegExp(`^(${CODE}) (?:may be|is) acceptable with (permission.*)$`, "i");
@@ -140,13 +148,6 @@ const APPROVER = /^(?:(?:with|by|the) )?(?:[\w’'-]+ ){0,3}(?:instructor|chair|
 
 /** Only an explicit permission clause may be satisfied by self-report. */
 function prose(text: string): ReqNode {
-  const transfer = text.match(CAMPUS_CREDIT);
-  if (transfer) {
-    return {
-      type: "and", label: transfer[1]! + " students", faculties: [facultyFor(transfer[1]!)!],
-      children: [{ type: "course", code: transfer[2]! }, { type: "course", code: transfer[3]! }],
-    };
-  }
   const concurrent = text.match(CONCURRENT_PERMISSION);
   if (concurrent) {
     const concurrentWith = parseRequisite(concurrent[1]).root;
