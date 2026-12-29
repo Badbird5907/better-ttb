@@ -19,6 +19,7 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** Sign-in codes come from this address. Email sign-in is off without it. */
   AUTH_EMAIL_FROM?: string;
+  FEEDBACK_EMAIL_FROM?: string;
   EMAIL?: SendEmail;
   AUTH_RATE_LIMIT?: RateLimit;
   AUTH_EMAIL_RATE_LIMIT?: RateLimit;

@@ -14,7 +14,7 @@ pnpm --filter @better-ttb/shared build
 pnpm dev
 ```
 
-No Cloudflare credentials or `.env` file are required. The dev server uses SQLite for D1, keeps KV in memory, and prints sign-in codes in the terminal.
+No Cloudflare credentials or `.env` file are required. The dev server uses SQLite for D1, keeps KV in memory, and prints sign-in and feedback codes in the terminal. Report delivery is simulated.
 
 The local catalog starts empty.
 
@@ -55,6 +55,10 @@ The TypeScript monorepo uses pnpm workspaces, Turborepo, Vite, and Vitest.
 3. Run `pnpm run deploy`. Follow the [scraper guide](docs/scraper-rollout.md) to verify or rebuild the catalog.
 
 For accounts, set `BETTER_AUTH_SECRET` and configure Google OAuth or a Cloudflare email sender.
+
+**More → Feedback & bug reports** sends mail from `feedback@evanyu.dev` (override with `FEEDBACK_EMAIL_FROM`). Enable Cloudflare Email Sending for the sender domain. Reports go to `contact@evanyu.dev` with the submitter in CC and Reply-To. Previews open a draft in the user's email app.
+
+Guests and anyone using a different address from their verified account receive a six-digit code. It expires after ten minutes or five wrong attempts. Alchemy applies `0002_feedback_challenges.sql` to the accounts database, which stores the code digest and challenge metadata only.
 
 **`pnpm deploy:preview` reads and writes the live catalog database and KV.** Previews disable accounts and scheduled scrapes.
 
