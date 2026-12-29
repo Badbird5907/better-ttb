@@ -559,7 +559,7 @@ function EnrolmentControlRow({
       >
         <span className="min-w-0 space-y-1">
           <span className="flex items-center gap-2 font-medium text-foreground">
-            {(description && enrolmentIndicatorLabel(code)) || "Restricted"}
+            {enrolmentIndicatorLabel(code) ?? "Restricted"}
             {code && <Badge variant="secondary">{code}</Badge>}
           </span>
           <span className="block text-xs leading-5">{sectionNames.join(", ")}</span>

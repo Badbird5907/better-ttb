@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { demoCatalog } from "@/lib/demo/catalog";
+import { buildRequisiteGraph } from "@/lib/requisites/graph";
 import { CourseDetailBody } from "./course-detail-sheet";
+import { RequisiteView } from "./requisite-view";
 
 const course = demoCatalog([FALL_2026]).courses[0]!;
 const elective = {
@@ -102,5 +104,29 @@ describe("course details", () => {
     expect(html).toContain("None listed");
     expect(html).not.toContain("Corequisites");
     expect(html).not.toContain("Exclusions");
+  });
+
+  it("folds unavailable alternatives but always lists exclusions", () => {
+    const html = `${course.code}/ XXX100H5`;
+    const render = (flat: boolean) =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <RequisiteView
+            title="Requirement"
+            code="AAA100H1"
+            html={html}
+            graph={buildRequisiteGraph([course])}
+            flat={flat}
+          />
+        </TooltipProvider>,
+      );
+    expect(render(false)).not.toContain("XXX100H5");
+    expect(render(false)).toContain("+1 not in catalog");
+    expect(render(true)).toContain("XXX100H5");
+  });
+
+  it("names known enrolment codes when their description is missing", () => {
+    const html = details({ sections: [{ ...section, enrolmentInd: "E", enrolmentControls: [] }] });
+    expect(html).toContain("Enrol through the department");
   });
 });

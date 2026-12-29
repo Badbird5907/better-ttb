@@ -90,11 +90,7 @@ function GroupBranch({ node, ...tree }: TreeProps & { node: GroupNode }) {
       </button>
       {!collapsed && (
         <div className="ml-[7px] border-l border-border/70 pl-3">
-          <OptionList
-            group={node}
-            graph={tree.graph}
-            renderOption={(child) => <RequisiteTree node={child} {...tree} />}
-          />
+          <OptionList group={node} {...tree} />
         </div>
       )}
     </div>
@@ -102,26 +98,16 @@ function GroupBranch({ node, ...tree }: TreeProps & { node: GroupNode }) {
 }
 
 /** Wrapping row of a group's children, with unavailable options folded away. */
-export function OptionList({
-  group,
-  graph,
-  renderOption,
-}: {
-  group: GroupNode;
-  graph: RequisiteGraph | null;
-  renderOption: (node: ReqNode) => React.ReactNode;
-}) {
+function OptionList({ group, ...tree }: TreeProps & { group: GroupNode }) {
   const [showFolded, setShowFolded] = React.useState(false);
   const courses = useCompletedCoursesStore((state) => state.courses);
-  const { shown, folded } = splitOptions(group, graph, courses);
+  const { shown, folded } = splitOptions(group, tree.graph, courses);
   const visible = showFolded ? [...shown, ...folded] : shown;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {visible.map((child) => (
-        <React.Fragment key={group.children.indexOf(child)}>
-          {renderOption(child)}
-        </React.Fragment>
+        <RequisiteTree key={group.children.indexOf(child)} node={child} {...tree} />
       ))}
       {folded.length > 0 && (
         <button

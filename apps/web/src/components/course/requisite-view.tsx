@@ -5,7 +5,7 @@ import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { extractCourseCodes, parseRequisite } from "@/lib/requisites/parse";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
-import { CourseChip, OptionList, RequisiteTree } from "./requisite-tree";
+import { CourseChip, RequisiteTree } from "./requisite-tree";
 
 const DEPENDENT_CAP = 12;
 
@@ -167,19 +167,16 @@ function FlatRequisiteBody({
 }) {
   return (
     <div className="space-y-2">
-      <OptionList
-        group={{ type: "or", children: codes.map((code) => ({ type: "course", code })) }}
-        graph={graph}
-        renderOption={(node) =>
-          node.type === "course" && (
-            <CourseChip
-              code={node.code}
-              graph={graph}
-              onOpenCourse={onOpenCourse}
-            />
-          )
-        }
-      />
+      <div className="flex flex-wrap gap-1.5">
+        {codes.map((code) => (
+          <CourseChip
+            key={code}
+            code={code}
+            graph={graph}
+            onOpenCourse={onOpenCourse}
+          />
+        ))}
+      </div>
       <RequisiteNotes notes={notes} />
     </div>
   );
