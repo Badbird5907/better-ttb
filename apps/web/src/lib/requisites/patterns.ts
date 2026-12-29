@@ -121,10 +121,11 @@ export function startsRule(text: string): boolean {
 /**
  * What is named without being asked for: "excluding HIS262H1", a range such as
  * "FREB01H3-FREB84H3", "placement in FSL102H1", where the course is where a
- * test would put you, or a GPA "over the last 5.0 credits".
+ * test would put you, "the same instructor as BIOD98Y3", or a GPA "over the
+ * last 5.0 credits".
  */
 const NOT_ASKED_FOR =
-  "\\b(?:except(?:\\s+for)?|excluding|other\\s+than|placement\\s+in(?:to)?):?\\s+" +
+  "\\b(?:except(?:\\s+for)?|excluding|other\\s+than|placement\\s+in(?:to)?|same\\s+\\w+\\s+as):?\\s+" +
   `(?:${CODE_LIST}|[([]\\s*${CODE_LIST}\\s*[)\\]])|${CODE}\\s?[-\u2013]\\s?${CODE}` +
   "|\\blast\\s+\\d+(?:\\.\\d+)?\\s+credits?\\b(?:\\s+equivalents?)?";
 const STARTS_NOT_ASKED_FOR = new RegExp(`^(?:,\\s*)?(?:${NOT_ASKED_FOR})`, "i");

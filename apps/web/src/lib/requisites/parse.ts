@@ -6,6 +6,7 @@ import {
   containsTextLeaf,
   isGroupNode,
   isTextNode,
+  mapCourses,
   type GroupNode,
   type ParseConfidence,
   type ParsedRequisite,
@@ -16,7 +17,7 @@ import { CODE } from "./codes";
 import { canEvaluateCredits, INCLUDING, rulesUsingCredits } from "./credits";
 import { EQUIVALENT, withoutUnaskedCourses } from "./patterns";
 import { readStatements, type Statement } from "./statements";
-import { htmlToLines, regroupBrackets } from "./text";
+import { completeCampusDigits, htmlToLines, regroupBrackets } from "./text";
 import { tokenize, type Token } from "./tokens";
 
 const cache = new Map<string, ParsedRequisite>();
@@ -41,7 +42,7 @@ function computeParsedRequisite(
   html: string | null | undefined,
   context: RequisiteContext,
 ): ParsedRequisite {
-  const lines = htmlToLines(html);
+  const lines = completeCampusDigits(htmlToLines(html).join("\n")).split("\n").filter(Boolean);
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
@@ -49,7 +50,8 @@ function computeParsedRequisite(
     const hasMainRule = statements.some((statement) => statement.kind === "rule");
     const notes = statements.flatMap((statement) => noteText(statement, hasMainRule));
     const rules = statements.flatMap((statement) => (isNote(statement) ? [] : [statement.text]));
-    const ruleCodes = scanCourseCodes(withoutUnaskedCourses(rules.join(" ")));
+    const dropped = statements.flatMap((statement) => (statement.kind === "dropped" ? [statement.code] : []));
+    const ruleCodes = scanCourseCodes(withoutUnaskedCourses(rules.join(" "))).filter((code) => !dropped.includes(code));
     const requirement = combineStatements(statements);
     const own = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
     const root = own && withRulesBeside(own);
@@ -75,10 +77,7 @@ function computeParsedRequisite(
   }
 }
 
-/**
- * Regex-only course-code extraction over entity-decoded, tag-stripped text.
- * Used for exclusions and as a fallback when full parsing is not needed.
- */
+/** Every course code in a piece of calendar HTML or in wording kept from it. */
 export function extractCourseCodes(html: string | null | undefined): string[] {
   return scanCourseCodes(htmlToLines(html).join(" "));
 }
@@ -179,15 +178,6 @@ function dropCourse(root: ReqNode, code: string, after: readonly string[]): ReqN
       ? { type: "text", text: "" }
       : { type: "or", children: [course, ...after.map((done): ReqNode => ({ type: "course", code: done }))] };
   });
-}
-
-function mapCourses(
-  node: ReqNode,
-  change: (course: Extract<ReqNode, { type: "course" }>) => ReqNode,
-): ReqNode {
-  if (node.type === "course") return change(node);
-  if (!isGroupNode(node)) return node;
-  return { ...node, children: node.children.map((child) => mapCourses(child, change)) };
 }
 
 /** A course cannot be required to take itself, e.g. "or placement in FSL102H1". */

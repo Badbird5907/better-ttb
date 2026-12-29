@@ -1,6 +1,6 @@
-import { courseCreditWeight } from "@better-ttb/shared";
+import { courseCreditWeight, courseSubject } from "@better-ttb/shared";
 
-import { CODE } from "./codes";
+import { CODE, CODE_LIST } from "./codes";
 import { EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
 
 /** Turns calendar HTML into plain lines, with typing slips around codes repaired. */
@@ -42,13 +42,15 @@ function repairTypos(line: string): string {
       .replace(new RegExp(`\\b[A-Z]{3,4}\\d{1,2}(?=${CODE}\\b)`, "g"), "")
       // DRE/ENG121H5, one number shared by two subjects
       .replace(/(^|[\s([])([A-Z]{3})\/(?=[A-Z]{3}(\d{3}[HY]\d)\b)/g, "$1$2$3/")
-      // WGS160Y1Y, a code with its session letter
-      .replace(new RegExp(`(${CODE})[FSY]\\b`, "g"), "$1")
+      // WGS160Y1Y and MSE298Y1H, a code with its session letter
+      .replace(new RegExp(`(${CODE})[FSYH]\\b`, "g"), "$1")
+      // STA248H1or STAB27H3
+      .replace(new RegExp(`(${CODE})(?=(?:and|or)\\s)`, "g"), "$1 ")
       // inCSC148H5 and CSC111H5)or(
       .replace(new RegExp(`\\b(in|of|and|or)(?=${CODE})`, "g"), "$1 ")
       .replace(/([)\]])(and|or)(?=[\s([A-Z])/g, "$1 $2 ")
-      // CHM361H5(UTM), where the code already names the campus
-      .replace(new RegExp(`(${CODE})\\s?\\((?:UTM|UTSC|UTSG)\\)`, "g"), "$1")
+      // CHM361H5(UTM) and FOR425H1 (APSC), which say again where a course is from
+      .replace(new RegExp(`(${CODE})\\s?\\((?:UTM|UTSC|UTSG|APSC)\\)`, "g"), "$1")
       // "1.0 VCCcredit" and "300//400 level"
       .replace(/\b([A-Z]{3})(?=credits?\b)/g, "$1 ")
       .replace(/\/\/(?=\d)/g, "/")
@@ -61,6 +63,36 @@ function repairTypos(line: string): string {
   );
 }
 
+const SHORT_CODE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
+// "PHY136H will not be accepted", "MAT223H and MAT224H are recommended"
+const SENTENCE_ABOUT = new RegExp(
+  `^(?:(?:\\s*[,/]\\s*|\\s+)(?:(?:and|or)\\s+)?(?:${CODE_LIST}|${SHORT_CODE.source}))*\\s+(?:will|is|are|cannot|recommended)\\b`,
+  "i",
+);
+
+/**
+ * Completes codes printed without their campus digit ("PSY325H"). The other
+ * codes settle which campus is meant, those of the same subject first. UTSC
+ * numbers its own courses differently, so beside those "MAT240H" is the course
+ * of either other campus. Without any other code nothing is guessed.
+ */
+export function completeCampusDigits(text: string): string {
+  const codes = text.match(new RegExp(CODE, "g")) ?? [];
+  if (codes.length === 0) return text;
+
+  return text.replace(SHORT_CODE, (code, at: number) => {
+    // "Not ENG100H" and "in the same term as ECE361H" ask for nothing.
+    const isMentioned = /\bnot\b[^.;\n]*$|\bas\s+$/i.test(text.slice(0, at)) || SENTENCE_ABOUT.test(text.slice(at + code.length));
+    if (isMentioned) return code;
+    if (/^[A-Z]{3}[A-D]/.test(code)) return `${code}3`;
+
+    const sameSubject = codes.filter((other) => courseSubject(other) === courseSubject(code));
+    const campuses = new Set((sameSubject.length > 0 ? sameSubject : codes).map((other) => other.at(-1)!));
+    const [campus] = campuses;
+    return campuses.size === 1 && campus !== "3" ? `${code}${campus}` : `(${code}1 / ${code}5)`;
+  });
+}
+
 /**
  * Rewrites bracket shorthand into the plain list form the parser reads:
  * alternatives in brackets, renamed courses, and a slash or bracket that the
@@ -68,7 +100,7 @@ function repairTypos(line: string): string {
  */
 export function regroupBrackets(text: string): string {
   return (
-    groupNumberedOptions(text)
+    separateFullYear(groupNumberedOptions(text))
       // "LIN104H5 (formerly LIN208H5)": either code counts
       .replace(new RegExp(`\\(\\s*formerly\\s+(${CODE})\\s*\\)`, "gi"), "/ $1")
       // "4.0 ENG credits (including ENG202H1, ENG203H1)" also needs those two
@@ -82,9 +114,6 @@ export function regroupBrackets(text: string): string {
         if (EVERY_EQUIVALENT.test(option)) return `, or ${protectProse(option)}`;
         return `/ ${startsRule(option) ? `(${option})` : protectProse(option)}`;
       })
-      .replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
-        isOneSubjectSequence(halves, full) ? `((${halves})/ ${full})` : whole,
-      )
       // "CSCA67H3, (MATA67H3)": UTSC brackets the old code of the same course
       .replace(/\b([A-Z]{3}([A-D]\d{2}[HY]3)),\s*\(([A-Z]{3}\2)\)/g, "$1/ $3")
   );
@@ -104,9 +133,17 @@ function groupNumberedOptions(text: string): string {
 // A code cut short, as in "MAT (55%)", still marks where a course belongs.
 const GRADED = `(?:${CODE}|[A-Z]{3}(?=\\s*\\())(?:\\s*\\(\\s*\\d+\\s*%\\s*\\))?`;
 const SLASHED = `${GRADED}(?:\\s*/\\s*${GRADED})*`;
-// "(MAT148H1, MAT149H1/ MAT137Y1)". Read literally this needs MAT148H1 with
-// MAT137Y1, which cover the same material.
 const HALVES_OR_FULL = new RegExp(`\\(\\s*(${SLASHED}\\s*,\\s*${SLASHED})\\s*/\\s*(${GRADED})\\s*\\)`, "g");
+
+/**
+ * "(MAT148H1, MAT149H1/ MAT137Y1)". Read literally this needs MAT148H1 with
+ * MAT137Y1, which cover the same material.
+ */
+export function separateFullYear(text: string): string {
+  return text.replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
+    isOneSubjectSequence(halves, full) ? `(${halves})/ ${full}` : whole,
+  );
+}
 
 /** Two half courses followed by the full-year course that replaces both. */
 function isOneSubjectSequence(halves: string, full: string): boolean {

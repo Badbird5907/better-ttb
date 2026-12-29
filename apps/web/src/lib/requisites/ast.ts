@@ -27,7 +27,7 @@ export interface ParsedRequisite {
   confidence: ParseConfidence; // "none" => UI must fall back to raw HTML
   notes: string[]; // stripped "Note:" sentences + secondary audience paragraphs
   courseCodes: string[]; // ALL unique course codes found anywhere in the blob
-  ruleCodes: string[]; // the course codes found outside the notes
+  ruleCodes: string[]; // the course codes the rules ask for, also those inside wording kept as text
 }
 
 export type RequisiteKind = "prereq" | "coreq" | "recprep";
@@ -100,6 +100,16 @@ export function collectCourseCodes(node: ReqNode | null): string[] {
   }
 
   return codes;
+}
+
+/** Replaces each course of an AST. */
+export function mapCourses(
+  node: ReqNode,
+  change: (course: Extract<ReqNode, { type: "course" }>) => ReqNode,
+): ReqNode {
+  if (node.type === "course") return change(node);
+  if (!isGroupNode(node)) return node;
+  return { ...node, children: node.children.map((child) => mapCourses(child, change)) };
 }
 
 /** True when the AST contains at least one free-text leaf. */
