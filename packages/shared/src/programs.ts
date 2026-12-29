@@ -816,6 +816,8 @@ function isAdvisoryText(text: string, hasCourses: boolean): boolean {
 
 interface PoolSpec extends LevelInfo {
   credits: number | null;
+  /** Last digit of the course code, only when the calendar names a campus. */
+  campus?: "1" | "3" | "5";
   subject?: string;
   subjects?: string[];
   excludes?: string[];
@@ -1033,6 +1035,8 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     return true;
   };
 
+  const prefix = rest.slice(len).match(/^(UTM|UTSC|UTSG) (?=[A-Z]{3}\b)/);
+  if (prefix) len += prefix[0].length;
   takeSubjects(matchSubjects(rest.slice(len)));
   let matched = false;
   if (subjects) {
@@ -1066,6 +1070,10 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     len += joint[0].length;
   }
 
+  const suffix = !prefix && rest.slice(len).match(/^\s+(?:chosen from courses )?(?:taken|offered) at (?:the )?(?:U of T )?(Mississauga|St\. George|Scarborough|UTM|UTSC|UTSG) campus\b/);
+  if (suffix) len += suffix[0].length;
+  const campus = prefix?.[1] ?? (suffix && suffix[1]);
+  const digit = campus && (/UTM|Mississauga/.test(campus) ? "5" : /UTSC|Scarborough/.test(campus) ? "3" : "1");
   const excludes = matchExclusions(rest.slice(len));
   if (excludes) len += excludes.len;
 
@@ -1074,6 +1082,7 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     pool: {
       credits: null,
       ...subjectFields(subjects),
+      ...(digit ? { campus: digit } : {}),
       ...level,
       ...(excludes && excludes.codes.length > 0 ? { excludes: excludes.codes } : {}),
       description: rest.slice(0, len).replace(/\s+/g, " ").trim(),
@@ -1168,7 +1177,7 @@ function matchQualifiedCredits(
   const qualifier = rest.slice(amountLen);
   const level = matchLevels(qualifier);
   const gap = level ? (qualifier.slice(level.len).match(/^\s+/)?.[0].length ?? 0) : 0;
-  const start = level ? level.len + gap : 0;
+  const start = level ? level.len + gap : qualifier.match(/^(?:UTM|UTSC|UTSG) /)?.[0].length ?? 0;
   const subjects = matchSubjects(qualifier.slice(start));
   if (!level && !subjects) return null;
   const end = start + (subjects?.ends.at(-1) ?? -gap);
@@ -5042,6 +5051,11 @@ const OR_NOTE_RE = new RegExp(
 function plainSubjects(text: string): string {
   const name = "(?:(?!(?:in|from|credits?|levels?|courses?)\\b)[A-Za-z&/]+\\s+){1,5}";
   return text
+    // The subject can be repeated on either side of its level.
+    .replace(/\b([A-Z]{3}) ?([1-9]00[- ]level) \1 courses?\b/g, "$2 $1 courses")
+    .replace(/\b(credits? in) [A-Za-z ,&-]+ courses \(i\.e\. ([A-Z]{3}) prefix classes\)/g, "$1 $2 courses")
+    .replace(/^([\d.]+ credits?) [A-Z]{3} courses as designated by the program: /, "$1 from ")
+    .replace(/\b([\d.]+) of these credits must be at\b/gi, "$1 credits must be at")
     // A shared subject and its joint designators apply to both levels.
     .replace(/\b([1-9]00)-level ([A-Z]{3}) courses (?:and\/or|or) ([1-9]00)-level courses(?= \(including )/g, "$1/$3-level $2 courses")
     // "1.5 credits, including at least a 0.5 credit at the PHY 400-level, from ..."
@@ -5506,6 +5520,12 @@ function reparseClause(text: string): ProgramReq | null {
   const trimmed = regroupOptions(worded);
 
   try {
+    // In an all-required list the subject labels the list, not a further pool.
+    const core = trimmed.match(/^([\d.]+) credits? (?:comprised )?of the following (?:core )?[A-Z]{3} courses, all of which are required: (.+)$/);
+    if (core) {
+      const list = reparseClause(core[2]!);
+      return list && creditsForReq(list) === Number(core[1]) ? list : { kind: "text", text };
+    }
     // "A / B * C will no longer be accepted ... past September 2027".
     // Eligibility for the time-limited substitute needs manual confirmation.
     const dated = trimmed.match(/^(.+?)\s*\*\s*([A-Z]{3,4}\d{2,3}[HY]\d will no longer be accepted .+)$/i);
@@ -5717,6 +5737,7 @@ function isUtscCourse(code: string): boolean {
 }
 
 function poolAccepts(pool: PoolSpec, code: string): boolean {
+  if (pool.campus && !code.endsWith(pool.campus)) return false;
   if (pool.utscLevel && !isUtscCourse(code)) return false;
   if (pool.subjects && !pool.subjects.includes(courseSubject(code) ?? "")) return false;
   if (pool.excludes?.includes(code)) return false;
