@@ -227,3 +227,87 @@ describe("the subject of a distribution requirement", () => {
     expect(evaluate(core.replace("HPS222H1", "HPS111H1") + " HPS413H1").percent).toBeLessThan(100);
   });
 });
+
+describe("the scope of printed minimums", () => {
+  it("retains a subject inside an archived level phrase (ASMAJ1240 in 2020-21)", () => {
+    const { evaluate } = page("(6 full courses or their equivalent including at least 2.5 FCEs at the SDS 300+ level, " +
+      "1.0 of which must be at the 400-level)", "SDS354H1, SDS355H1, SDS381H1, SDS455H1, SDS458H1/HIS401H1");
+    const core = "SDS354H1 SDS355H1 SDS381H1 SDS455H1";
+    expect(evaluate(core + " SDS458H1").metClauses).toBe(2);
+    expect(evaluate(core + " HIS401H1").metClauses).toBe(1);
+  });
+
+  it("uses the choice referred to by 'these credits' (ASMAJ1689)", () => {
+    const { evaluate } = page("CSC401H1", "3.0 credits from CSC301H1, CSC302H1, CSC303H1, CSC304H1, CSC305H1, CSC413H1, STA401H1",
+      "These 3.0 credits must include: at least 2.0 credits from Groups A and/or B at the 300- /400-level, " +
+      "including at least 0.5 credit from a 400-level CSC course");
+    const core = "CSC401H1 CSC301H1 CSC302H1 CSC303H1 CSC304H1 CSC305H1";
+    expect(evaluate(core + " STA401H1").metClauses).toBe(2);
+    expect(evaluate(core + " CSC413H1")).toMatchObject({ metClauses: 3, earnedCredits: 3.5 });
+  });
+
+  it("keeps a sole subject total as the rule (ERMIN0231)", () => {
+    const { evaluate } = page("4.0 credits in PHL are required, including at least 1.0 credits at the 300/400 level.");
+    const lower = "PHL100Y5 PHL200Y5 PHL210Y5";
+    expect(evaluate(lower + " PHL300Y5")).toMatchObject({ totalCredits: 4, metClauses: 1, earnedCredits: 4 });
+    expect(evaluate(lower + " PHL220Y5 HIS300Y5").metClauses).toBe(0);
+  });
+
+  it("checks the amount against the menu that follows (ASMIN1682)", () => {
+    const { evaluate } = page("4.0 credits chosen from those listed below, including at least 1.0 credit at the 300+ level",
+      "CLT110H1 / CLT141Y1 / CLT242Y1 / CLT243H1 / CLT244H1 / CLT331H1 / CLT332H1");
+    const core = "CLT110H1 CLT141Y1 CLT242Y1 CLT243H1";
+    expect(evaluate(core + " CLT331H1 CLT332H1")).toMatchObject({ totalClauses: 1, metClauses: 1, earnedCredits: 4 });
+    expect(evaluate(core + " CLT244H1 CLT331H1").metClauses).toBe(0);
+  });
+});
+
+describe("older credit units", () => {
+  it.each([
+    ["ASMIN1124 in 2022-23", "(4 full courses or their equivalent, including at least one at the 300+ level)"],
+    ["ASMIN1011 in 2019-20", "(4 full courses or their equivalent, including at least one 300/400 full-course equivalent)"],
+  ])("takes the unit from the full-course total (%s)", (_, text) => {
+    const { evaluate } = page(text, "POL207Y1/POL324Y1");
+    expect(evaluate("POL207Y1")).toMatchObject({ metClauses: 1, totalClauses: 2 });
+    expect(evaluate("POL324Y1")).toMatchObject({ metClauses: 2, earnedCredits: 1 });
+  });
+
+  it("keeps the subject between the amount and FCE (ASMAJ0506 in 2020-21)", () => {
+    const { evaluate } = page("4. A further 1.0 LIN/JAL/JFL/JLP/JLS FCE at the 300+ level");
+    expect(evaluate("LIN301H1 JLP315H1")).toMatchObject({ metClauses: 1, earnedCredits: 1 });
+    expect(evaluate("LIN301H1 HIS315H1").metClauses).toBe(0);
+  });
+
+  it("leaves open-ended categories checkable (ASMIN1058 in 2020-21)", () => {
+    const { evaluate } = page("2. 3.0 Society-Culture FCEs, one of which must be 300/400-level; and");
+    expect(evaluate("HIS301Y1 HIS302Y1 HIS303Y1").metClauses).toBe(0);
+    expect(evaluate("", ["0.0"]).earnedCredits).toBe(3);
+  });
+
+  it("limits a group minimum to codes printed in the lists (ASMIN1707)", () => {
+    const { evaluate } = page("AFR450Y1", "1.0 credit from Group A or B",
+      "Group A (Core African Studies Courses & by Africanist Faculty): AFR150Y1, AFR350Y1",
+      "Group B (Courses with African Studies Content): ANT204H1, ANT205H1",
+      "Notes: At least 1.0 credit must be a 300/400-level course from Groups A and/or B");
+    expect(evaluate("AFR450Y1 AFR150Y1")).toMatchObject({ metClauses: 2, totalClauses: 3 });
+    expect(evaluate("AFR450Y1 AFR350Y1").metClauses).toBe(3);
+  });
+});
+
+describe("totals that also carry requirements", () => {
+  it("keeps the sole credit target when the remaining rows are menus (AS CHRM)", () => {
+    const { evaluate } = page("Students must complete 5.0 FCEs, of which no more than 1.0 credit may be taken from Group B.",
+      "Most students will complete the 5.0 credits from Group A.",
+      "Group A IRE240H1 / IRE242H1 / IRE244H1 / IRE260H1", "Group B ECO101H1 / IRW230H1");
+    expect(evaluate("", ["0.0"])).toMatchObject({ totalCredits: 5, earnedCredits: 5 });
+    expect(evaluate("HIS200Y1 HIS201Y1 HIS202Y1 HIS203Y1 HIS204Y1").metClauses).toBe(0);
+  });
+
+  it("reserves the mandatory course within the amount reviewed by hand (ASMIN1405)", () => {
+    const { evaluate } = page("Requirements:", "1. The Minor Program requires 4.0 credits, of which 3.0 credits must be GER courses.",
+      "2. GER150H1 is required.", "3. A maximum of 1.0 credit in cognate courses is allowed.");
+    expect(evaluate("", ["0.1"]).earnedCredits).toBe(3.5);
+    expect(evaluate("GER150H1", ["0.1"])).toMatchObject({ totalCredits: 4, earnedCredits: 4 });
+    expect(evaluate("GER150H1").metClauses).toBe(1);
+  });
+});
