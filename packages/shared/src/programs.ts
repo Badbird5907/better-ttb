@@ -3833,12 +3833,32 @@ function isListRule(req: ProgramReq, offered: ReadonlySet<string>, text: string,
     choicesIn(req.items[start]!).some((choice) => reqCodes(choice).some((code) => offered.has(code)));
 }
 
+/** "From the list above and/or A, B" continues the preceding printed
+ * list. Reuse its options, never the credits already earned there. */
+function includePreviousList(clause: ProgramClause, previous?: ProgramClause): void {
+  if (!/^\d+(?:\.\d+)? credits? from the list above and\/or /i.test(clause.text)) return;
+  const current = clause.req;
+  const above = previous?.req;
+  if (current?.kind !== "chooseCredits" || above?.kind !== "chooseCredits" ||
+      above.limit || above.minimums || !previous || !/from the following [a-z ]*courses:/i.test(previous.text) ||
+      /\b(?:approval|permission|excluding|except)\b/i.test(previous.text)) return;
+  const options = above.from.filter((item) => item.kind === "course");
+  if (options.length !== previous.courses.length ||
+      !above.from.every((item) => item.kind === "course" || (item.kind === "text" && / courses$/i.test(item.text)))) return;
+  current.from = dedupe([...options, ...current.from]);
+  clause.courses = [...new Set([...previous.courses, ...clause.courses])];
+}
+
+/** A second route may name a specific appendix, not every list below. */
+const LANGUAGE_LIST_RE = /, or (?:([\d.]+ credits?) )?at any level (?:of|in) an? [A-Za-z ]+ language \(see ([A-Za-z ]+ Courses) below\)\.?$/i;
+
 /** Gives rules such as "2.0 credits from Group A or B" and "1.5 credits from the
  * list below" the courses of the lists they mean. */
 function linkCourseLists(clauses: ProgramClause[]): void {
   markNamedGroups(clauses);
   const lists = namedLists(clauses);
-  for (const clause of clauses) {
+  for (const [i, clause] of clauses.entries()) {
+    includePreviousList(clause, clauses[i - 1]);
     if (clause.advisory || !clause.req || isSettled(clause.req, clause.text) || definedGroup(clause)) continue;
     let text = normalizeCreditUnits(clause.text).replace(/\s+(?=[,;:.)])|(?<=\()\s+/g, "").replace(/[\s:]+$/, "");
     for (const [key, list] of lists) {
@@ -3846,8 +3866,18 @@ function linkCourseLists(clauses: ProgramClause[]): void {
       const title = list?.title.replace(/ courses$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       if (title) text = text.replace(new RegExp(`\\b${groupName(key)}(?:: | \\(| - )${title}\\b\\)?`, "g"), groupName(key));
     }
-    const below = LISTS_BELOW_RE.test(text) ? listsBelow(clauses, clause) : null;
+    let below = LISTS_BELOW_RE.test(text) ? listsBelow(clauses, clause) : null;
     if (below) text = text.replace(LISTS_BELOW_RE, "from List 0");
+    const language = text.match(LANGUAGE_LIST_RE);
+    if (language) {
+      const title = language[2]!;
+      const matches = clauses.slice(i + 1).filter((item) => item.text.startsWith(title));
+      const list = matches.length === 1 && courseLists.get(matches[0]!);
+      const amount = language[1] ?? text.match(/^[\d.]+ credits?/)?.[0];
+      if (!list || !amount) continue;
+      below = { title, ...list };
+      text = text.replace(LANGUAGE_LIST_RE, `, or ${amount} from List 0`);
+    }
     const req = parseListRule(text, new Map(lists).set("list 0", below), clause.req);
     if (!req) continue;
     clause.req = req;

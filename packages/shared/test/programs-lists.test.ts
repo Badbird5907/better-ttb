@@ -680,3 +680,26 @@ describe("a credit from one language (ASMAJ1626)", () => {
     expect(JSON.stringify(clauseOf(text).req)).toContain("selected in consultation");
   });
 });
+
+describe("references to another course list", () => {
+  it("includes unused courses from the immediately preceding list (ASSPE1682)", () => {
+    const page = programOf(`1. 1.0 credit from the following language courses: CLT141Y1 / CLT242Y1 / CLT243H1 / CLT244H1
+      2. 1.0 credit from the list above and/or SMC165H1 / MST226H1 / CLT250H1`);
+    expect(progressIn(page, "CLT141Y1 CLT243H1 SMC165H1")["0.1"]!.status).toBe("met");
+    expect(progressIn(page, "CLT141Y1 SMC165H1")["0.1"]!.status).not.toBe("met");
+  });
+
+  it.each([
+    ["ASMAJ0235", "1.0 additional credit from Group A or B, OR 1.0 credit at any level of an Asian language (see Accepted Language Courses below)"],
+    ["ASMIN0235", "1.0 credit from Group A or B (excluding 100-level courses), or at any level in an Asian language (see Accepted Language Courses below)"],
+  ])("resolves only the named language appendix as a separate option in %s", (_id, text) => {
+    const page = `1. ${text}
+      Group A: Social Science AFR389H1 , CAS200H1 , CAS201H1 , CAS202H1
+      Group B: Humanities BPM214H1 , CAS310H1 , CAS320H1 , CAS350H1
+      Accepted Language Courses EAS100Y1 , EAS101Y1 , EAS200Y1 , EAS201H1`;
+    expect(firstStatus(page, "EAS100Y1")).toBe("met");
+    expect(firstStatus(page, "CAS200H1 BPM214H1")).toBe("met");
+    expect(firstStatus(page, "CAS200H1 EAS201H1")).not.toBe("met");
+    expect(firstStatus(page.replace("Accepted Language Courses EAS", "Other Courses EAS"), "EAS100Y1")).not.toBe("met");
+  });
+});
