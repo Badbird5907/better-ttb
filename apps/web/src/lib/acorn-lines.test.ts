@@ -128,6 +128,7 @@ describe("words after a section", () => {
     "TUT0101 Bahen Centre",
     "TUT0101 Tuesday 10:00 AM - 12:00 PM ES B142 S. Engels, Y. Sun",
     "TUT0101 University College",
+    "TUT0101 Anthropology Building, Diane Horton",
     "TUT0101 Introduction to Computer Science",
     "TUT0101 Introduction to Computer Sci Tue 10-12 BA1130",
   ])("keeps the section of %s", (line) => {
@@ -142,6 +143,9 @@ describe("words after a section", () => {
     "TUT0101 Tue 10-12 BA1130 Introduction to Anthropology",
     "TUT0101 Introduction to Anthropology - S. Engels",
     "TUT0101 Calculus I for Mathematical Sc",
+    "TUT0101 Computer Programming",
+    // Not a title in this timetable, but it can't be a person or a place either.
+    "TUT0101 Introduction to Calculus",
   ])("skips %s, which has another course's title", (line) => {
     const { found, warnings } = read(`CSC148H1 F LEC0101\n${line}`);
     expect(found).toEqual(["CSC148H1 F LEC0101"]);

@@ -164,6 +164,8 @@ function isAnnotatedSection(line: string): boolean {
   );
 }
 
+const longWords = /[A-Z]{4,}/g;
+
 /** The titles of courses, reduced to the words that lines are compared by. */
 function titlesOf(courses: Iterable<Course>): string[] {
   const names = new Set([...courses].map((course) => course.name.toUpperCase()));
@@ -183,12 +185,11 @@ function titleOwner(
   );
   if (own.some((title) => `${title} `.startsWith(`${rest} `))) return "same";
   if (allTitles().includes(rest)) return "other";
-  // Anything shorter can be a name too, like "University College".
   const isCutFrom = (title: string) => rest.length >= 20 && title.startsWith(rest);
   // A title in the student's own short form still takes its words from the full one.
-  const words = (!strayCode.test(rest) && rest.match(/[A-Z]{4,}/g)) || [];
+  const words = (!strayCode.test(rest) && rest.match(longWords)) || [];
   const isShortFor = (title: string) => {
-    const known = title.match(/[A-Z]{4,}/g) ?? [];
+    const known = title.match(longWords) ?? [];
     return (
       words.length > 0 &&
       words.every((word) =>
@@ -197,11 +198,15 @@ function titleOwner(
     );
   };
   if (own.some((title) => isCutFrom(title) || isShortFor(title))) return "same";
-  const isOther = allTitles().some(
-    (title) =>
-      // The rest can also hold a name after the title.
-      isCutFrom(title) || (title.includes(" ") && rest.startsWith(`${title} `)),
-  );
+  if (/^INTRO/.test(rest)) return "other";
+  // One word can be an instructor, and "University College" is a building.
+  const isName = words.length < 2 || /\b(?:BUILDING|CENTRE|COLLEGE|HALL|LIBRARY)$/.test(rest);
+  const isOther = allTitles().some((title) => {
+    // An instructor can come after the title.
+    if (isCutFrom(title) || (title.includes(" ") && rest.startsWith(`${title} `))) return true;
+    const known: string[] = title.match(longWords) ?? [];
+    return !isName && words.every((word) => known.includes(word));
+  });
   return isOther ? "other" : null;
 }
 
