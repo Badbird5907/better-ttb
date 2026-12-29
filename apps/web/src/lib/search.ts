@@ -103,7 +103,7 @@ export function createCourseSearch(courses: Course[]): CourseSearchIndex {
     idField: "id",
     storeFields: ["code", "name"],
     searchOptions: {
-      boost: { code: 4, name: 2, topics: 2, description: 1 },
+      boost: { code: 4, name: 2, topics: 1, description: 1 },
       fuzzy: 0.2,
       prefix: true,
     },
@@ -164,6 +164,12 @@ export function searchCourses(
     // Keep all offerings ahead of fuzzy hits and mentions in other descriptions.
     candidates.sort(
       (a, b) => Number(b.code.startsWith(code)) - Number(a.code.startsWith(code)),
+    );
+  } else if (trimmedQuery) {
+    // A course comes first for its own name, ahead of sections on that topic.
+    const name = trimmedQuery.toLowerCase();
+    candidates.sort(
+      (a, b) => Number(b.name.toLowerCase() === name) - Number(a.name.toLowerCase() === name),
     );
   }
 

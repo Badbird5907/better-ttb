@@ -450,6 +450,12 @@ describe("section topics and notes", () => {
     expect(find("elliptic curves")).toEqual(["MAT488H5"]);
     expect(find("withdrawn")).toEqual([]);
   });
+
+  it("ranks a course above the topics of others when the search is its own name", () => {
+    const named = (code: string, name: string, topic = ""): Course => ({
+      ...course(code, "F", [{ ...section("LEC0101", []), subTitle: topic }]),
+      name,
+    });
 });
 
 function details(source: Course): string {
