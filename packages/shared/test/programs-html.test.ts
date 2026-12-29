@@ -115,6 +115,21 @@ describe("course codes written another way", () => {
       expect(statuses(html, "LAS200H1")).toEqual({ "0.0": "partial" });
     }
   });
+
+  it("takes each printed pair of half courses in place of the full course (2020-21 ASMIN1013, ASSPE1013)", () => {
+    for (const rule of [
+      "SOC101Y, or a combination of SOC102H+SOC103H, SOC102H+ SOC150H1, or SOC100H1+ SOC150H1.",
+      "SOC101Y1, or a combination of ( SOC102H1 and SOC103H1), ( SOC102H1 and SOC150H1), or ( SOC100H1 and SOC150H1).",
+    ]) {
+      const html = `<p>1. ${rule}</p>`;
+      expect(clausesOf(html)[0]!.credits).toBe(1);
+      expect(statuses(html, "SOC101Y1")).toEqual({ "0.0": "met" });
+      expect(statuses(html, "SOC102H1", "SOC103H1")).toEqual({ "0.0": "met" });
+      expect(statuses(html, "SOC100H1", "SOC150H1")).toEqual({ "0.0": "met" });
+      // Two halves the page does not pair.
+      expect(statuses(html, "SOC100H1", "SOC103H1")).toEqual({ "0.0": "partial" });
+    }
+  });
 });
 
 describe("ranges of course codes", () => {

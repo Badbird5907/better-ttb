@@ -2194,9 +2194,24 @@ function parseLevelChoice(text: string): ProgramReq | null {
   return { kind: "chooseCredits", credits: Number(head[1]), from, minimums };
 }
 
+const COURSE_PAIR = `\\(? ?(${COURSE_CODE_SOURCE}) ?(?:\\+|and) ?(${COURSE_CODE_SOURCE}) ?\\)?`;
+
+/** "SOC101Y1, or a combination of SOC102H1+ SOC103H1, ..., or SOC100H1+ SOC150H1" (2020-21 ASMAJ1013). */
+const COMBINATIONS_RE = new RegExp(
+  `^(${COURSE_CODE_SOURCE}), or a combination of (${COURSE_PAIR}(?:, (?:or )?${COURSE_PAIR})*)\\.?$`,
+);
+
+/** Makes each pair of half courses a whole alternative to the full course before it. */
+function joinCombinations(text: string): string {
+  return text.replace(COMBINATIONS_RE, (_, full: string, list: string) => {
+    const pairs = [...list.matchAll(new RegExp(COURSE_PAIR, "g"))];
+    return [full, ...pairs.map(([, first, second]) => `(${first}, ${second})`)].join(" / ");
+  });
+}
+
 /** Rewrites the ways a clause can print its courses into plain full codes. */
 function normalizeCourseCodes(text: string): string {
-  return joinFormerCodes(completeCampusDigits(spellOutCourses(text)))
+  return joinCombinations(joinFormerCodes(completeCampusDigits(spellOutCourses(text))))
     // "ISP100H5 (0.5 credit)" restates what the course is worth.
     .replace(
       new RegExp(`^(${COURSE_CODE_SOURCE}) \\((\\d\\.\\d) credits?\\)\\.?$`, "i"),
