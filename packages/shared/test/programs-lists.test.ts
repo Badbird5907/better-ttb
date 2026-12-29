@@ -703,3 +703,11 @@ describe("references to another course list", () => {
     expect(firstStatus(page.replace("Accepted Language Courses EAS", "Other Courses EAS"), "EAS100Y1")).not.toBe("met");
   });
 });
+
+it("keeps approval on the substitute for the listed courses (ERCER0714)", () => {
+  const text = "3.0 credits are required. FAH289H5 FAH310H5 FAH451H5 VST410Y5 FAH479H5 or FAH498H5 or another course in which the study of curating is foregrounded (this course must be approved for certificate credit in advance; see Undergraduate Counsellor)";
+  const fixed = "FAH289H5 FAH310H5 FAH451H5 VST410Y5";
+  expect(statusOf(text, fixed + " FAH498H5")).toBe("met");
+  expect(statusOf(text, fixed + " FAH490H5")).not.toBe("met");
+  expect(JSON.stringify(clauseOf(text).req)).toContain("this course must be approved");
+});

@@ -1809,6 +1809,20 @@ class ReqParser {
       break;
     }
 
+    // In "A or B or another course (this course must be approved)", the
+    // approval applies only to the substitution. Keep it as a manual option.
+    const last = parts.at(-1);
+    if (!optionMode && parts.length > 1 && last?.kind === "text" && /^another course\b/i.test(last.text) &&
+        this.peek()?.k === "lparen" && parts.slice(0, -1).every((item) => item.kind === "course")) {
+      const close = this.closeOf(this.pos);
+      const remark = this.quote(this.pos + 1, close);
+      const credits = creditsForReq(combine("oneOf", parts.slice(0, -1)));
+      if (credits && close > this.pos && /^this course must be approved\b/i.test(remark) && !extractCourseCodes(remark).length) {
+        this.pos = close + 1;
+        return { kind: "chooseCredits", credits, from: [...parts.slice(0, -1), { kind: "text", text: `${last.text} (${remark})` }] };
+      }
+    }
+
     // Outside an explicit credit basket, "A / B or any other ... course"
     // gives the singular pool the same weight as its named alternatives.
     if (
