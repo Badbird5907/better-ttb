@@ -1,4 +1,4 @@
-import type { Course, SectionCode } from "@better-ttb/shared";
+import { courseSubject, type Course, type SectionCode } from "@better-ttb/shared";
 
 import {
   collectCourseCodes,
@@ -7,7 +7,7 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "./ast";
-import type { CreditWeights } from "./credits";
+import { accepts, matchCredits, type CreditWeights } from "./credits";
 import { isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
 import { parseRequisite } from "./parse";
 
@@ -198,7 +198,9 @@ export function descendants(
 export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlySet<string>): boolean {
   return (
     exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken)) ||
-    [...taken].some((earlier) => lists(graph, earlier, code) && !comesAfter(graph, code, earlier))
+    [...taken].some((earlier) =>
+      lists(graph, earlier, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier),
+    )
   );
 }
 
@@ -225,6 +227,34 @@ function comesAfter(graph: RequisiteGraph, code: string, earlier: string, seen =
     before.some(
       (step) => !seen.has(step) && lists(graph, earlier, step) && comesAfter(graph, step, earlier, seen),
     )
+  );
+}
+
+/**
+ * A later course can build on an earlier one through a credit requirement
+ * or an intermediate course. Only infer that order on the same campus when
+ * the later course has its own exclusion list that omits the earlier one.
+ */
+function continuesSequence(graph: RequisiteGraph, code: string, earlier: string): boolean {
+  if (code.at(-1) !== earlier.at(-1) || lists(graph, code, earlier)) return false;
+  if (!exclusionsOf(graph, code).some(({ rule }) => collectCourseCodes(rule).length > 0)) return false;
+  const prerequisite = (course: string) => graph.nodes.get(course)?.requisites.prereq?.root ?? null;
+  const root = prerequisite(code);
+  if (!root) return false;
+
+  // A single subject and level describe a step like "1.0 credit in FSL
+  // at the 300-level". A broad pool could just as easily contain an overlap.
+  const sameLevel = (node: ReqNode): boolean => {
+    if (isGroupNode(node)) return node.children.some(sameLevel);
+    if (node.type !== "credits") return false;
+    const amount = matchCredits(node.raw);
+    if (!amount?.complete || amount.max !== undefined || amount.length !== node.raw.length) return false;
+    const { pool } = amount;
+    return pool.subjects?.length === 1 && pool.subjects[0] === courseSubject(code) &&
+      pool.levels?.length === 1 && accepts(pool, earlier);
+  };
+  return sameLevel(root) || collectCourseCodes(root).some((step) =>
+    step.at(-1) === code.at(-1) && collectCourseCodes(prerequisite(step)).includes(earlier),
   );
 }
 

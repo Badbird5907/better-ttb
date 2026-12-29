@@ -1,5 +1,7 @@
+import type { Course } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
+import { buildRequisiteGraph, isRuledOut } from "./graph";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
 
@@ -99,5 +101,82 @@ describe("choices inside credit lists", () => {
     expect(status(raw, "GASA01H3 HISA06H3")).toBe("unknown");
     expect(status(raw, credits(4))).toBe("unknown");
     expect(status(raw, credits(3))).toBe("unmet");
+  });
+});
+
+describe("course sequences and links", () => {
+  function graphOf(texts: Record<string, { prereq?: string; excludes?: string }>) {
+    return buildRequisiteGraph(
+      Object.entries(texts).map(([code, { prereq, excludes }]) => ({
+        code,
+        sectionCode: "F",
+        cmCourseInfo: { prerequisitesText: prereq, exclusionsText: excludes },
+      }) as unknown as Course),
+    );
+  }
+
+  it.each([
+    ["MATD10H3", "Typically, this will require that the student has completed courses such as: "],
+    ["MATD11H3", "Typically this will require that the student has completed courses such as "],
+  ])("links the usual preparation for %s without treating it as sufficient", (code, lead) => {
+    const prereq =
+      "Permission from the instructor is required. " + lead +
+      "MATC01H3 and MATC34H3 and [(MATC35H3) or MATC37H3] and [MATC15H3 or MATD02H3] but, depending on the topics covered, the instructor may specify alternative course requirements.";
+    const graph = graphOf({ [code]: { prereq } });
+    expect(graph.edgesFrom.get("MATD02H3")).toEqual([{ from: "MATD02H3", to: code, kind: "prereq" }]);
+    expect(graph.edgesTo.get(code)).toHaveLength(6);
+    expect(status(prereq, "MATC01H3 MATC34H3 MATC35H3 MATD02H3")).toBe("unknown");
+    expect(status(prereq, "")).toBe("unknown");
+  });
+
+  it("lets FSL375H1 build on the 300-level credits it requests", () => {
+    const graph = graphOf({
+      FSL320H1: { excludes: "FSL321Y1, FSL322H1, FSL375Y1, FSL375H1, FSL 400-level courses." },
+      FSL322H1: {
+        prereq: "FSL320H1 or placement in FSL322H1 based on the results of the French Placement Test.",
+        excludes: "FSL321Y1, FSL375Y1, FSL375H1, any FSL 400-level course",
+      },
+      FSL375H1: {
+        prereq: "1.0 credit in FSL at the 300-level or placement in FSL420H1 based on the results of the French Placement Test",
+        excludes: "FSL375Y1, FSL415H1, FSL442H1, FSL443H1, FSL472H1, FSL473H1, FSL475H1.",
+      },
+    });
+    for (const earlier of ["FSL320H1", "FSL322H1"]) {
+      expect(isRuledOut(graph, "FSL375H1", new Set([earlier]))).toBe(false);
+      expect(isRuledOut(graph, earlier, new Set(["FSL375H1"]))).toBe(true);
+    }
+    expect(isRuledOut(graph, "FSL375H1", new Set(["FSL320H1", "FSL322H1"]))).toBe(false);
+    expect(isRuledOut(graph, "FSL375H1", new Set(["FSL375Y1"]))).toBe(true);
+  });
+
+  it("keeps cross-campus overlaps even when the earlier course fits a credit pool", () => {
+    const graph = graphOf({
+      POLB56H3: { excludes: "(POLB50Y3), (POL214Y), POL214H" },
+      POL214H1: {
+        prereq: "4.0 credits, or 1.0 credit in POL/ JPA/ JPF/ JPI/ JPR/ JPS/ JRA courses",
+        excludes: "POL214Y1/POL214Y5/POL215H5/POL216H5/POL224H1/POL224Y1/POLB50Y3",
+      },
+    });
+    expect(isRuledOut(graph, "POL214H1", new Set(["POLB56H3"]))).toBe(true);
+  });
+
+  it("follows a same-campus prerequisite through the intervening course", () => {
+    const graph = graphOf({
+      FSL405H5: { excludes: "FRE280Y5 or FRE282H5 or FRE283H5 or FRE382H5 or FRE383H5" },
+      FSL406H5: { prereq: "FSL405H5 or the equivalent as determined by the department's French Placement Test." },
+      FRE382H5: { prereq: "FRE282H5 or a minimum grade of 77% in FSL406H5", excludes: "FSL420H1 or FSL422H1" },
+      FRE383H5: { prereq: "FRE283H5 or FSL406H5", excludes: "FSL420H1 or FSL422H1" },
+      MAT244H5: { excludes: "MAT322H5 or MAT244H1 or MAT267H1 or MATB44H3" },
+      MAT264H5: { prereq: "(MAT244H5 or MAT244H1 or MAT267H1 or MATB44H3) and MAT102H5" },
+      MAT322H5: {
+        prereq: "MAT102H5 and (MAT139H5 or MAT159H5) and (MAT223H5 or MAT240H5) and MAT264H5",
+        excludes: "MAT388H5 (Fall 2019 or Fall 2020) or MATC58H3",
+      },
+    });
+    for (const [earlier, later] of [["FSL405H5", "FRE382H5"], ["FSL405H5", "FRE383H5"], ["MAT244H5", "MAT322H5"]] as const) {
+      expect(isRuledOut(graph, later, new Set([earlier]))).toBe(false);
+      expect(isRuledOut(graph, earlier, new Set([later]))).toBe(true);
+    }
+    expect(isRuledOut(graph, "MAT244H1", new Set(["MAT244H5"]))).toBe(true);
   });
 });

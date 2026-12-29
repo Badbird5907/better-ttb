@@ -90,10 +90,12 @@ function scanCourseCodes(text: string): string[] {
 // Combining statements
 // ---------------------------------------------------------------------------
 
-/** The wording that names courses to take. Notes only do so in recommended preparation. */
+/** The wording that names courses to take, including typical preparation subject to approval. */
 function askedFor(statement: Statement, kind: RequisiteContext["kind"]): string {
   if (statement.kind === "none") return "";
   if (statement.kind !== "note") return statement.text;
+  // Link the usual courses without treating examples as mandatory.
+  if (/^typically,? this will require\b.*\bcourses such as\b/i.test(statement.text)) return statement.text;
   // "that MATA34H3 be taken simultaneously with MGEA02H3" recommends one course.
   return kind === "recprep" ? statement.text.replace(/\b(?:simultaneously|concurrently)\s+with\b.*/i, "") : "";
 }
