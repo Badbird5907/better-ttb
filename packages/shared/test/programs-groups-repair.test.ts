@@ -216,3 +216,108 @@ describe("named lists and archived headings", () => {
     expect(first(completion, "HIS320Y1 PHL206H1 MST201H1").status).not.toBe("met");
   });
 });
+
+describe("distributions within one credit amount", () => {
+  it("preserves both inline minimums and a flexible remainder (SCSPE0506)", () => {
+    const completion = page(
+      "1. 2.0 credits from the following, including at least 0.5 credit from Group A and at least 0.5 credit from Group B: Group A – Applied Linguistics LINB18H3 English Grammar LINB20H3 Sociolinguistics LINB60H3 Comparative Study of English and Chinese LINB62H3 Structure of American Sign Language Group B - Psycholinguistics and Computational Linguistics LINB19H3 Computers in Linguistics LINB29H3 Quantitative Methods in Linguistics",
+    );
+    expect(first(completion, "LINB18H3 LINB20H3 LINB60H3 LINB62H3").status).toBe("partial");
+    expect(first(completion, "LINB18H3 LINB20H3 LINB60H3 LINB19H3").status).toBe("met");
+  });
+
+  it("requires the first group within the upper-level choices (ASSPE2364)", () => {
+    const completion = page(
+      "1. 2.0 credits at the 300+ level (at least 1.0 credit must be from Group 1) from: Group 1: CJH332H1 ; CSB; EEB; EHJ352H1 ; ENV432H1 Group 2: ANA; BCH; HMB; PCL201H1 , PCL302H1 ; PSL; PSY390H1",
+    );
+    expect(first(completion, "HMB300H1 HMB301H1 HMB302H1 HMB303H1").status).not.toBe("met");
+    expect(first(completion, "CSB340H1 CSB350H1 BCH311H1 BCH340H1").status).toBe("met");
+    expect(first(completion, "CSB340H1 CSB250H1 BCH311H1 BCH340H1").status).not.toBe("met");
+  });
+
+  it("uses only a unique earlier tradition with a matching printed list (ASMAJ0151)", () => {
+    const completion = page(
+      "3. 0.5 credit from one of the following traditions: RLG201H1 Indigenous Spiritualities and Religions/ RLG202H1 Judaism/ RLG208H1 Sikhism",
+      "4. 2.0 credits from 300+ level Department for the Study of Religion courses, at least 0.5 credit of which must be in the same tradition as was chosen from #3 above. Indigenous Spiritualities and Religions: RLG331H1 Judaism: JRN301H1 , RLG313H1 , RLG320H1 , RLG321H1 , RLG325H1",
+    );
+    const status = (start: string) => progress(completion, start + " RLG313H1 RLG320H1 RLG321H1 RLG325H1")["0.1"]!.status;
+    expect(status("RLG202H1")).toBe("met");
+    expect(status("RLG201H1 RLG331H1")).toBe("met");
+    expect(status("RLG201H1")).not.toBe("met");
+    expect(status("RLG208H1")).toBe("unknown");
+    expect(status("RLG201H1 RLG202H1")).toBe("unknown");
+  });
+
+  it("keeps the subject minimum in the same level and exclusion pool (SCSPE2289Z)", () => {
+    const completion = page(
+      "1. Additional Upper Level courses (3.0 credits) CSCC11H3 Introduction to Machine Learning and Data Mining STAC58H3 Statistical Inference [ STAD68H3 Advanced Machine Learning and Data Mining or STAD78H3 Machine Learning Theory] and 1.5 credits from the following (*): Any C or D-level CSC, MAT or STA courses, excluding: STAC32H3 , STAC53H3 and STAD29H3 , 1.0 credit must be STA courses.",
+    );
+    const base = "CSCC11H3 STAC58H3 STAD68H3 STAC50H3 CSCC24H3 ";
+    expect(first(completion, base + "STAC51H3").status).toBe("met");
+    for (const code of ["STAB22H3", "STAC32H3", "MATC44H3"]) {
+      expect(first(completion, base + code).status).not.toBe("met");
+    }
+  });
+
+  it("requires two clusters before using the flexible electives (SCSPE2540A)", () => {
+    const completion = page(
+      "5. Specialized Courses: Approaches to International Development (3.0 credits) A minimum of 1.0 credits must be chosen from two different clusters below for a total of 2.0 credits. The other 1.0 credits may be selected from any of the courses listed below, and IDSC07H3 , IDSC10H3 , IDSC15H3 , IDSC20H3 may also be counted towards the completion of this requirement.",
+      "Culture and Society AFSB01H3 / HISB52H3 African Religious Traditions AFSB05H3 / ANTB05H3 Culture and Society in Africa",
+      "Nature and Society EESB16H3 Feeding Humans EESB17H3 Hydro Politics ESTC34H3 Sustainability in Practice ESTC36H3 Knowledge and Policy",
+      "Gender and/or Health and Development ANTC14H3 Feminism and Anthropology ANTC15H3 Genders and Sexualities ANTC24H3 Culture, Mental Illness, and Psychiatry ANTC61H3 Medical Anthropology",
+    );
+    const base = "EESB16H3 EESB17H3 IDSC07H3 IDSC10H3 ";
+    expect(first(completion, base + "ESTC34H3 ESTC36H3").status).not.toBe("met");
+    expect(first(completion, base + "ANTC14H3 ANTC15H3").status).toBe("met");
+    expect(first(completion, base + "AFSB01H3 HISB52H3").status).not.toBe("met");
+    expect(first(completion, base + "AFSB01H3 ANTB05H3").status).toBe("met");
+    const aliases = "EESB16H3 EESB17H3 AFSB01H3 HISB52H3 AFSB05H3 ANTB05H3";
+    expect(first(completion, aliases).status).not.toBe("met");
+  });
+
+  it("does not let one year's courses settle a combined block (SCSPE0351A)", () => {
+    const completion = page("1. 1.0 credit CHMB55H3 Environmental Chemistry EESB02H3 Principles of Geomorphology Third Year: 1.0 credit EESC03H3 Geographic Information Systems EESC07H3 Groundwater Fourth Year: 0.5 credit EESC37H3 Structural Geology");
+    expect(first(completion, "CHMB55H3 EESB02H3").status).toBe("unknown");
+    expect(first(page("1. CHMB55H3 and EESB02H3"), "CHMB55H3 EESB02H3").status).toBe("met");
+  });
+
+  it("does not use optional complementary electives as language credits (SCSPE2431J)", () => {
+    const completion = page("1. 2.0 credits in Foreign Languages: Students may, with the permission of the MIB Academic Director, take 1.0 credit in one language and 1.0 credit in another. Complementary Elective Courses (optional) GASB30H3 ANTA02H3 ANTB20H3 GGRA02H3");
+    expect(first(completion, "GASB30H3 ANTA02H3 ANTB20H3 GGRA02H3")).toMatchObject({ status: "unknown", earnedCredits: 0 });
+  });
+});
+
+describe("nearby choices that retain their restrictions", () => {
+  it("keeps the subtotal with the named economics alternatives (ASMIN1478)", () => {
+    const completion = page("Second Year (Core Courses, 1.0 credit) : ECO200Y1 / ECO204Y1 / ECO206Y1");
+    expect(first(completion, "ECO200Y1").status).toBe("met");
+    expect(first(completion, "ECO208Y1").status).not.toBe("met");
+  });
+
+  it("applies the minimum and cap to one elective list (ASMAJ1533)", () => {
+    const completion = page("1. 2.0 credits of electives chosen from the following courses below, of which at least 1.0 credit must be at the 300- or 400-level and no more than 0.5 credit can be from IRE courses: GGR221H1 / GGR223H1 / GGR251H1 / PSY320H1 / PSY321H1 / IRE346H1 / IRE430H1");
+    expect(first(completion, "GGR221H1 GGR223H1 PSY320H1 PSY321H1").status).toBe("met");
+    expect(first(completion, "GGR221H1 GGR223H1 IRE346H1 IRE430H1").status).not.toBe("met");
+    expect(first(completion, "GGR221H1 GGR223H1 GGR251H1 PSY321H1").status).not.toBe("met");
+  });
+
+  it("keeps the placement and pair limit out of the mandatory pools (ASMAJ2030, 2025-26)", () => {
+    const completion = page("Applications: Any 4 courses (2.0 credits) from:",
+      "Hydrology/GIS/Remote Sensing: GGR273H1, GGR274H1, GGR315H1/ GGR337H1, GGR373H1",
+      "Up to 1.0 credit can be used from GGR493Y1, based on suitability of placement for this program, and approved by department. Any GGR course from the list for Core Courses and Fourth Year Courses not already used. Any course (0.5 credit) from Group I. No more than one from GGR273H1, GGR373H1.");
+    expect(progress(completion, "GGR101H1 GGR107H1 GGR493Y1")["0.2"]).toBeUndefined();
+    expect(first(completion, "GGR273H1 GGR373H1").status).not.toBe("met");
+  });
+
+  it("keeps a progressive single language across years manual (ASMAJ1626)", () => {
+    const completion = page(
+      "The distribution of the 7.0 credits is as follows: A two-year progressive sequence of courses in a single language totaling 2.0 credits. Specific language choices are listed below.",
+      "1. 1.0 credit from one the following languages: German: GER100Y1 Italian: ITA100Y1",
+      "2. 1.0 credit from one of the following languages: German: GER200Y1 Italian: ITA250Y1",
+    );
+    const mixed = progress(completion, "GER100Y1 ITA250Y1");
+    expect(mixed["0.0"]!.status).not.toBe("met");
+    expect(mixed["0.1"]!.status).toBe("met");
+    expect(mixed["0.2"]!.status).toBe("met");
+  });
+});
