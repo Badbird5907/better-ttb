@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Network } from "lucide-react";
 import * as React from "react";
 
 import { groupLabel, type GroupNode, type ReqNode } from "@/lib/requisites/ast";
-import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq } from "@/lib/requisites/satisfies";
 import { cn } from "@/lib/utils";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
@@ -144,7 +144,7 @@ function GroupBranch({
   const courses = useCompletedCoursesStore((state) => state.courses);
 
   const label = groupLabel(node);
-  const satisfied = evaluateReq(node, courses) === "met";
+  const satisfied = evaluateReq(node, courses, creditWeights(graph)) === "met";
 
   const isOutOfCatalog = React.useCallback(
     (child: ReqNode) =>

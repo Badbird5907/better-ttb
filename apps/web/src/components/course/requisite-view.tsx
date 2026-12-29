@@ -10,7 +10,7 @@ import {
   type ReqNode,
   type RequisiteContext,
 } from "@/lib/requisites/ast";
-import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import { preferredOffering } from "@/lib/requisites/use-graph";
 import { extractCourseCodes, parseRequisite } from "@/lib/requisites/parse";
 import { courseStatus, evaluateReq } from "@/lib/requisites/satisfies";
@@ -236,8 +236,10 @@ export function ReqNodeView({
     );
   }
 
+  const weights = graph ? creditWeights(graph) : undefined;
+
   if (isCreditsNode(node)) {
-    const met = evaluateReq(node, courses) === "met";
+    const met = evaluateReq(node, courses, weights) === "met";
     return (
       <span
         className={cn(
@@ -257,7 +259,7 @@ export function ReqNodeView({
   }
 
   // Group node (and / or / nOf).
-  const status = evaluateReq(node, courses);
+  const status = evaluateReq(node, courses, weights);
   const allLeaves = node.children.every(
     (child) => isCourseNode(child) || isCreditsNode(child) || isTextNode(child),
   );

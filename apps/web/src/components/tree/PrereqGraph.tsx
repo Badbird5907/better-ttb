@@ -29,8 +29,10 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "@/lib/requisites/ast";
+import type { CreditWeights } from "@/lib/requisites/credits";
 import {
   ancestors,
+  creditWeights,
   descendants,
   type EdgeKind,
   type RequisiteGraph,
@@ -268,6 +270,7 @@ function buildFlowGraph(
   const edges: FlowEdge[] = [];
   const seenCourse = new Set<string>();
   let gateId = 0;
+  const weights = creditWeights(graph);
 
   const addCourseNode = (code: string): void => {
     if (seenCourse.has(code)) {
@@ -341,6 +344,7 @@ function buildFlowGraph(
         addCourseNode,
         () => `gate-${code}-${kind}-${gateId++}`,
         completed,
+        weights,
       );
 
       void emit;
@@ -403,6 +407,7 @@ function renderReqTree(
   addCourseNode: (code: string) => void,
   nextGateId: () => string,
   completed: CompletedCourses,
+  weights: CreditWeights,
 ): void {
   // The producer connects into `targetId`. Returns the source node id to wire.
   const walk = (current: ReqNode): string | null => {
@@ -413,7 +418,7 @@ function renderReqTree(
 
     if (isCreditsNode(current)) {
       const id = nextGateId();
-      nodes.push(reqFlowNode(id, current.raw, evaluateReq(current, completed) === "met"));
+      nodes.push(reqFlowNode(id, current.raw, evaluateReq(current, completed, weights) === "met"));
       return id;
     }
 
@@ -432,7 +437,7 @@ function renderReqTree(
       }
 
       const gateId = nextGateId();
-      nodes.push(gateFlowNode(gateId, current, completed));
+      nodes.push(gateFlowNode(gateId, current, completed, weights));
 
       for (const child of children) {
         const childId = walk(child);
@@ -526,6 +531,7 @@ function gateFlowNode(
   id: string,
   group: Extract<ReqNode, { type: "and" | "or" | "nOf" }>,
   completed: CompletedCourses,
+  weights: CreditWeights,
 ): FlowNode {
   return {
     id,
@@ -535,7 +541,7 @@ function gateFlowNode(
       kind: "gate",
       gate: group.type,
       label: gateLabel(group),
-      satisfied: evaluateReq(group, completed) === "met",
+      satisfied: evaluateReq(group, completed, weights) === "met",
     },
   };
 }
@@ -547,7 +553,8 @@ function gateLabel(group: Extract<ReqNode, { type: "and" | "or" | "nOf" }>): str
   if (group.type === "or") {
     return "1 of";
   }
-  return `${group.n} of`;
+  // The gate is too narrow for "1.0 credit from".
+  return group.credits === undefined ? `${group.n} of` : `${formatCredits(group.credits)} cr`;
 }
 
 function makeEdge(

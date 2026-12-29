@@ -1,6 +1,12 @@
+import { parseCompletionRequirements, type Course, type DegreeProgram } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
-import { groupLabel, type ReqNode, type RequisiteContext } from "./ast";
+import { computeUnlockedCourses, summarizeRows } from "@/components/degree/path-utils";
+import { buildBreadthIndex } from "@/lib/degree/breadth";
+import { planningTerms, suggestCourses } from "@/lib/degree/suggestions";
+
+import { groupLabel, isGroupNode, type ReqNode, type RequisiteContext } from "./ast";
+import { buildRequisiteGraph } from "./graph";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
 
@@ -325,5 +331,88 @@ describe("courses that could count twice", () => {
     expect(status(raw, `INS201Y1 ${credits(4)}`)).toBe("unmet");
     // PHL358H5 does not say what its credits come on top of.
     expect(status("1.5 additional credits in PHL", "PHL101Y5 PHL102Y5")).toBe("unknown");
+  });
+});
+
+function course(code: string, maxCredit: number, prerequisitesText = ""): Course {
+  return {
+    code,
+    sectionCode: "S",
+    name: code,
+    maxCredit,
+    primaryFull: false,
+    breadths: [],
+    sections: [{ teachMethod: "LEC", currentEnrolment: 10, maxEnrolment: 100, enrolmentInd: "" }],
+    cmCourseInfo: { prerequisitesText, corequisitesText: "", exclusionsText: "", breadthRequirements: [] },
+  } as unknown as Course;
+}
+
+describe("published credit values", () => {
+  // Half courses by their code, but not in the timetable.
+  const weights = new Map([
+    ["COPB50H3", 0],
+    ["INT300H1", 0],
+    ["INT301H1", 0],
+    ["APS100H1", 0.25],
+    ["CHE191H1", 0.15],
+  ]);
+
+  it.each([
+    ["CAS413H1", "14.0 credits", `${credits(13)} INT300H1 INT301H1`],
+    ["HLTB60H3", "Completion of 2.0 credits", "BIOA01H3 BIOA02H3 PSYA01H3 COPB50H3"],
+    ["AMS300H1", "6.0 credits", `${credits(5)} APS100H1 CHE191H1`],
+  ])("does not reach %s's %s with work terms and small Engineering courses", (_course, raw, codes) => {
+    expect(status(raw, codes, weights)).toBe("unmet");
+    // Retired codes are not in the timetable, so their H or Y still counts.
+    expect(status(raw, `${codes} HIS109Y1`, weights)).toBe("met");
+  });
+
+  it("uses them in a list of courses", () => {
+    const raw = "0.5 credit from APS100H1, CHE191H1, MAT186H1";
+    expect(status(raw, "APS100H1 CHE191H1", weights)).toBe("unmet");
+    expect(status(raw, "APS100H1 MAT186H1", weights)).toBe("met");
+  });
+
+  const courses = [
+    course("INT300H1", 0),
+    course("HIS101Y1", 1),
+    course("HIS102Y1", 1),
+    course("HIS238H1", 0.5, "HIS101Y1; 1.5 credits"),
+    course("HIS298H1", 0.5, "HIS101Y1; 3.0 credits including an approved project"),
+  ];
+  const graph = buildRequisiteGraph(courses);
+
+  it("reach the path view's requirements and unlocked courses", () => {
+    const unlocked = (codes: string) =>
+      computeUnlockedCourses(graph, "HIS101Y1", completed(codes)).find(({ code }) => code === "HIS238H1")?.status;
+    expect(unlocked("HIS101Y1 INT300H1")).toBe("blocked");
+    expect(unlocked("HIS101Y1 HIS102Y1")).toBe("ready");
+
+    const root = graph.nodes.get("HIS238H1")!.requisites.prereq!.root!;
+    const rows = (isGroupNode(root) ? root.children : []).map((node, index) => ({ id: String(index), node }));
+    expect(summarizeRows(rows, completed("HIS101Y1 INT300H1"), weights).satisfied).toBe(1);
+  });
+
+  it("hold back a suggestion until the credits are there", () => {
+    const program = {
+      id: "P",
+      name: "History Major",
+      completion: parseCompletionRequirements("<p>(6.0 credits)</p><p>1. HIS101Y1, HIS238H1, HIS298H1</p>"),
+    } as DegreeProgram;
+    const suggest = (codes: string) =>
+      suggestCourses({
+        target: planningTerms("winter")[0],
+        graph,
+        programs: [{ program, overrides: new Set() }],
+        completed: completed(codes),
+        pinned: [],
+        breadthIndex: buildBreadthIndex(courses),
+        breadthAssignments: {},
+        count: 5,
+      }).map((pick) => pick.code);
+    expect(suggest("HIS101Y1 INT300H1")).toEqual([]);
+    expect(suggest("HIS101Y1 HIS102Y1")).toContain("HIS238H1");
+    // Its 3.0 credits are missing, whatever the rest of the rule means.
+    expect(suggest("HIS101Y1 HIS102Y1")).not.toContain("HIS298H1");
   });
 });

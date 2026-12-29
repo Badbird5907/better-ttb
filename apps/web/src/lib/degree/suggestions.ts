@@ -22,7 +22,8 @@ import {
   type BreadthIndex,
 } from "@/lib/degree/breadth";
 import type { ReqNode } from "@/lib/requisites/ast";
-import type { RequisiteGraph } from "@/lib/requisites/graph";
+import type { CreditWeights } from "@/lib/requisites/credits";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
 import { TERM_LABELS } from "@/lib/term";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
@@ -263,6 +264,7 @@ function findCandidates(
   }
 
   const candidates = new Map<string, Candidate>();
+  const published = creditWeights(graph);
 
   for (const [code, node] of graph.nodes) {
     const course = offeringFor(node.offerings, target.term);
@@ -279,7 +281,7 @@ function findCandidates(
       continue;
     }
 
-    const prereq = requisiteStatus(node.requisites.prereq, finished);
+    const prereq = requisiteStatus(node.requisites.prereq, finished, published);
 
     if (prereq === "unmet") {
       continue;
@@ -295,12 +297,12 @@ function findCandidates(
       course,
       prereq:
         prereq === "unknown" &&
-        missingLeaves(node.requisites.prereq?.root ?? null, finished).size === 0
+        missingLeaves(node.requisites.prereq?.root ?? null, finished, published).size === 0
           ? "text"
           : prereq,
       check:
         prereq === "unknown"
-          ? prereqCheck(node.requisites.prereq?.root ?? null, finished)
+          ? prereqCheck(node.requisites.prereq?.root ?? null, finished, published)
           : null,
       capacity,
       // Enrolment this year says nothing about next year's.
@@ -327,12 +329,13 @@ function offeringFor(offerings: readonly Course[], term: Term): Course | undefin
 function requisiteStatus(
   requisite: { root: ReqNode | null; confidence: string } | null,
   completed: CompletedCourses,
+  weights: CreditWeights,
 ): "met" | "unmet" | "unknown" {
   if (!requisite || (requisite.root === null && requisite.confidence === "full")) {
     return "met";
   }
 
-  return evaluateReq(requisite.root, completed);
+  return evaluateReq(requisite.root, completed, weights);
 }
 
 /** What has to be taken alongside, or `null` when it's covered. */
@@ -342,12 +345,13 @@ function coreqCheck(
   taken: CompletedCourses,
 ): string | null {
   const coreq = graph.nodes.get(code)?.requisites.coreq ?? null;
+  const published = creditWeights(graph);
 
-  if (!coreq?.root || evaluateReq(coreq.root, taken) !== "unmet") {
+  if (!coreq?.root || evaluateReq(coreq.root, taken, published) !== "unmet") {
     return null;
   }
 
-  const missing = [...missingLeaves(coreq.root, taken)];
+  const missing = [...missingLeaves(coreq.root, taken, published)];
 
   return missing.length === 0 || (coreq.root.type === "and" && missing.length > 1)
     ? "Check its corequisites"
@@ -355,8 +359,8 @@ function coreqCheck(
 }
 
 /** Spells out the part of a prerequisite we can't settle. */
-function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string {
-  const unclear = node && unclearLeaf(node, completed);
+function prereqCheck(node: ReqNode | null, completed: CompletedCourses, weights: CreditWeights): string {
+  const unclear = node && unclearLeaf(node, completed, weights);
 
   if (!unclear) {
     return "Check its prerequisites";
@@ -379,8 +383,8 @@ function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string 
 
 type LeafNode = Exclude<ReqNode, { children: ReqNode[] }>;
 
-function unclearLeaf(node: ReqNode, completed: CompletedCourses): LeafNode | null {
-  if (evaluateReq(node, completed) !== "unknown") {
+function unclearLeaf(node: ReqNode, completed: CompletedCourses, weights: CreditWeights): LeafNode | null {
+  if (evaluateReq(node, completed, weights) !== "unknown") {
     return null;
   }
 
@@ -388,7 +392,7 @@ function unclearLeaf(node: ReqNode, completed: CompletedCourses): LeafNode | nul
     return node;
   }
 
-  const leaves = node.children.flatMap((child) => unclearLeaf(child, completed) ?? []);
+  const leaves = node.children.flatMap((child) => unclearLeaf(child, completed, weights) ?? []);
 
   // A course already taken says more than wording like "or equivalent".
   return leaves.find((leaf) => leaf.type === "course") ?? leaves[0] ?? null;
@@ -523,7 +527,7 @@ function leadsToByCode(
       continue;
     }
 
-    for (const missing of missingLeaves(prereq, known)) {
+    for (const missing of missingLeaves(prereq, known, creditWeights(graph))) {
       const list = result.get(missing) ?? [];
       list.push({ code, required });
       result.set(missing, list);
@@ -545,9 +549,10 @@ function leadsToByCode(
 function missingLeaves(
   node: ReqNode | null,
   known: CompletedCourses,
+  weights: CreditWeights,
   leaves = new Set<string>(),
 ): Set<string> {
-  if (node === null || evaluateReq(node, known) === "met") {
+  if (node === null || evaluateReq(node, known, weights) === "met") {
     return leaves;
   }
 
@@ -556,7 +561,7 @@ function missingLeaves(
       leaves.add(node.code);
     }
   } else if ("children" in node) {
-    node.children.forEach((child) => missingLeaves(child, known, leaves));
+    node.children.forEach((child) => missingLeaves(child, known, weights, leaves));
   }
 
   return leaves;
