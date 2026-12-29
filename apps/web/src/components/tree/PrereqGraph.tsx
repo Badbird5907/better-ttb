@@ -22,6 +22,7 @@ import * as React from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCredits } from "@/lib/credits";
 import {
+  collectCourseCodes,
   isCourseNode,
   isCreditsNode,
   isGroupNode,
@@ -29,12 +30,16 @@ import {
   type ParsedRequisite,
   type ReqNode,
 } from "@/lib/requisites/ast";
+import type { CreditWeights } from "@/lib/requisites/credits";
 import {
   ancestors,
+  coursesInWording,
+  creditWeights,
   descendants,
   type EdgeKind,
   type RequisiteGraph,
 } from "@/lib/requisites/graph";
+import { extractCourseCodes } from "@/lib/requisites/parse";
 import {
   courseStatus,
   evaluateReq,
@@ -251,7 +256,7 @@ interface RawGraph {
   edges: FlowEdge[];
 }
 
-function buildFlowGraph(
+export function buildFlowGraph(
   graph: RequisiteGraph,
   focusCode: string,
   depth: number,
@@ -268,6 +273,7 @@ function buildFlowGraph(
   const edges: FlowEdge[] = [];
   const seenCourse = new Set<string>();
   let gateId = 0;
+  const weights = creditWeights(graph);
 
   const addCourseNode = (code: string): void => {
     if (seenCourse.has(code)) {
@@ -323,27 +329,29 @@ function buildFlowGraph(
         continue;
       }
 
-      // Only expand this AST when at least one of its course leaves is in the
+      const inWording = coursesInWording(parsed).filter((named) => named !== code);
+
+      // Only expand this AST when at least one of its courses is in the
       // visible ancestor set for this course; otherwise it belongs to a
       // descendant course further down and would explode the graph.
-      if (!astTouchesIncluded(parsed.root, included, code)) {
+      if (
+        ![...collectCourseCodes(parsed.root), ...inWording].some((named) => named !== code && included.has(named))
+      ) {
         continue;
       }
 
-      const emit = renderReqTree(
+      renderReqTree(
         parsed.root,
         courseId(code),
         kind,
-        included,
-        code,
+        new Set(inWording),
         nodes,
         edges,
         addCourseNode,
         () => `gate-${code}-${kind}-${gateId++}`,
         completed,
+        weights,
       );
-
-      void emit;
     }
   }
 
@@ -390,37 +398,37 @@ function buildFlowGraph(
 /**
  * Render a requisite AST as gate + course/req nodes feeding into `targetId`.
  * Collapses trivial single-course requirements to a direct course->course edge
- * (no gate). Returns nothing; mutates the node/edge arrays.
+ * (no gate). Courses that are only named in wording feed the node showing it.
+ * Returns nothing; mutates the node/edge arrays.
  */
 function renderReqTree(
   root: ReqNode,
   targetId: string,
   kind: EdgeKind,
-  included: Set<string>,
-  ownerCode: string,
+  inWording: ReadonlySet<string>,
   nodes: FlowNode[],
   edges: FlowEdge[],
   addCourseNode: (code: string) => void,
   nextGateId: () => string,
   completed: CompletedCourses,
+  weights: CreditWeights,
 ): void {
-  // The producer connects into `targetId`. Returns the source node id to wire.
-  const walk = (current: ReqNode): string | null => {
+  // The producer connects into `targetId`. Returns the source node to wire.
+  const walk = (current: ReqNode): { id: string; minGrade?: number | undefined } | null => {
     if (isCourseNode(current)) {
       addCourseNode(current.code);
-      return courseId(current.code);
+      return { id: courseId(current.code), minGrade: current.minGrade };
     }
 
-    if (isCreditsNode(current)) {
+    if (isCreditsNode(current) || isTextNode(current)) {
       const id = nextGateId();
-      nodes.push(reqFlowNode(id, current.raw, evaluateReq(current, completed) === "met"));
-      return id;
-    }
-
-    if (isTextNode(current)) {
-      const id = nextGateId();
-      nodes.push(reqFlowNode(id, current.text));
-      return id;
+      const text = isTextNode(current) ? current.text : current.raw;
+      nodes.push(reqFlowNode(id, text, evaluateReq(current, completed, weights) === "met"));
+      for (const code of extractCourseCodes(text).filter((named) => inWording.has(named))) {
+        addCourseNode(code);
+        edges.push(makeEdge(`${courseId(code)}->${id}`, courseId(code), id, kind));
+      }
+      return { id };
     }
 
     if (isGroupNode(current)) {
@@ -432,58 +440,29 @@ function renderReqTree(
       }
 
       const gateId = nextGateId();
-      nodes.push(gateFlowNode(gateId, current, completed));
+      nodes.push(gateFlowNode(gateId, current, completed, weights));
 
       for (const child of children) {
-        const childId = walk(child);
+        const source = walk(child);
 
-        if (childId) {
-          edges.push(makeEdge(`${childId}->${gateId}`, childId, gateId, kind));
+        if (source) {
+          edges.push(makeEdge(`${source.id}->${gateId}`, source.id, gateId, kind, source.minGrade));
         }
       }
 
-      return gateId;
+      return { id: gateId };
     }
 
     return null;
   };
 
-  const rootSource = walk(root);
+  const source = walk(root);
 
-  if (rootSource) {
+  if (source) {
     edges.push(
-      makeEdge(`${rootSource}->${targetId}:${kind}`, rootSource, targetId, kind),
+      makeEdge(`${source.id}->${targetId}:${kind}`, source.id, targetId, kind, source.minGrade),
     );
   }
-
-  void included;
-  void ownerCode;
-}
-
-function astTouchesIncluded(
-  root: ReqNode,
-  included: Set<string>,
-  ownerCode: string,
-): boolean {
-  let touches = false;
-
-  const walk = (node: ReqNode): void => {
-    if (touches) {
-      return;
-    }
-    if (isCourseNode(node)) {
-      if (node.code !== ownerCode && included.has(node.code)) {
-        touches = true;
-      }
-      return;
-    }
-    if (isGroupNode(node)) {
-      node.children.forEach(walk);
-    }
-  };
-
-  walk(root);
-  return touches;
 }
 
 function edgeExpressedByGate(
@@ -526,6 +505,7 @@ function gateFlowNode(
   id: string,
   group: Extract<ReqNode, { type: "and" | "or" | "nOf" }>,
   completed: CompletedCourses,
+  weights: CreditWeights,
 ): FlowNode {
   return {
     id,
@@ -535,7 +515,7 @@ function gateFlowNode(
       kind: "gate",
       gate: group.type,
       label: gateLabel(group),
-      satisfied: evaluateReq(group, completed) === "met",
+      satisfied: evaluateReq(group, completed, weights) === "met",
     },
   };
 }
@@ -547,7 +527,8 @@ function gateLabel(group: Extract<ReqNode, { type: "and" | "or" | "nOf" }>): str
   if (group.type === "or") {
     return "1 of";
   }
-  return `${group.n} of`;
+  // The gate is too narrow for "1.0 credit from".
+  return group.credits === undefined ? `${group.n} of` : `${formatCredits(group.credits)} cr`;
 }
 
 function makeEdge(

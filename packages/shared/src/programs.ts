@@ -165,17 +165,15 @@ export function courseSubject(code: string): string | null {
 /**
  * Course level, e.g. "CSC373H1" -> 300, "CSCC69H3" -> 300.
  *
- * St. George codes carry the level in the first of three digits; UTSC/UTM
- * codes are four letters + two digits, with the fourth letter as the level
- * (A=100 ... D=400). A greedy `[A-Z]{3,4}` must not eat the fourth letter and
- * then read a course-number digit as the level.
+ * St. George codes carry the level in the first of three digits, or of four in
+ * a graduate course ("CDP1000H" -> 1000); UTSC/UTM codes are four letters + two
+ * digits, with the fourth letter as the level (A=100 ... D=400). A greedy
+ * `[A-Z]{3,4}` must not eat the fourth letter and then read a course-number
+ * digit as the level.
  */
 export function courseLevel(code: string): number | null {
-  const stGeorge = code.match(/^[A-Z]{3}(\d)\d{2}/);
-  if (stGeorge?.[1] !== undefined) {
-    const value = Number.parseInt(stGeorge[1], 10);
-    return value >= 1 && value <= 9 ? value * 100 : null;
-  }
+  const numbered = code.match(/^[A-Z]{3}([1-9])(\d{2,3})(?!\d)/);
+  if (numbered) return Number(numbered[1]) * 10 ** numbered[2]!.length;
 
   const suburban = code.match(/^[A-Z]{3}([A-D])\d{2}/);
   if (suburban?.[1] !== undefined) {

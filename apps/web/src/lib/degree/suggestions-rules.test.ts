@@ -173,10 +173,10 @@ describe("offerings the student can really take", () => {
   });
 
   it("does not suggest a full course that rules out one the program requires", () => {
-    // Drama Major (ASMAJ2148): UNI102H1 is one option among many, and DRM101Y1 excludes it.
+    // Drama Major (ASMAJ2148) offers UNI102H1 as one option among many.
     const courses = [
       course("UNI102H1", "S", { sections: full }),
-      course("DRM101Y1", "Y", { excludes: "(THRA10H3, UNI102H1)" }),
+      course("DRM101Y1", "Y", { excludes: "UNI102H1" }),
     ];
     const needs = "<p>1. DRM101Y1</p><p>2. 0.5 credit from UNI102H1/ UNI106H1/ DRM286H1</p>";
 
@@ -266,15 +266,19 @@ describe("one calculus start", () => {
       ...calculus,
       ...["STA130H1", "CSC108H1", "CSC148H1"].map((code) => course(code, "F")),
     ];
-    const picked = codes(
-      courses,
-      `<p>1. 2.0 to 2.5 credits from STA130H1, CSC108H1/ CSC148H1, (MAT130H1/ MAT135H1, MAT136H1)/
-        (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1.</p>`,
-      { done: ["MAT130H1"] },
-    );
+    const pick = (credits: string) =>
+      codes(
+        courses,
+        `<p>1. ${credits} credits from STA130H1, CSC108H1/ CSC148H1, (MAT130H1/ MAT135H1, MAT136H1)/
+          (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1.</p>`,
+        { done: ["MAT130H1"] },
+      );
 
-    expect(math(picked)).toEqual(["MAT136H1"]);
-    expect(picked).toEqual(expect.arrayContaining(["STA130H1", "CSC108H1", "CSC148H1"]));
+    // Its 2.0 credits take one course from each group, so one CSC course is enough.
+    expect(pick("2.0 to 2.5").sort()).toEqual(["CSC108H1", "MAT136H1", "STA130H1"]);
+    // With more credits to fill, the single courses all count.
+    expect(math(pick("3.0"))).toEqual(["MAT136H1"]);
+    expect(pick("3.0")).toEqual(expect.arrayContaining(["STA130H1", "CSC108H1", "CSC148H1"]));
   });
 
   it("still suggests another calculus when a course or the program insists on it", () => {

@@ -1,16 +1,17 @@
 import * as React from "react";
 
 import {
+  groupLabel,
   isCourseNode,
   isCreditsNode,
   isGroupNode,
   isTextNode,
-  type ParsedRequisite,
   type ReqNode,
+  type RequisiteContext,
 } from "@/lib/requisites/ast";
-import type { RequisiteGraph } from "@/lib/requisites/graph";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import { preferredOffering } from "@/lib/requisites/use-graph";
-import { extractCourseCodes, parseRequisite } from "@/lib/requisites/parse";
+import { parseRequisite } from "@/lib/requisites/parse";
 import { courseStatus, evaluateReq } from "@/lib/requisites/satisfies";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
@@ -26,36 +27,55 @@ import {
 interface RequisiteViewProps {
   title: string;
   html: string | null;
+  /** The course the text belongs to, and which of its requisites this is. */
+  courseCode?: RequisiteContext["courseCode"];
+  kind?: RequisiteContext["kind"];
   graph: RequisiteGraph | null;
   onOpenCourse?: ((code: string) => void) | undefined;
-  flat?: boolean;
 }
 
 export function RequisiteView({
   title,
   html,
+  courseCode,
+  kind,
   graph,
   onOpenCourse,
-  flat = false,
 }: RequisiteViewProps) {
-  const [showOriginal, setShowOriginal] = React.useState(false);
-  const parsed = React.useMemo(() => parseRequisite(html), [html]);
-  const sanitized = React.useMemo(() => sanitizeHtml(html), [html]);
-  const hasHtml = sanitized.length > 0;
-
-  const flatCodes = React.useMemo(
-    () => (flat ? extractCourseCodes(html) : []),
-    [flat, html],
+  const parsed = React.useMemo(
+    () => parseRequisite(html, { courseCode, kind }),
+    [html, courseCode, kind],
   );
+  const hasNothing = parsed.root === null && parsed.notes.length === 0;
 
-  // Empty requirement: nothing structural, nothing to note.
-  const isEmpty =
-    !hasHtml ||
-    (parsed.root === null &&
-      parsed.notes.length === 0 &&
-      (!flat || flatCodes.length === 0));
+  return (
+    <RequisiteSection title={title} html={html} isEmpty={hasNothing && parsed.confidence === "full"}>
+      {parsed.confidence !== "none" && (
+        <div className="space-y-2">
+          {parsed.root && <ReqNodeView node={parsed.root} graph={graph} onOpenCourse={onOpenCourse} />}
+          <RequisiteNotes notes={parsed.notes} />
+        </div>
+      )}
+    </RequisiteSection>
+  );
+}
 
-  if (isEmpty) {
+/** A box that switches between what was read and the calendar's text, or shows only the text. */
+export function RequisiteSection({
+  title,
+  html,
+  isEmpty,
+  children,
+}: {
+  title: string;
+  html: string | null;
+  isEmpty: boolean;
+  children: React.ReactNode;
+}) {
+  const [showOriginal, setShowOriginal] = React.useState(false);
+  const sanitized = React.useMemo(() => sanitizeHtml(html), [html]);
+
+  if (isEmpty || sanitized.length === 0) {
     return (
       <section className="rounded-md border p-3">
         <h3 className="mb-2 text-sm font-semibold">{title}</h3>
@@ -64,18 +84,11 @@ export function RequisiteView({
     );
   }
 
-  // Whether we can offer a structured view at all.
-  const canRenderStructured = flat
-    ? flatCodes.length > 0
-    : parsed.confidence !== "none" || parsed.root !== null;
-
-  const showStructured = canRenderStructured && !showOriginal;
-
   return (
     <section className="rounded-md border p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
-        {hasHtml && canRenderStructured && (
+        {children && (
           <Button
             type="button"
             variant="ghost"
@@ -88,92 +101,15 @@ export function RequisiteView({
         )}
       </div>
 
-      {showStructured ? (
-        flat ? (
-          <FlatRequisiteBody
-            codes={flatCodes}
-            notes={parsed.notes}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        ) : (
-          <StructuredRequisiteBody
-            parsed={parsed}
-            sanitized={sanitized}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        )
+      {children && !showOriginal ? (
+        children
       ) : (
-        <OriginalHtml sanitized={sanitized} />
+        <div
+          className="text-sm leading-6 text-muted-foreground [&_a]:text-primary"
+          dangerouslySetInnerHTML={{ __html: sanitized }}
+        />
       )}
     </section>
-  );
-}
-
-function StructuredRequisiteBody({
-  parsed,
-  sanitized,
-  graph,
-  onOpenCourse,
-}: {
-  parsed: ParsedRequisite;
-  sanitized: string;
-  graph: RequisiteGraph | null;
-  onOpenCourse: ((code: string) => void) | undefined;
-}) {
-  // No parsed structure (confidence "none" with content, or no graph): fall back
-  // to the sanitized original, exactly like RequirementBlock does today.
-  if (parsed.confidence === "none" || parsed.root === null) {
-    if (parsed.root !== null || parsed.notes.length === 0) {
-      return <OriginalHtml sanitized={sanitized} />;
-    }
-    // root === null but there are notes: show only the notes.
-    return <RequisiteNotes notes={parsed.notes} />;
-  }
-
-  return (
-    <div className="space-y-2">
-      <ReqNodeView node={parsed.root} graph={graph} onOpenCourse={onOpenCourse} />
-      <RequisiteNotes notes={parsed.notes} />
-    </div>
-  );
-}
-
-function FlatRequisiteBody({
-  codes,
-  notes,
-  graph,
-  onOpenCourse,
-}: {
-  codes: string[];
-  notes: string[];
-  graph: RequisiteGraph | null;
-  onOpenCourse: ((code: string) => void) | undefined;
-}) {
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5">
-        {codes.map((code) => (
-          <CourseChip
-            key={code}
-            code={code}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        ))}
-      </div>
-      <RequisiteNotes notes={notes} />
-    </div>
-  );
-}
-
-function OriginalHtml({ sanitized }: { sanitized: string }) {
-  return (
-    <div
-      className="text-sm leading-6 text-muted-foreground [&_a]:text-primary"
-      dangerouslySetInnerHTML={{ __html: sanitized }}
-    />
   );
 }
 
@@ -196,12 +132,6 @@ function RequisiteNotes({ notes }: { notes: string[] }) {
 // ---------------------------------------------------------------------------
 // AST renderer (shared with mini-prereq-tree.tsx)
 // ---------------------------------------------------------------------------
-
-const GROUP_LABELS: Record<"and" | "or" | "nOf", (n: number) => string> = {
-  and: () => "ALL OF",
-  or: () => "ONE OF",
-  nOf: (n) => `${n} OF`,
-};
 
 const SATISFIED_COURSE_CLASSES =
   "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300";
@@ -231,8 +161,10 @@ export function ReqNodeView({
     );
   }
 
+  const weights = graph ? creditWeights(graph) : undefined;
+
   if (isCreditsNode(node)) {
-    const met = evaluateReq(node, courses) === "met";
+    const met = evaluateReq(node, courses, weights) === "met";
     return (
       <span
         className={cn(
@@ -252,16 +184,14 @@ export function ReqNodeView({
   }
 
   // Group node (and / or / nOf).
-  const n = node.type === "nOf" ? node.n : 0;
-  const label = GROUP_LABELS[node.type](n);
-  const status = evaluateReq(node, courses);
+  const status = evaluateReq(node, courses, weights);
   const allLeaves = node.children.every(
     (child) => isCourseNode(child) || isCreditsNode(child) || isTextNode(child),
   );
 
   return (
     <div className="space-y-1">
-      <GroupBadge label={label} satisfied={status === "met"} />
+      <GroupBadge label={groupLabel(node)} satisfied={status === "met"} />
       {allLeaves ? (
         <div className="flex flex-wrap items-center gap-1.5 pl-1">
           {node.children.map((child, index) => (

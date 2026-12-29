@@ -24,7 +24,8 @@ import {
 } from "@/lib/degree/breadth";
 import { hasAvailableSpace } from "@/lib/search";
 import { collectCourseCodes, type ReqNode } from "@/lib/requisites/ast";
-import type { RequisiteGraph } from "@/lib/requisites/graph";
+import type { CreditWeights } from "@/lib/requisites/credits";
+import { creditWeights, isRuledOut, type RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
 import { TERM_LABELS } from "@/lib/term";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
@@ -199,7 +200,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     candidates.delete(best.code);
 
     for (const code of candidates.keys()) {
-      if (isRuledOut(graph, code, best.code)) {
+      if (isRuledOut(graph, code, counted)) {
         candidates.delete(code);
       }
     }
@@ -223,12 +224,12 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     const leads = leadsToByCode(states, graph, taken, completed);
     const redundant = redundantCourses(programs, taken, graph);
     const insisted = new Set(states.flatMap((state) => insistedOn(state, taken)));
-    const stillOpen = [...insisted].filter(
-      (code) => ![...taken].some((earlier) => isRuledOut(graph, code, earlier)),
-    );
+    const stillOpen = [...insisted].filter((code) => !isRuledOut(graph, code, taken));
     // A full course isn't worth waiting for when it rules out one a program asks for.
-    const costsMore = ({ code, full }: Candidate) =>
-      full && stillOpen.some((other) => isRuledOut(graph, other, code));
+    const costsMore = ({ code, full }: Candidate) => {
+      const withIt = new Set([...taken, code]);
+      return full && stillOpen.some((other) => isRuledOut(graph, other, withIt));
+    };
     const scored: Scored[] = [];
 
     for (const candidate of pool.values()) {
@@ -285,6 +286,7 @@ function findCandidates(
   }
 
   const candidates = new Map<string, Candidate>();
+  const published = creditWeights(graph);
 
   for (const [code, node] of graph.nodes) {
     const course = offeringFor(node.offerings, target.term);
@@ -296,12 +298,12 @@ function findCandidates(
       counted.has(code) ||
       !courseCreditWeight(code) ||
       course.maxCredit === 0 ||
-      [...counted].some((taken) => isRuledOut(graph, code, taken))
+      isRuledOut(graph, code, counted)
     ) {
       continue;
     }
 
-    const prereq = requisiteStatus(node.requisites.prereq, finished);
+    const prereq = requisiteStatus(node.requisites.prereq, finished, published);
 
     if (prereq === "unmet") {
       continue;
@@ -322,7 +324,7 @@ function findCandidates(
           : prereq,
       check:
         prereq === "unknown"
-          ? prereqCheck(node.requisites.prereq?.root ?? null, finished)
+          ? prereqCheck(node.requisites.prereq?.root ?? null, finished, published)
           : null,
       capacity,
       // Enrolment this year says nothing about next year's.
@@ -365,12 +367,13 @@ function lecturesRunning(course: Course): Section[] {
 function requisiteStatus(
   requisite: { root: ReqNode | null; confidence: string } | null,
   completed: CompletedCourses,
+  weights: CreditWeights,
 ): "met" | "unmet" | "unknown" {
   if (!requisite || (requisite.root === null && requisite.confidence === "full")) {
     return "met";
   }
 
-  return evaluateReq(requisite.root, completed);
+  return evaluateReq(requisite.root, completed, weights);
 }
 
 /** What has to be taken alongside, or `null` when it's covered. */
@@ -380,8 +383,9 @@ function coreqCheck(
   taken: CompletedCourses,
 ): string | null {
   const coreq = graph.nodes.get(code)?.requisites.coreq ?? null;
+  const published = creditWeights(graph);
 
-  if (!coreq?.root || evaluateReq(coreq.root, taken) !== "unmet") {
+  if (!coreq?.root || evaluateReq(coreq.root, taken, published) !== "unmet") {
     return null;
   }
 
@@ -393,8 +397,8 @@ function coreqCheck(
 }
 
 /** Spells out the part of a prerequisite we can't settle. */
-function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string {
-  const unclear = node && unclearLeaf(node, completed);
+function prereqCheck(node: ReqNode | null, completed: CompletedCourses, weights: CreditWeights): string {
+  const unclear = node && unclearLeaf(node, completed, weights);
 
   if (!unclear) {
     return "Check its prerequisites";
@@ -407,7 +411,7 @@ function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string 
   const text = (unclear.type === "credits" ? unclear.raw : unclear.text)
     .replace(/^[\s(]+|[\s).]+$/g, "");
 
-  // "A minimum grade of 78% is required in A" leaves its course as a separate item.
+  // "at least 68% in 0.5 credit in IRE" leaves its credits as a separate item.
   const cutOff = /\b(?:in|of|from|and|or|with|at least)$/i.test(text);
 
   return text.length > 0 && text.length <= 70 && !cutOff
@@ -417,8 +421,8 @@ function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string 
 
 type LeafNode = Exclude<ReqNode, { children: ReqNode[] }>;
 
-function unclearLeaf(node: ReqNode, completed: CompletedCourses): LeafNode | null {
-  if (evaluateReq(node, completed) !== "unknown") {
+function unclearLeaf(node: ReqNode, completed: CompletedCourses, weights: CreditWeights): LeafNode | null {
+  if (evaluateReq(node, completed, weights) !== "unknown") {
     return null;
   }
 
@@ -426,32 +430,10 @@ function unclearLeaf(node: ReqNode, completed: CompletedCourses): LeafNode | nul
     return node;
   }
 
-  const leaves = node.children.flatMap((child) => unclearLeaf(child, completed) ?? []);
+  const leaves = node.children.flatMap((child) => unclearLeaf(child, completed, weights) ?? []);
 
   // A course already taken says more than wording like "or equivalent".
   return leaves.find((leaf) => leaf.type === "course") ?? leaves[0] ?? null;
-}
-
-/**
- * Whether `taken` rules out `code`. Either course can list the other, except
- * that CSC148H1 excluding CSC207H1 only means "not afterwards": CSC207H1 builds
- * on it.
- */
-function isRuledOut(graph: RequisiteGraph, code: string, taken: string): boolean {
-  const node = graph.nodes.get(code);
-
-  return (
-    (node?.exclusions.includes(taken) ?? false) ||
-    ((graph.nodes.get(taken)?.exclusions.includes(code) ?? false) &&
-      !buildsOn(graph, code, taken))
-  );
-}
-
-/** Whether `code` names `earlier` in its prerequisites. */
-function buildsOn(graph: RequisiteGraph, code: string, earlier: string): boolean {
-  return (
-    graph.nodes.get(code)?.requisites.prereq?.courseCodes.includes(earlier) ?? false
-  );
 }
 
 /** 1 for a first-year student, up to 4. */
@@ -555,10 +537,34 @@ function insistedOn(
   );
 
   return open.flatMap(({ req, elective }) =>
-    [...namedCourses(req, !elective)].flatMap(([code, required]) =>
-      required && !settled.includes(courseSubject(code)) ? [code] : [],
-    ),
+    [
+      ...[...namedCourses(req, !elective)].flatMap(([code, required]) => (required ? [code] : [])),
+      ...(elective ? [] : sequencesIn(req)),
+    ].filter((code) => !settled.includes(courseSubject(code))),
   );
+}
+
+/**
+ * The courses of "(MAT158H1, MAT159H1)/ MAT157Y1". Two half courses and the year
+ * course that covers both are one thing to ask for, not a choice of courses.
+ */
+function sequencesIn(req: ProgramReq): string[] {
+  if (req.kind === "allOf") {
+    return req.items.flatMap(sequencesIn);
+  }
+
+  if (req.kind !== "oneOf" || req.items.length !== 2) {
+    return [];
+  }
+
+  const halves = req.items.find((item) => item.kind === "allOf");
+  const year = req.items.find((item) => item.kind === "course");
+  const codes = [...namedCourses(req).keys()];
+
+  return halves?.items.length === 2 && halves.items.every((item) => item.kind === "course") &&
+    year && courseCreditWeight(year.code) === 1 && new Set(codes.map(courseSubject)).size === 1
+    ? codes
+    : [];
 }
 
 interface LeadsTo {
@@ -632,7 +638,7 @@ function missingLeaves(
   graph: RequisiteGraph,
   restarts: ReadonlySet<string> = new Set(restartsIn(node, known, graph)),
 ): Set<string> {
-  if (node === null || evaluateReq(node, known) === "met") {
+  if (node === null || evaluateReq(node, known, creditWeights(graph)) === "met") {
     return new Set();
   }
 
@@ -670,11 +676,12 @@ function restartsIn(
     return [];
   }
 
+  const weights = creditWeights(graph);
   const nested = node.children.flatMap((child) => restartsIn(child, known, graph));
   // Without sequences, a list that's met is just "any of these": having CHM135H1
   // for "BIO120H1/ CHM135H1/ CHM136H1" doesn't make CHM136H1 a repeat.
   const isAnyOf =
-    evaluateReq(node, known) === "met" && !node.children.some(({ type }) => type === "and");
+    evaluateReq(node, known, weights) === "met" && !node.children.some(({ type }) => type === "and");
 
   if (node.type !== "or" || isAnyOf) {
     return nested;
@@ -682,7 +689,7 @@ function restartsIn(
 
   const options = node.children.map((child) => ({
     codes: collectCourseCodes(child),
-    isMet: evaluateReq(child, known) === "met",
+    isMet: evaluateReq(child, known, weights) === "met",
   }));
 
   return [...nested, ...otherStarts(options, (code) => code in known, graph)];
@@ -750,6 +757,11 @@ function carriesOn(
         (earlier) => earlier !== code && buildsOn(graph, code, earlier),
       ),
     );
+}
+
+/** Whether `code` names `earlier` in its prerequisites. */
+function buildsOn(graph: RequisiteGraph, code: string, earlier: string): boolean {
+  return (graph.edgesTo.get(code) ?? []).some(({ kind, from }) => kind === "prereq" && from === earlier);
 }
 
 /** Every course a requirement names, and whether nothing else could replace it. */

@@ -1,7 +1,8 @@
-import type { SectionCode } from "@better-ttb/shared";
+import { courseLevel, type SectionCode } from "@better-ttb/shared";
 
-import { isGroupNode, type ReqNode } from "@/lib/requisites/ast";
-import { descendants, type RequisiteGraph } from "@/lib/requisites/graph";
+import { groupLabel, isGroupNode, type ReqNode } from "@/lib/requisites/ast";
+import type { CreditWeights } from "@/lib/requisites/credits";
+import { creditWeights, descendants, type RequisiteGraph } from "@/lib/requisites/graph";
 import {
   evaluateReq,
   type CompletedCourses,
@@ -32,25 +33,21 @@ export interface RequirementRow {
  * A top-level `and` becomes one row per child (that is the "checklist" shape:
  * every row must independently be satisfied). Nested `and`s one level down are
  * spliced in too, since `A and (B and C)` reads identically to `A, B, C`.
- * Anything else (a bare course, a single `or`, a credits blob) is a single row.
+ * Anything else (a bare course, a single `or`, a credits blob) is a single row,
+ * and so is a group labelled for some students, which would lose its label.
  */
 export function flattenRequirementRows(root: ReqNode | null): RequirementRow[] {
   if (root === null) {
     return [];
   }
 
-  const top = root.type === "and" ? root.children : [root];
-  const flat: ReqNode[] = [];
-
-  for (const child of top) {
-    if (child.type === "and") {
-      flat.push(...child.children);
-    } else {
-      flat.push(child);
-    }
-  }
+  const flat = spliceAnd(root).flatMap(spliceAnd);
 
   return flat.map((node, index) => ({ id: `${index}:${nodeKey(node)}`, node }));
+}
+
+function spliceAnd(node: ReqNode): ReqNode[] {
+  return node.type === "and" && node.label === undefined ? node.children : [node];
 }
 
 function nodeKey(node: ReqNode): string {
@@ -68,19 +65,7 @@ function nodeKey(node: ReqNode): string {
 
 /** Inline label for a requirement row's alternatives ("One of", "2 of", …). */
 export function rowLabel(node: ReqNode): string | null {
-  if (node.type === "or") {
-    return "One of";
-  }
-
-  if (node.type === "nOf") {
-    return `${node.n} of`;
-  }
-
-  if (node.type === "and") {
-    return "All of";
-  }
-
-  return null;
+  return isGroupNode(node) ? groupLabel(node) : null;
 }
 
 /** Children to render inline for a group row; `null` for leaf rows. */
@@ -91,12 +76,13 @@ export function rowOptions(node: ReqNode): ReqNode[] | null {
 export function summarizeRows(
   rows: readonly RequirementRow[],
   completed: CompletedCourses,
+  weights?: CreditWeights,
 ): { total: number; satisfied: number; unverified: number } {
   let satisfied = 0;
   let unverified = 0;
 
   for (const row of rows) {
-    const status = evaluateReq(row.node, completed);
+    const status = evaluateReq(row.node, completed, weights);
     if (status === "unknown") unverified += 1;
     if (status === "met") satisfied += 1;
   }
@@ -109,7 +95,6 @@ export function summarizeRows(
 // ---------------------------------------------------------------------------
 
 const CREDIT_SUFFIX = /([HY])\d$/;
-const LEVEL_PREFIX = /^[A-Z]{3,4}(\d)/;
 
 /** Credit weight implied by the code suffix (H = 0.5, Y = 1.0). */
 export function creditWeightFromCode(code: string): number | null {
@@ -127,22 +112,8 @@ export function formatCreditWeight(weight: number): string {
   return `${weight.toFixed(1)} credit${weight === 1 ? "" : "s"}`;
 }
 
-/** Study level implied by the first digit (1–4), or `null` when unparseable. */
-export function courseLevel(code: string): number | null {
-  const match = LEVEL_PREFIX.exec(code.trim().toUpperCase());
-  const digit = match?.[1];
-
-  if (digit === undefined) {
-    return null;
-  }
-
-  const level = Number.parseInt(digit, 10);
-
-  return Number.isFinite(level) ? level : null;
-}
-
 export function levelLabel(level: number | null): string {
-  return level === null ? "Other" : `${level}00-level`;
+  return level === null ? "Other" : `${level}-level`;
 }
 
 const SECTION_LABELS: Record<SectionCode, string> = {
@@ -171,6 +142,7 @@ export type UnlockStatus =
 
 export interface UnlockedCourse {
   code: string;
+  /** The hundreds level, such as 100 or 500, or `null` when the code does not say. */
   level: number | null;
   inCatalog: boolean;
   status: UnlockStatus;
@@ -219,13 +191,14 @@ export function computeUnlockedCourses(
 
   const hasTerm = Object.keys(withTerm).length > Object.keys(withFocus).length;
 
+  const weights = creditWeights(graph);
   const unlocked: UnlockedCourse[] = [];
 
   for (const dependent of dependents) {
     const node = graph.nodes.get(dependent);
     const root = node?.requisites.prereq?.root ?? null;
-    const before: ReqStatus = evaluateReq(root, completed);
-    const after: ReqStatus = evaluateReq(root, withFocus);
+    const before: ReqStatus = evaluateReq(root, completed, weights);
+    const after: ReqStatus = evaluateReq(root, withFocus, weights);
 
     unlocked.push({
       code: dependent,
@@ -236,7 +209,7 @@ export function computeUnlockedCourses(
           ? "ready"
           : after === "met"
             ? "readyAfter"
-            : hasTerm && evaluateReq(root, withTerm) === "met"
+            : hasTerm && evaluateReq(root, withTerm, weights) === "met"
               ? "readyAfterTerm"
               : "blocked",
     });
@@ -249,7 +222,7 @@ export function computeUnlockedCourses(
       return rank;
     }
 
-    const level = (a.level ?? 9) - (b.level ?? 9);
+    const level = (a.level ?? 900) - (b.level ?? 900);
 
     return level !== 0 ? level : a.code.localeCompare(b.code);
   });

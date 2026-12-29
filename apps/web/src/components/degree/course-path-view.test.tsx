@@ -121,6 +121,71 @@ describe("CoursePathView", () => {
     expect(unclear).toContain("1 unverified");
   });
 
+  it("counts a zero-credit work term as nothing earned", () => {
+    const initial = completedStore.useCompletedCoursesStore.getInitialState();
+    const courses = { INT300H1: null, HIS101Y1: null, LIN101H1: null };
+    const spy = vi.spyOn(completedStore, "useCompletedCoursesStore")
+      .mockImplementation((select) => select({ ...initial, courses }));
+    const render = (rule: string) =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <CoursePathView
+            code="CAS413H1"
+            courses={[
+              course("CAS413H1", "Asia and Globalization", rule),
+              { ...course("INT300H1", "Internship", null), maxCredit: 0 },
+            ]}
+          />
+        </TooltipProvider>,
+      );
+    try {
+      expect(render("2.0 credits")).toContain("1.5 earned");
+      expect(render("2.0 credits")).toContain("Prerequisites not met");
+      expect(render("1.5 credits")).toContain("Prerequisites met");
+      // The LIN101H1 that is named does not count again, so no total is shown.
+      const additional = render("LIN101H1, 0.5 additional LIN credit");
+      expect(additional).toContain("Not met");
+      expect(additional).not.toContain("earned");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("only says there are no prerequisites when the text says so", () => {
+    const render = (code: string, rule: string) =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <CoursePathView code={code} courses={[course(code, "Course", rule)]} />
+        </TooltipProvider>,
+      );
+
+    expect(render("LIN104H5", "This course has no prerequisites.")).toContain("No prerequisites");
+    // The rule names only the course itself, so nothing is left to check.
+    const itself = render("HMB496Y1", "Placement in HMB496Y1");
+    expect(itself).toContain("Prerequisites need review");
+    expect(itself).not.toContain("No prerequisites");
+  });
+
+  it("names the students each list is for", () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <CoursePathView
+          code="BCH374Y1"
+          courses={[
+            course(
+              "BCH374Y1",
+              "Research Project in Biochemistry",
+              "For Specialist: BCH242Y1 (75% or higher); BIO230H1. For Major: BCH210H1 (80% or higher); BIO230H1.",
+            ),
+          ]}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(html).toContain("For Specialist: all of");
+    expect(html).toContain("For Major: all of");
+  });
+
   it("summarizes rows and unlocks against completed courses", () => {
     const graph = getRequisiteGraph(catalog);
     const rows = flattenRequirementRows(

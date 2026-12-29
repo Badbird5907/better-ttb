@@ -16,6 +16,8 @@ import * as React from "react";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { CourseDetailSheet } from "@/components/course/course-detail-sheet";
+import { ExclusionList } from "@/components/course/exclusions-view";
+import { RequisiteSummary } from "@/components/tree/requisite-summary";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -661,13 +663,6 @@ function FocusPanel({
   const info = offering?.cmCourseInfo ?? null;
   const description = info?.description ? firstSentences(stripHtml(info.description), 2) : null;
 
-  const requiresCount = new Set(
-    (graph.edgesTo.get(focusCode) ?? []).map((edge) => edge.from),
-  ).size;
-  const requiredByCount = new Set(
-    (graph.edgesFrom.get(focusCode) ?? []).map((edge) => edge.to),
-  ).size;
-
   const prereq = node.requisites.prereq;
   const noneConfidence = prereq?.confidence === "none";
   const notes = collectNotes(node.requisites);
@@ -688,10 +683,7 @@ function FocusPanel({
             <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Requires {requiresCount} {requiresCount === 1 ? "course" : "courses"} · Required
-            by {requiredByCount} {requiredByCount === 1 ? "course" : "courses"}
-          </p>
+          <RequisiteSummary graph={graph} code={focusCode} />
 
           {noneConfidence && prereq && (
             <div>
@@ -722,28 +714,7 @@ function FocusPanel({
               <p className="mb-1.5 text-xs font-semibold uppercase text-muted-foreground">
                 Exclusions
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {node.exclusions.map((code) => {
-                  const inCatalog = graph.nodes.get(code)?.inCatalog ?? false;
-
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      disabled={!inCatalog}
-                      onClick={() => inCatalog && onFocusCourse(code)}
-                      className={cn(
-                        "rounded-full border px-2 py-0.5 text-xs font-medium",
-                        inCatalog
-                          ? "cursor-pointer hover:border-ring"
-                          : "cursor-default text-muted-foreground opacity-50",
-                      )}
-                    >
-                      {code}
-                    </button>
-                  );
-                })}
-              </div>
+              <ExclusionList exclusions={node.exclusions} graph={graph} onOpenCourse={onFocusCourse} />
             </div>
           )}
 

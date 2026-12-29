@@ -13,6 +13,7 @@ function course(code: string, maxCredit: number): Course {
   return {
     code,
     sectionCode: "S",
+    primaryTeachMethod: "LEC",
     name: code,
     maxCredit,
     primaryFull: false,

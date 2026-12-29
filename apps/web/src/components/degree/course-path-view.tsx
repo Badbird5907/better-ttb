@@ -3,10 +3,11 @@ import type { Course } from "@better-ttb/shared";
 import { ArrowRight, Check, CircleAlert, Network } from "lucide-react";
 import * as React from "react";
 
+import { formatCredits } from "@/lib/credits";
 import { useInProgressCourses } from "@/lib/degree/in-progress";
-import type { ParsedRequisite, ReqNode } from "@/lib/requisites/ast";
-import { creditProgress } from "@/lib/requisites/credits";
-import { collectCourseLeaves, type RequisiteGraph } from "@/lib/requisites/graph";
+import type { CreditsNode, ParsedRequisite, ReqNode } from "@/lib/requisites/ast";
+import { canEvaluateCredits, creditProgress, type CreditWeights } from "@/lib/requisites/credits";
+import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import {
   courseStatus,
   evaluateReq,
@@ -52,6 +53,7 @@ export interface CoursePathViewProps {
 
 interface PathContextValue {
   graph: RequisiteGraph;
+  weights: CreditWeights;
   onOpenCourse: ((code: string) => void) | undefined;
 }
 
@@ -91,7 +93,7 @@ export function CoursePathView({
   const coreq = graphNode?.requisites.coreq ?? null;
 
   const contextValue = React.useMemo<PathContextValue | null>(
-    () => (graph ? { graph, onOpenCourse } : null),
+    () => (graph ? { graph, weights: creditWeights(graph), onOpenCourse } : null),
     [graph, onOpenCourse],
   );
 
@@ -102,6 +104,7 @@ export function CoursePathView({
       sectionCode={offering?.sectionCode ?? null}
       prereq={prereq}
       completed={completed}
+      weights={contextValue?.weights}
       inTimetable={inProgress.set.has(code.trim().toUpperCase())}
     />
   );
@@ -161,6 +164,7 @@ function PathHeader({
   sectionCode,
   prereq,
   completed,
+  weights,
   inTimetable,
 }: {
   code: string;
@@ -168,6 +172,7 @@ function PathHeader({
   sectionCode: Course["sectionCode"] | null;
   prereq: ParsedRequisite | null;
   completed: CompletedCourses;
+  weights: CreditWeights | undefined;
   inTimetable: boolean;
 }): React.ReactElement {
   const setCourse = useCompletedCoursesStore((state) => state.setCourse);
@@ -177,7 +182,7 @@ function PathHeader({
   const weight = creditWeightFromCode(code);
   const term = sectionLabel(sectionCode);
 
-  const eligibility = eligibilityPill(prereq, completed);
+  const eligibility = eligibilityPill(prereq, completed, weights);
 
   const facts = [
     weight === null ? null : formatCreditWeight(weight),
@@ -265,10 +270,12 @@ const MUTED_PILL = "bg-muted text-muted-foreground";
 function eligibilityPill(
   prereq: ParsedRequisite | null,
   completed: CompletedCourses,
+  weights: CreditWeights | undefined,
 ): { label: string; tone: string; icon: React.ReactNode } {
   const root = prereq?.root ?? null;
 
-  if (root === null) {
+  // A null root only means "none" when the whole text was understood.
+  if (root === null && prereq?.confidence !== "none") {
     return {
       label: "No prerequisites",
       tone: EMERALD_PILL,
@@ -276,7 +283,7 @@ function eligibilityPill(
     };
   }
 
-  const status = evaluateReq(root, completed);
+  const status = evaluateReq(root, completed, weights);
 
   if (status === "met") {
     return {
@@ -316,13 +323,14 @@ function BeforeZone({
   coreqHtml: string | null;
   completed: CompletedCourses;
 }): React.ReactElement {
+  const { weights } = usePathContext();
   const rows = React.useMemo(
     () => flattenRequirementRows(prereq?.root ?? null),
     [prereq],
   );
   const summary = React.useMemo(
-    () => summarizeRows(rows, completed),
-    [rows, completed],
+    () => summarizeRows(rows, completed, weights),
+    [rows, completed, weights],
   );
   const visited = React.useMemo(() => new Set([code]), [code]);
 
@@ -363,7 +371,7 @@ function BeforeZone({
         </>
       )}
 
-      <CoreqRow coreq={coreq} coreqHtml={coreqHtml} />
+      <CoreqRow coreq={coreq} coreqHtml={coreqHtml} visited={visited} />
       <RequisiteNotes notes={prereq?.notes ?? []} />
     </section>
   );
@@ -410,43 +418,37 @@ function UnparsedRequisite({
 function CoreqRow({
   coreq,
   coreqHtml,
+  visited,
 }: {
   coreq: ParsedRequisite | null;
   coreqHtml: string | null;
+  visited: ReadonlySet<string>;
 }): React.ReactElement | null {
-  const { graph, onOpenCourse } = usePathContext();
-  const root = coreq?.root ?? null;
+  const rows = React.useMemo(() => flattenRequirementRows(coreq?.root ?? null), [coreq]);
+  const sanitized = React.useMemo(() => sanitizeHtml(coreqHtml), [coreqHtml]);
+  const unparseable = coreq?.confidence === "none" && sanitized.length > 0;
+  const notes = coreq?.notes ?? [];
 
-  const leaves = React.useMemo(() => collectCourseLeaves(root), [root]);
-  const sanitized = React.useMemo(
-    () => (leaves.length === 0 ? sanitizeHtml(coreqHtml) : ""),
-    [leaves.length, coreqHtml],
-  );
-
-  if (leaves.length === 0 && sanitized.length === 0) {
+  if (rows.length === 0 && notes.length === 0 && !unparseable) {
     return null;
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md bg-muted/50 px-2.5 py-2">
-      <span className="text-xs font-medium text-muted-foreground">
-        Take together:
-      </span>
-      {leaves.length > 0 ? (
-        leaves.map((leaf) => (
-          <PathCourseChip
-            key={leaf.code}
-            code={leaf.code}
-            minGrade={leaf.minGrade}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        ))
-      ) : (
+    <div className="space-y-1.5 rounded-md bg-muted/50 px-2.5 py-2">
+      {(rows.length > 0 || unparseable) && (
+        <p className="text-xs font-medium text-muted-foreground">Take together:</p>
+      )}
+      {unparseable ? (
         <div
-          className="w-full text-xs text-muted-foreground [&_a]:text-primary"
+          className="text-xs text-muted-foreground [&_a]:text-primary"
           dangerouslySetInnerHTML={{ __html: sanitized }}
         />
+      ) : (
+        <>
+          {/* At the last depth, so that these courses do not open their own prerequisites. */}
+          <RequirementList rows={rows} numbered={false} depth={MAX_EXPAND_DEPTH} visited={visited} />
+          <RequisiteNotes notes={notes} />
+        </>
       )}
     </div>
   );
@@ -523,8 +525,9 @@ function RequirementRowView({
   depth: number;
   visited: ReadonlySet<string>;
 }): React.ReactElement {
+  const { weights } = usePathContext();
   const completed = useCompletedCoursesStore((state) => state.courses);
-  const status = evaluateReq(row.node, completed);
+  const status = evaluateReq(row.node, completed, weights);
 
   return (
     <li className="flex items-start gap-2">
@@ -657,7 +660,7 @@ function OptionView({
   expanded: readonly string[];
   onToggle: (code: string) => void;
 }): React.ReactElement {
-  const { graph, onOpenCourse } = usePathContext();
+  const { graph, weights, onOpenCourse } = usePathContext();
   const completed = useCompletedCoursesStore((state) => state.courses);
 
   if (node.type === "course") {
@@ -681,20 +684,18 @@ function OptionView({
 
   if (node.type === "credits" || node.type === "text") {
     const text = node.type === "credits" ? node.raw : node.text;
-    const progress = node.type === "credits" ? creditProgress(node.raw, completed) : null;
-    if (progress) {
+    const status = evaluateReq(node, completed, weights);
+    if (node.type === "credits" && status !== "unknown") {
       return (
         <span className="inline-flex flex-wrap items-center gap-1.5 text-sm">
           {text}
           <span
             className={cn(
               "rounded-full px-1.5 text-[11px] font-medium",
-              progress.met ? EMERALD_PILL : MUTED_PILL,
+              status === "met" ? EMERALD_PILL : MUTED_PILL,
             )}
           >
-            {progress.earned !== null
-              ? `${progress.earned.toFixed(1)} earned`
-              : progress.met ? "Satisfied" : "Not met"}
+            {creditPillLabel(node, status, completed, weights)}
           </span>
         </span>
       );
@@ -731,6 +732,18 @@ function OptionView({
       ))}
     </span>
   );
+}
+
+/** Credits earned, where that one number shows why the rule is or isn't met. */
+function creditPillLabel(
+  node: CreditsNode,
+  status: ReqStatus,
+  completed: CompletedCourses,
+  weights: CreditWeights,
+): string {
+  const earned = creditProgress(node.raw, Object.keys(completed), weights)?.earned ?? null;
+  if (earned !== null && canEvaluateCredits(node) && !node.besides) return `${formatCredits(earned)} earned`;
+  return status === "met" ? "Satisfied" : "Not met";
 }
 
 /** The inline "…and what does THAT need?" block under an expanded chip. */

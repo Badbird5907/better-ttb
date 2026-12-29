@@ -88,7 +88,7 @@ describe("codes that match no course", () => {
       ],
     });
     expect(parseRequisite("IDSA01 and an additional 8.0 credits").root)
-      .toMatchObject({ children: [{ type: "text", text: "IDSA01 and an additional" }, { type: "credits" }] });
+      .toMatchObject({ children: [{ type: "text", text: "IDSA01" }, { type: "credits", raw: "an additional 8.0 credits" }] });
   });
 });
 

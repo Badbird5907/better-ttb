@@ -76,6 +76,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ProfRating } from "@/components/prof-rating";
 import { MiniPrereqTree } from "./mini-prereq-tree";
+import { ExclusionsView } from "./exclusions-view";
 import { RequisiteView } from "./requisite-view";
 
 interface BuildingRecord {
@@ -309,25 +310,31 @@ export function CourseDetailBody({
         <RequisiteView
           title="Prerequisites"
           html={info?.prerequisitesText ?? null}
+          courseCode={course.code}
+          kind="prereq"
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
         <RequisiteView
           title="Corequisites"
           html={info?.corequisitesText ?? null}
+          courseCode={course.code}
+          kind="coreq"
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
-        <RequisiteView
-          title="Exclusions"
+        <ExclusionsView
           html={info?.exclusionsText ?? null}
+          courseCode={course.code}
+          courseName={course.name}
           graph={graph}
           onOpenCourse={onOpenCourse}
-          flat
         />
         <RequisiteView
           title="Recommended preparation"
           html={info?.recommendedPreparation ?? null}
+          courseCode={course.code}
+          kind="recprep"
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
