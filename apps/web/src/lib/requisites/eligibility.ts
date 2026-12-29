@@ -12,6 +12,7 @@ import {
 } from "./ast";
 import { courseRequirements } from "./conditions";
 import { creditProgress, creditsFor, matchCredits } from "./credits";
+import { descriptionStatus } from "./course-descriptions";
 import type { EligibilityContext, EligibilityResult, EligibilityStatus, RuleResult } from "./eligibility-types";
 import { creditWeights, type RequisiteGraph } from "./graph";
 import { preparationEvidence } from "./preparation";
@@ -193,6 +194,11 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
       }
       const limit = node.text.match(ENROLMENT_LIMIT);
       if (limit && creditsFor(Object.keys(completed), weights) > Number(limit[1])) return result("missing", [node.text]);
+      const status = descriptionStatus(node.text, projected, course, graph);
+      if (status === "unmet") return gap(node.text);
+      if (status === "met") {
+        return result(descriptionStatus(node.text, completed, course, graph) === "met" ? "met" : "on-track");
+      }
       return result("review", [node.text]);
     }
 
