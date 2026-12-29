@@ -22,11 +22,11 @@ interface RecordText {
 
 type Catalog = ReadonlyMap<string, Course[]>;
 
-// The credit suffix (Y1, or a Y written against the digits) is part of the code.
+// A separated Y is a term unless a campus digit or another term follows it.
 // Only the following F/S/Y identifies the offering. The fourth letter of a UTSC
 // code is A to D, so "Tues 10:00" isn't one, and neither is a section like LEC101.
 const coursePattern =
-  /\b(?!LEC|TUT|PRA|LAB|SEM|MON|TUE|WED|THU|FRI|SAT|SUN)([A-Z]{3}\s*\d{3,4}|[A-Z]{3}[A-D]\s*\d{2})(\s*[HY]\d|\s*H|Y)?(?:[\s:.,(/\[–—-]*([FSY]))?\b/g;
+  /\b(?!LEC|TUT|PRA|LAB|SEM|MON|TUE|WED|THU|FRI|SAT|SUN)([A-Z]{3}\s*(?:\d{3,4}|[A-D]\s*\d{2}))(\s*[HY]\d|\s*[HY](?:\s+\d)?(?=\s+[FSY]\b)|\s*H|Y)?(?:[\s:.,(/\[–—-]*([FSY]))?\b/g;
 // The timetable has only these three methods. Other words before a number, such
 // as "Pre-1800" or "Seminar 1", belong to a title.
 const sectionPattern =
@@ -44,14 +44,14 @@ const hours = [
   String.raw`\d{1,2}\s*[AP]\.?M\b`,
   String.raw`(?:1?\d|2[0-4])\s*[-–—]\s*(?:1?\d|2[0-4])\b`,
 ].join("|");
+// Day order varies by meeting. A Saturday can appear in "MWFS1" or "S1-3",
+// but a separate S beside a section could be its term.
+const days = String.raw`(?!S\b)[MTWRFHSU][MTWRFHSU/]*`;
 const timePattern = new RegExp(
   [
     String.raw`\b(?:MON|TUES?|WED(?:NES)?|THU(?:RS?)?|FRI|SAT(?:UR)?|SUN)(?:DAYS?)?\b`,
-    // Letters are only days in front of hours, as in "MWF 10-11". An F on its own
-    // is a term.
-    String.raw`\b(?:[MTWRFHU][MTWRFHU/]*\s*)?(?:${hours})`,
-    // Days from Monday to Friday in front of a single hour, as in "MWF10".
-    String.raw`\b(?=[MTWRF])M?(?:TU?)?W?(?:TH|R)?F?\s?(?:1?\d|2[0-4])\b`,
+    String.raw`\b(?:${days}\s*)?(?:${hours})`,
+    String.raw`\b${days}\s?(?:1?\d|2[0-4])\b`,
     String.raw`\b\d(?:H|\s?H(?:OU)?RS?)\b`,
   ].join("|"),
   "g",
@@ -142,9 +142,9 @@ function withoutDetails(line: string): string {
       .replace(sectionPattern, "@")
       .replace(timePattern, "#")
       .replace(detailPattern, " ")
-      .replace(/[@#][^A-Z\d]*[A-Z]{2}\s[A-Z]?\d{2,4}[A-Z]?\b|#[^A-Z\d]*[A-Z]{2}\b/g, "#")
-      // UTM writes "CCT1140". After a time, that isn't a course.
-      .replace(/#[^A-Z\d]*[A-Z]{3}\d{4}\b/g, "#")
+      // Consume only one room per time. UTM's CCT is a building, but an
+      // arbitrary three-letter prefix with four digits could be a graduate course.
+      .replace(/[@#][^A-Z\d]*[A-Z]{2}\s[A-Z]?\d{2,4}[A-Z]?\b|#[^A-Z\d]*(?:[A-Z]{2}|CCT\d{4})\b/g, " ")
       // "BA1130" is a room wherever it comes, since a course code has more letters.
       .replace(/[@#].*/, (rest) => rest.replace(/\b[A-Z]{2}\d{2,4}[A-G]?\b/g, "#"))
   );

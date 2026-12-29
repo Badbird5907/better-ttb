@@ -14,6 +14,10 @@ const CATALOG = new Map(
     "MIN450H1", "CDP1000H",
   ].map((code) => [code, code]),
 );
+CATALOG.set("APS164H1", "Introductory Chemistry from a Materials Perspective");
+CATALOG.set("PSYB70H3", "Methods in Psychological Science");
+CATALOG.set("DRE420H5", "Senior Seminar 1");
+CATALOG.set("JRE420H1", "People Management and Organizational Behaviour");
 // Only these two official titles name another course without "formerly".
 CATALOG.set("APS062H1", "Calculus I (APS162 transfer)");
 CATALOG.set("APS064H1", "Introduction to Chemistry from a Materials Perspective (APS164 Transfer)");
@@ -83,6 +87,101 @@ describe("results that give no credit", () => {
 
   it("holds back an Engineering mark that is still incomplete", () => {
     expect(summary("CIV100H1\tMechanics\t0.50\t62\tC-\tINC")).toEqual([["CIV100H1", null, "in-progress"]]);
+  });
+});
+
+// Exercise the same result columns across spreadsheets, typed rows and ACORN
+// copies with one cell per line. The following row must keep its own mark.
+describe("transcript layouts", () => {
+  const layouts = ["\t", ",", " ", "\n"].flatMap((separator) =>
+    [false, true].flatMap((title) =>
+      [false, true].flatMap((weight) =>
+        [false, true].map((letter) => ({ separator, title, weight, letter })),
+      ),
+    ),
+  );
+  const statuses = {
+    CR: "passed",
+    NCR: "failed",
+    LWD: "dropped",
+    WDR: "dropped",
+    IPR: "in-progress",
+    SDF: "in-progress",
+    INC: "in-progress",
+    GWR: "in-progress",
+  };
+
+  it.each(layouts)("keeps marks and selections with their course in %j", (layout) => {
+    const { separator, title, weight, letter } = layout;
+    function check(columns: string[], grade: number | null, outcome: string, selected: boolean) {
+      const row = [
+        "APS064H1",
+        ...(title ? [CATALOG.get("APS064H1")!] : []),
+        ...(weight ? ["0.50"] : []),
+        ...columns,
+      ].join(separator);
+      const { courses, unmatched } = parse(`${row}\nSTA130H1 84`);
+      expect(unmatched, row).toEqual([]);
+      expect(planImport(courses, {}), row).toMatchObject([
+        { code: "APS064H1", grade, outcome, selectedByDefault: selected },
+        { code: "STA130H1", grade: 84, outcome: "passed", selectedByDefault: true },
+      ]);
+    }
+
+    for (let mark = 0; mark < 50; mark++) {
+      check([String(mark).padStart(2, "0"), ...(letter ? ["F"] : [])], mark, "failed", false);
+    }
+    check(letter ? ["84", "A-"] : ["84"], 84, "passed", true);
+    for (const [status, outcome] of Object.entries(statuses)) {
+      check(letter ? ["62", "C-", status] : [status], null, outcome, false);
+    }
+    // Transfer credit with a course equivalent but no mark.
+    check([], null, "passed", true);
+  });
+
+  it.each(["0", "1", "5", "005", "041"])("reads a low mark in its own column: %s", (mark) => {
+    for (const separator of ["\t", ",", "\n"]) {
+      expect(summary(["CSC207H1", "Software Design", mark].join(separator))).toEqual([
+        ["CSC207H1", Number(mark), "failed"],
+      ]);
+    }
+  });
+
+  it("distinguishes marks from numbers and letters in the title", () => {
+    expect(summary("ENV237H1\tPhysics of the Changing Environment A\t5")).toEqual([
+      ["ENV237H1", 5, "failed"],
+    ]);
+    expect(summary("SLA236H1\tPolish Culture in 10 Images\t0")).toEqual([
+      ["SLA236H1", 0, "failed"],
+    ]);
+    expect(summary("HIS374H5\tGender and Sexuality in the US, 1")).toEqual([
+      ["HIS374H5", null, "passed"],
+    ]);
+    expect(summary("PSYB70H3 Methods in Psyc 41 F")).toEqual([["PSYB70H3", 41, "failed"]]);
+    expect(summary("DRE420H5 - Senior Seminar 17")).toEqual([["DRE420H5", 17, "failed"]]);
+    expect(summary("DRE420H5 - Senior Seminar 1")).toEqual([["DRE420H5", null, "passed"]]);
+    expect(summary("JRE420H1 41 People Management and Organizational Behaviour")).toEqual([
+      ["JRE420H1", 41, "failed"],
+    ]);
+    expect(summary("JRE420H1 41 people")).toEqual([["JRE420H1", null, "passed"]]);
+  });
+
+  it("keeps a grade before the title and asks about an ambiguous F", () => {
+    expect(summary("CSC207H1 F 41 Software Design")).toEqual([["CSC207H1", 41, "failed"]]);
+    expect(summary("CSC207H1\tSoftware Design 41 F\tC")).toEqual([["CSC207H1", 41, "failed"]]);
+    expect(summary("CSC207H1\n0.50\nSoftware Design\n41")).toEqual([["CSC207H1", 41, "failed"]]);
+    const text = "CSC207H1\tF\tSoftware Design";
+    expect(isCourseList(parse(text))).toBe(true);
+    expect(ticked(text)).toEqual([]);
+    expect(review(text)).toContain("Fall or failed?");
+  });
+
+  it("stops at a legend after an Engineering result", () => {
+    const row = "CIV100H1\nMechanics\n0.50\n62\nC-";
+    expect(summary(`${row}\nINC`, "APSC")).toEqual([["CIV100H1", null, "in-progress"]]);
+    for (const end of ["", "\nINC - Incomplete", "\nLegend\nINC\nIncomplete"]) {
+      expect(summary(row + end, "APSC")).toEqual([["CIV100H1", 62, "passed"]]);
+    }
   });
 });
 
@@ -263,6 +362,7 @@ describe("codes inside a title", () => {
     ["SOC365H1\nGender Relations (formerly SOC365Y1)\n0.50\nLWD", null, "dropped"],
     ["SOC365H1 Gender Relations (formerly SOC365Y1) 41", 41, "failed"],
     ["POL222H1\tIntroduction to Quantitative Reasoning I (formerly POL 322H1)\t0.50\tNCR", null, "failed"],
+    ["APS062H1 Calculus I (APS162 tra 0.50 41 F", 41, "failed"],
     ["APS062H1\tCalculus I (APS162 transfer)\t0.50\t45\tF", 45, "failed"],
     ["APS064H1\tIntroduction to Chemistry from a Materials Perspective (APS164\t0.50\t45\tF", 45, "failed"],
     // The same words cut short or without parentheses.
@@ -272,6 +372,32 @@ describe("codes inside a title", () => {
     const { courses, unmatched } = parse(text);
     expect(courses).toEqual([{ code: text.slice(0, 8), grade, outcome }]);
     expect(unmatched).toEqual([]);
+  });
+
+  it.each(["APS062H1", "APS064H1"])("recognises the transfer title of %s before the catalog loads", (code) => {
+    for (const separator of ["\t", ",", " ", "\n"]) {
+      for (const result of ["41", "LWD", "IPR", "NCR", "84"]) {
+        const text = [code, CATALOG.get(code), "0.50", result].join(separator);
+        const parsed = parseCourseText(text, new Map(), "APSC");
+        expect(parsed).toEqual(parse(text, "APSC"));
+        expect(planImport(parsed.courses, {})).toMatchObject([
+          { code, selectedByDefault: result === "84" },
+        ]);
+      }
+    }
+  });
+
+  it.each([
+    ["41\tF", "failed"], ["IPR", "in-progress"], ["LWD", "dropped"], ["NCR", "failed"],
+  ])("ends the row after %s even when the next course is named in its title", (result, outcome) => {
+    for (const next of ["(APS164)", "(APS164H1)", "(APS164 Transfer)"]) {
+      const text = `APS064H1\t${result}\n${next}\t0.50\t84\tA-`;
+      expect(summary(text)).toEqual([
+        ["APS064H1", result.startsWith("41") ? 41 : null, outcome],
+        ["APS164H1", 84, "passed"],
+      ]);
+      expect(ticked(text)).toEqual(["APS164H1"]);
+    }
   });
 
   it("still reads each course of a list, in parentheses or beside a title", () => {
@@ -327,7 +453,7 @@ describe("codes inside a title", () => {
 
 describe("credit/no credit courses", () => {
   // SCCER1040 names SOCB35H3. UTSC: a CR "cannot be used to satisfy program requirements".
-  const row = "SOCB35H3\tNumeracy and Society\t0.50\tCR\tCR\tB";
+  const row = "SOCB35H3\tFoundations of Social Data Science\t0.50\tCR\tCR\tB";
 
   it("asks before adding a CR, which would also count toward a program", () => {
     expect(parse(row).courses).toEqual([
@@ -345,7 +471,7 @@ describe("credit/no credit courses", () => {
   });
 
   it("prefers a later attempt with a mark", () => {
-    expect(ticked(`${row}\nSOCB35H3\tNumeracy and Society\t0.50\t71\tB-`)).toEqual(["SOCB35H3"]);
+    expect(ticked(`${row}\nSOCB35H3\tFoundations of Social Data Science\t0.50\t71\tB-`)).toEqual(["SOCB35H3"]);
     expect(ticked(`SOCB35H3\n${row}`)).toEqual([]);
   });
 });
@@ -657,6 +783,15 @@ describe("short, spaced and unusual codes", () => {
       unmatched: ["BIOL120H1"],
     });
   });
+
+  it.each(["CDP1000H\tCDP\t0.50\t85\tA", "MAT1**H1\tMath transfer\t0.50\tCR", "***100\nTransfer\n1.00"])(
+    "explains a single unsupported transcript row: %s",
+    (row) => {
+      expect(isCourseList(parse(row))).toBe(true);
+      expect(review(row)).toContain("those credits aren't counted");
+      expect(isCourseList(parse(row.split(/\s/)[0]!))).toBe(false);
+    },
+  );
 
   it("lists graduate codes and unspecified transfer credit, and ends the row above", () => {
     const text = [
