@@ -812,3 +812,180 @@ describe("short, spaced and unusual codes", () => {
     expect(ticked("CHM135H1\tChemistry: Physical Principles\t0.50")).toEqual(["CHM135H1"]);
   });
 });
+
+describe("accounting for every result in a pasted row", () => {
+  it.each([
+    ["41\tF\tB", 41, "failed"],
+    ["84 A-\nB", 84, "passed"],
+    ["LWD\tB", null, "dropped"],
+    ["IPR\tB", null, "in-progress"],
+    ["62 C-\nINC", null, "in-progress"],
+  ])("keeps the result after a line break at the credits: %s", (result, grade, outcome) => {
+    const text = "CSC207H1\tSoftware Design\t0.50\n" + result + "\nSTA130H1 72";
+    expect(summary(text)).toEqual([["CSC207H1", grade, outcome], ["STA130H1", 72, "passed"]]);
+    expect(ticked(text)).toEqual(grade === 84 ? ["CSC207H1", "STA130H1"] : ["STA130H1"]);
+  });
+
+  it.each([
+    "Software Design 41 F\t75",
+    "Software Design\tMark: 41\tF\t75",
+    "Software Design\t0.50\n41 F\n75",
+    "Software Design\t0.50\t84\tF",
+    "Software Design\t0.50\t84\tA-\t41",
+    "Software Design\t41\t84",
+    "Software Design\t84\t72",
+    "Software Design\tF\t0.50\t75",
+    "Software Design\t75\tB\t0.50\t41",
+    "Software Design\t0.50\t41F\t75",
+    "Software Design\t84/41",
+    "F\tB\t0.50\t75",
+  ])("shows conflicting results without saving either mark: %s", (body) => {
+    const row = "CSC207H1\t" + body;
+    const text = row + "\nSTA130H1 84";
+    expect(planImport(parse(text).courses, {})).toMatchObject([
+      { selectedByDefault: false, grade: null, question: "unclear", rowText: row },
+      { selectedByDefault: true, grade: 84 },
+    ]);
+    expect(review(text)).toContain("Did you pass?");
+    expect(review(text)).toContain(row);
+    expect(isCourseList(parse(row))).toBe(true);
+  });
+
+  it.each([
+    "41% CSC207H1, 84% STA130H1",
+    '"41","F","CSC207H1","Software Design"\n"84","A-","STA130H1","Statistics"',
+    "Mark\tGrade\tCourse\tTitle\n41\tF\tCSC207H1\tSoftware Design\n84\tA-\tSTA130H1\tStatistics",
+    "Mark\tCourse\tTitle\n41%\tCSC207H1\tSoftware Design\n84%\tSTA130H1\tStatistics",
+    "41\tF\tCSC207H1\tSoftware Design\n84\tA-\tSTA130H1\tStatistics",
+  ])("keeps leading results beside their own code: %s", (text) => {
+    expect(summary(text)).toEqual([["CSC207H1", 41, "failed"], ["STA130H1", 84, "passed"]]);
+    expect(ticked(text)).toEqual(["STA130H1"]);
+  });
+
+  it.each(["0", "1", "5", "9"])("keeps a mark of %s before credits and a class average", (mark) => {
+    const row = "CSC207H1\tSoftware Design\t" + mark;
+    for (const text of [row + "\t0.50", row + "\tF\t0.50\t75", "Code\tTitle\tMark\tCredits\n" + row + "\t0.50"]) {
+      const possiblePoints = mark === "0" && text.includes("\tF\t");
+      expect(summary(text)).toEqual([["CSC207H1", possiblePoints ? null : Number(mark), "failed"]]);
+    }
+  });
+
+  it("doesn't borrow a missing leading cell from a previous row", () => {
+    const text = "84\tCSC207H1\t41\nSTA130H1";
+    expect(ticked(text)).toEqual([]);
+    expect(parse(text).courses.every((course) => course.grade === null)).toBe(true);
+  });
+
+  it("asks about both courses when a wrapped result has two possible owners", () => {
+    const text = "CSC207H1 84\n41 F\nSTA130H1";
+    expect(ticked(text)).toEqual([]);
+    for (const entry of parse(text).courses) {
+      expect(entry).toMatchObject({ grade: null, question: "unclear" });
+      expect(entry.rowText).toContain("41 F");
+    }
+  });
+
+  it("keeps a title number separate even after several wrapped cells", () => {
+    const names = new Map([["CSC110Y5", "Foundations of Computer Science 1"]]);
+    const row = "CSC110Y5\nF\n0.50\tFoundations of Computer Science 1\n0";
+    const [entry] = planImport(parseCourseText(row, names).courses, {});
+    expect(entry).toMatchObject({ grade: null, selectedByDefault: false });
+  });
+
+  it("uses the average columns even when they precede the student's grade", () => {
+    const text = [
+      "Code\tTitle\tMark\tGrade\tCredit\tAverage\tAverage Grade",
+      "CSC207H1\tSoftware Design\t41\tF\t0.50\t75\tB",
+      "STA130H1\tStatistics\tLWD\t\t0.50\t72\tB-",
+    ].join("\n");
+    expect(summary(text)).toEqual([["CSC207H1", 41, "failed"], ["STA130H1", null, "dropped"]]);
+    expect(summary("Code\tAverage\tGrade\tMark\nCSC207H1\t41\tA-\t84")).toEqual([
+      ["CSC207H1", 84, "passed"],
+    ]);
+  });
+
+  it("doesn't treat written statuses as the title", () => {
+    expect(ticked("CSC207H1 (failed), MAT137Y1 (in progress), STA130H1 84")).toEqual(["STA130H1"]);
+    for (const status of ["In Progress", "Withdrawn", "Dropped", "Incomplete", "In-Progress"]) {
+      expect(ticked("Code\tCredits\tStatus\nCSC207H1\t0.50\t" + status)).toEqual([]);
+    }
+    expect(ticked("CSC207H1 Passed")).toEqual(["CSC207H1"]);
+  });
+
+  it("distinguishes an F under Term from one under Grade", () => {
+    const text = "Code\tTitle\tCredits\tTerm\tMark\tGrade\n" +
+      "CSC207H1\tSoftware Design\t0.50\tF\t84\tA-\nSTA130H1\tStatistics\t0.50\tS\t72\tB-";
+    expect(ticked(text)).toEqual(["CSC207H1", "STA130H1"]);
+    expect(ticked(text.replace("84\tA-", "84\tF"))).toEqual(["STA130H1"]);
+    expect(parse("CSC207H1\tSoftware Design\t0.50\tF\t84").courses[0]?.outcome).not.toBe("failed");
+  });
+
+  it("checks the cut title against the catalog before treating Cr as credit", () => {
+    const titles = new Map([["ACT240H1", "Mathematics of Investment & Credit"]]);
+    expect(parseCourseText("ACT240H1\tMathematics of Investment & Cr\t84\tA-\tB", titles).courses)
+      .toEqual([{ code: "ACT240H1", grade: 84, outcome: "passed" }]);
+    expect(ticked("ACT240H1\tMathematics of Investment\tCR")).toEqual([]);
+  });
+
+  it("applies the Engineering CR rule to a leading result", () => {
+    const text = "CR CIV100H1, 84 APS105H1";
+    expect(ticked(text, "APSC")).toEqual(["CIV100H1", "APS105H1"]);
+    expect(ticked(text)).toEqual(["APS105H1"]);
+  });
+
+  it("keeps an explicit zero mark and leaves possible grade points ungraded", () => {
+    const row = "CSC207H1\tSoftware Design\t0.50\t0\tF";
+    expect(summary("Course\tTitle\tCredits\tMark\tGrade\n" + row)).toEqual([["CSC207H1", 0, "failed"]]);
+    expect(summary(row)).toEqual([["CSC207H1", null, "failed"]]);
+  });
+});
+
+it("never selects a non-pass or moves marks across shuffled columns and line breaks", () => {
+  const titles = new Map([
+    ["CSC207H1", "Software Design"],
+    ["DRE420H5", "Senior Seminar 1"],
+    ["SLA236H1", "Polish Culture in 10 Images"],
+    ["JRE420H1", "People Management and Organizational Behaviour"],
+    ["ENV237H1", "Physics of the Changing Environment A"],
+  ]);
+  let seed = 148;
+  function random(limit: number) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * limit);
+  }
+  function shuffle<T>(values: T[]) {
+    for (let i = values.length - 1; i > 0; i--) {
+      const j = random(i + 1);
+      [values[i], values[j]] = [values[j]!, values[i]!];
+    }
+    return values;
+  }
+
+  for (let trial = 0; trial < 300; trial++) {
+    const columns = shuffle(["Code", "Title", "Mark", "Grade", "Credits", "Average", "Average Grade"]);
+    const failure = ["41", "5", "0", "NCR", "IPR", "LWD", "In Progress", "Incomplete"][random(8)]!;
+    const expected = new Map<string, number | null>();
+    const rows = shuffle([...titles]).slice(0, 3).map(([code, title], i) => {
+      const mark = [failure, "84", "73"][i]!;
+      expected.set(code, Number.isNaN(Number(mark)) ? null : Number(mark));
+      const fields: Record<string, string> = {
+        Code: code, Title: title, Mark: mark, Grade: ["F", "A-", "B"][i]!,
+        Credits: "0.50", Average: "75", "Average Grade": "B",
+      };
+      if (expected.get(code) === null) fields.Grade = "";
+      return columns.map((column, index) =>
+        (index ? (random(3) ? "\t" : "\n") : "") + fields[column],
+      ).join("");
+    });
+    if (trial % 2) rows.unshift(columns.join("\t"));
+    const text = rows.join("\n");
+    const entries = planImport(parseCourseText(text, titles).courses, {});
+    expect(entries.map((entry) => entry.code), text).toEqual([...expected.keys()]);
+    for (const entry of entries) {
+      const mark = expected.get(entry.code) ?? 0;
+      if (mark < 50) expect(entry.selectedByDefault, text).toBe(false);
+      if (entry.grade !== null) expect(entry.grade, text).toBe(expected.get(entry.code));
+      if (trial % 2 && mark >= 50) expect(entry.grade, text).toBe(mark);
+    }
+  }
+});

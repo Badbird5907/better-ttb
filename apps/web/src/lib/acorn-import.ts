@@ -25,8 +25,12 @@ type Catalog = ReadonlyMap<string, Course[]>;
 // A separated Y is a term unless a campus digit or another term follows it.
 // Only the following F/S/Y identifies the offering. The fourth letter of a UTSC
 // code is A to D, so "Tues 10:00" isn't one, and neither is a section like LEC101.
-const coursePattern =
-  /\b(?!LEC|TUT|PRA|LAB|SEM|MON|TUE|WED|THU|FRI|SAT|SUN)([A-Z]{3}\s*(?:\d{3,4}|[A-D]\s*\d{2}))(\s*[HY]\d|\s*[HY](?:\s+\d)?(?=\s+[FSY]\b)|\s*H|Y)?(?:[\s:.,(/\[–—-]*([FSY]))?\b/g;
+const termSeparator = String.raw`[\s:.,(/\[–—-]*`;
+const coursePattern = new RegExp(
+  String.raw`\b(?!LEC|TUT|PRA|LAB|SEM|MON|TUE|WED|THU|FRI|SAT|SUN)([A-Z]{3}\s*(?:\d{3,4}|[A-D]\s*\d{2}))` +
+    String.raw`(\s*[HY]\d|\s*[HY](?:\s+\d)?(?=${termSeparator}[FSY]\b)|\s*H|Y)?(?:${termSeparator}([FSY]))?\b`,
+  "g",
+);
 // The timetable has only these three methods. Other words before a number, such
 // as "Pre-1800" or "Seminar 1", belong to a title.
 const sectionPattern =
@@ -268,6 +272,10 @@ function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): R
     }
     const codes = findCodes(line, catalog);
     if (!codes.length) {
+      if (current && /^[FSY]$/.test(line)) {
+        current.text += "\t" + line + "\t";
+        continue;
+      }
       // Sections go to the course above only when nothing else on the line
       // could name a different course.
       const details = current ? withoutTerm(line, current, catalog) : line;
@@ -363,6 +371,10 @@ function resolveCourse(
   // Season names in free-form titles ("The Rise and Fall of Trade
   // Cooperation") aren't offering labels. Match only structured positions.
   const termText = record.summary ? withoutTitleCodes(record.summary) : title;
+  // A separate term cell may follow a title. Keep conflicts with the code visible.
+  for (const cell of termText.replace(coursePattern, "|").split("\t")) {
+    if (/^[FSY]$/.test(cell.trim())) terms.add(cell.trim());
+  }
   const fields = termText
     .replace(coursePattern, "|")
     .replace(sectionPattern, "|")

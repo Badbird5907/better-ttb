@@ -263,6 +263,10 @@ describe("codes without their last characters", () => {
   it.each([
     // The Y against the digits is the credit. The letter after it is the term.
     ["ANT491Y F LEC0101", "ANT491Y1 F LEC0101"],
+    ["ANT491 Y (F) LEC0101", "ANT491Y1 F LEC0101"],
+    ["ANT491 Y - F LEC0101", "ANT491Y1 F LEC0101"],
+    ["ANT 491 Y 1 (F) LEC0101", "ANT491Y1 F LEC0101"],
+    ["ABP106 Y (S) LEC0101", "ABP106Y1 S LEC0101"],
     ["ANT491 Y F LEC0101", "ANT491Y1 F LEC0101"],
     ["ANT 491 Y 1 F LEC0101", "ANT491Y1 F LEC0101"],
     ["ABP106 Y S LEC0101", "ABP106Y1 S LEC0101"],
@@ -346,5 +350,22 @@ describe("calendar events that fit more than one term", () => {
       expect(found).toEqual([]);
       expect(warnings.join(" ")).toContain("ambiguous");
     }
+  });
+});
+
+describe("terms copied in their own cells", () => {
+  it.each([
+    "CSC108H1\nF\nLEC0101",
+    "CSC108H1\nF\nIntroduction to Computer Programming\nLEC0101",
+    "CSC108H1\nIntroduction to Computer Programming\nF\nLEC0101",
+    "CSC108H1\tIntroduction to Computer Programming\tF\tLEC0101",
+  ])("keeps the term and sections in %s", (text) => {
+    expect(read(text)).toEqual({ found: ["CSC108H1 F LEC0101"], warnings: [] });
+  });
+
+  it("skips conflicting term cells", () => {
+    const result = read("CSC108H1 S\nF\nLEC0101");
+    expect(result.found).toEqual([]);
+    expect(result.warnings.join(" ")).toContain("ambiguous");
   });
 });
