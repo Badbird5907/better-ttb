@@ -348,6 +348,11 @@ describe("what a clause is worth", () => {
       expect(creditsOf(page(note))).toEqual([0.5, null, null, null]);
     }
     expect(creditsOf(page("Students take all of these."))).toEqual([0.5, null, null, 1.5]);
+    // The clusters end where the page goes back to numbered rules or stated amounts.
+    const after = (rule: string) => creditsOf(`${page(clusters)}<p>${rule}</p>`).at(-1);
+    expect(after("2. ESS461H1, ESS464H1")).toBe(1);
+    expect(after("0.5 credit from ESS461H1, ESS464H1")).toBe(0.5);
+    expect(after("ESS461H1, ESS464H1")).toBeNull();
   });
 
   it("is nothing for the lettered groups a page refers to (2021-22 ASSPE1253)", () => {

@@ -1897,14 +1897,18 @@ export function parseCompletionRequirements(
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
     if (only?.kind === "chooseCredits") totalCredits = only.credits;
   }
-  // What a list of electives adds up to is not what the student has to earn. It
-  // is one if it is worth more than the program (or than a degree, if the page
-  // has no total), or if the page says "The following clusters of courses are
-  // neither mutually exclusive nor meant to limit choice" (ASMAJ2745).
-  let suggestions = false;
-  for (const clause of clauses) {
-    if (suggestions || (totalCredits ?? DEGREE_CREDITS) < (clause.credits ?? 0)) clause.credits = null;
-    suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
+  // What a list of electives adds up to is not what the student has to earn. A
+  // clause is such a list if it is worth more than the program (or than a degree,
+  // if the page has no total), or if it follows "The following clusters of
+  // courses are neither mutually exclusive nor meant to limit choice"
+  // (ASMAJ2745). Those clusters end at the next numbered rule or stated amount.
+  for (const section of sections) {
+    let suggestions = false;
+    for (const clause of section.clauses) {
+      if (clause.index !== null || ANY_CREDITS_RE.test(normalizeCreditUnits(clause.text))) suggestions = false;
+      if (suggestions || (totalCredits ?? DEGREE_CREDITS) < (clause.credits ?? 0)) clause.credits = null;
+      suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
+    }
   }
   const confidence = scoreConfidence(sections);
   return {
