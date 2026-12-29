@@ -16,6 +16,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { applyEngineeringElectives, type EngineeringCategory, type EngineeringElectives } from "./engineering-progress";
+import { createSpecialistRules, meetsSubjectBalance, type SubjectBalance } from "./specialist-requirements";
 
 export type { EngineeringCategory, EngineeringElectives } from "./engineering-progress";
 
@@ -80,7 +81,9 @@ export interface ProgramClause {
   /** A coverage rule can name particular rows instead of the whole program. */
   coverageOf?: string[];
   /** A transcript condition that neither reserves courses nor adds credits. */
-  checkOnly?: true;
+  checkOnly?: true | SubjectBalance;
+  /** Legacy check for another printed version of this same requirement. */
+  alternativeCheckKey?: string;
 }
 
 export interface ProgramReqSection {
@@ -4277,6 +4280,7 @@ export function parseCompletionRequirements(
   subjectRanges(clauses);
   totalCredits = recoverArchivedRules(clauses, totalCredits);
   restoreSubtotals(sections, totalCredits);
+  resolveSpecialistRules(sections);
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -4419,6 +4423,7 @@ function preserveCourseCount(clause: ProgramClause): void {
 }
 
 const CODE_LIST_SOURCE = `${COURSE_CODE_SOURCE}(?:\\s*(?:,(?:\\s*(?:and|or)\\b)?|/|\\band\\b|\\bor\\b)\\s*${COURSE_CODE_SOURCE})*`;
+const resolveSpecialistRules = createSpecialistRules(CODE_LIST_SOURCE, extractCourseCodes, excludeFromRule);
 const PROGRAM_FIRST_YEAR_CAP_RE =
   /\b(?:no more than|only) ([\d.]+) (?:credits?|FCEs?) (?:at (?:the )?100[- ]level|of 100[- ]level courses) (?:may|can) (?:be used to fulfill? (?:the )?program requirements|count toward the program['’]s completion)(?=[.)]|$)/i;
 const PROGRAM_COURSE_CAP_RE = new RegExp(
@@ -7941,13 +7946,19 @@ export function evaluateProgram(
     section.clauses.forEach((clause, clauseIndex) => {
       if (clause.advisory) return;
       const key = programClauseKey(sectionIndex, clauseIndex);
-      const overrideKey = checkKeys.get(key)!;
+      const overrideKey = clause.alternativeCheckKey && manualOverrides.has(clause.alternativeCheckKey)
+        ? clause.alternativeCheckKey : checkKeys.get(key)!;
       totalClauses += 1;
 
       const req = matchingGroupRule(clause, completed);
       if (req === null || clause.checkOnly) {
         const manual = manualOverrides.has(overrideKey);
-        const verified = req && evaluateRequirement(req, Object.keys(completed), completed) === "met";
+        const codes = Object.keys(completed);
+        const verified = typeof clause.checkOnly === "object"
+          ? meetsSubjectBalance(clause.checkOnly, codes, courseSubject, (code) => weightOf(code, completed))
+          : req?.kind === "coverage"
+            ? codes.some((code) => countsFor(req, code)) && judgeCoverage(req, codes, completed, true) === "met"
+            : req && evaluateRequirement(req, codes, completed) === "met";
         const earned = manual ? (clause.credits ?? 0) : 0;
         overrideCredits = round2(overrideCredits + earned);
         clauses[key] = {
