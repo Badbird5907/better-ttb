@@ -153,3 +153,43 @@ describe("level minimums over the courses already counted", () => {
     expect(evaluate("ESTB03H3", ["0.0"])).toMatchObject({ totalCredits: credits, totalClauses: 1, earnedCredits: 0.5 });
   });
 });
+
+describe("credit labels and subtotals", () => {
+  it.each([
+    ["ERSPE2431", "Core courses (2.5 credits): MGT260H5 and MGT262H5 and MGT270H5 and MGT300H5 and MGT492H5",
+      "MGT260H5 MGT262H5 MGT270H5 MGT300H5 MGT492H5", 2.5],
+    ["ASSPE2276", "HMU111H1, HMU126H1, TMU115H1, TMU140Y1 (2.5 credits)", "HMU111H1 HMU126H1 TMU115H1 TMU140Y1", 2.5],
+    ["ASMIN1552", "ENV221H1, ENV222H1/GGR223H1 (1.0 credit)", "ENV221H1 GGR223H1", 1],
+    ["ASSPE1478", "Third Year (Core Courses, 1.5 credits): ECO325H1, ECO326H1, ECO375H1", "ECO325H1 ECO326H1 ECO375H1", 1.5],
+    ["SCMAJ1666H", "Applications (2.5 credits): 2.5 credits at the C- and/or D-level in GGR courses",
+      "GGRC21H3 GGRC22H3 GGRC23H3 GGRC24H3 GGRC25H3", 2.5],
+    ["SCMAJ1688", "CSC electives (1.0 credit) 1.0 credits in any C- or D-level CSC courses.", "CSCC11H3 CSCD12H3", 1],
+    ["SCMIN2015", "Introduction to Political Science (0.5 credits from): POLA01H3 Critical Issues in Politics I " +
+      "POLA02H3 Critical Issues in Politics II", "POLA01H3", 0.5],
+    ["ERMAJ2431", "Electives (0.5 credits): Any 300/400-level MGT/MGM courses. Cannot include any courses already used above.",
+      "MGT300H5", 0.5],
+  ] as const)("counts a list and its label only once (%s)", (_, text, codes, amount) => {
+    const { evaluate, sections } = page(text);
+    expect(sections[0]?.clauses[0]?.credits).toBe(amount);
+    expect(evaluate(codes)).toMatchObject({ metClauses: 1, earnedCredits: amount });
+    expect(evaluate([...codes.split(" ").slice(1), "HIS400H1"].join(" ")).metClauses).toBe(0);
+  });
+
+  it.each([
+    ["ERSPE2034", "Management (8.0 credits):"],
+    ["SCSPE0455", "Core (8.5 credits)"],
+    ["SCMAJ2086G", "First Year 2.0 credits"],
+  ])("keeps a heading in place without giving it credit (%s)", (_, heading) => {
+    const { evaluate, sections } = page(heading, "1. MGT201H5 and MGT220H5");
+    expect(sections[0]?.clauses[0]).toMatchObject({ text: heading, advisory: true, credits: null });
+    expect(evaluate("MGT201H5 MGT220H5", ["0.0"])).toMatchObject({
+      totalClauses: 1, earnedCredits: 1, clauses: { "0.1": { status: "met" } },
+    });
+    expect(page(heading).evaluate("").totalClauses).toBe(1);
+  });
+
+  it("recognizes a repeated total even after a parenthesized total (ASMAJ0338)", () => {
+    const { evaluate } = page("(7.0 credits)", "Students complete 7.0 credits, including:", "1. PRT258H1");
+    expect(evaluate("PRT258H1", ["0.0"])).toMatchObject({ totalClauses: 1, earnedCredits: 0.5, totalCredits: 7 });
+  });
+});

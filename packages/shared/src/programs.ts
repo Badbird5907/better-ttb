@@ -729,8 +729,8 @@ const PLUS_PAIR_RE = new RegExp(
 function regroupOptions(text: string): string {
   // "Any combination" permits a math half-course and a physics half-course.
   // Parentheses only organize the choices here. Keep explicit "and" pairs.
-  text = text.replace(/\bcredits? from any combination of \(.+$/i, (options) =>
-    options.replace(/\(([A-Z\d\s,/]+)\)/g, "$1"));
+  text = text.replace(/\bcredits? from any combination of \([^;]+/i, (options) =>
+    options.replace(new RegExp(`\\(\\s*((?:${COURSE_CODE_SOURCE}\\s*[,/]\\s*)+${COURSE_CODE_SOURCE})\\s*\\)`, "g"), "$1"));
   // A minimum immediately following the final code of a list qualifies it.
   text = text.replace(/([HY]\d) (\d+(?:\.\d+)? credits? must be at the \d00-level)\.?$/i, "$1, including $2");
   return text
@@ -2623,6 +2623,17 @@ function settleTotals(req: ProgramReq, choice?: string): ProgramReq | null {
     // "BIO120H1; Second Year (2.0 credits): ...": the words name the next rows.
     const isHeading = (index: number): boolean =>
       items[index]!.kind === "text" && index > 0 && isRestated(items[index + 1]);
+    // A title can cover more than the parser recognized. Keep its amount
+    // as lead text (checked by statedCredits), never a second, empty pool.
+    if (falls && parts.length && req.kind === "allOf" && lead.length === 1 && lead[0]?.kind === "text" &&
+        items.filter(isRestated).length === 1) {
+      const body = items.slice(items.indexOf(total) + 1).filter((item) => !isRestated(item));
+      const only = body[0];
+      if (only?.kind === "pool" && only.credits === null && body.length === 1 && namesSubject(only)) {
+        return { ...only, credits: total.credits };
+      }
+      return combine("allOf", [{ kind: "text", text: `${lead[0].text} (${total.credits} credits)` }, ...body]);
+    }
     req.items = parts.length === 0 || falls
       ? labelTotals(items)
       : moveConditions(items.filter((item, index) => !isRestated(item) && !isHeading(index)));
@@ -3074,6 +3085,11 @@ const DEGREE_CREDITS = 20;
  * level" is 4.0).
  */
 function creditsForClause(req: ProgramReq, text: string): number | null {
+  const heading = text.match(LIST_HEADING_RE);
+  if (heading && /\b[A-Z]{4}\d\d[HY]3\b/.test(text.slice(heading[0].length)) &&
+      !/^(?:program|students|the program|this stream|any |at least )/i.test(text)) {
+    return Number(heading[1] ?? heading[2]);
+  }
   const [, required, all, listed, stated] = text.match(STATED_CREDITS_RE) ?? [];
   const total = (req.kind === "allOf" ? required ?? all ?? listed : undefined) ?? stated;
   if (total && (req.kind === "allOf" || req.kind === "text")) return Number(total);
@@ -3173,12 +3189,34 @@ const SUBSET_TEXT_RE = /\b(?:including|of\s+which|which\s+must\s+include)\b/i;
 // Completion-requirements parser
 // ---------------------------------------------------------------------------
 
+/** A subtotal printed on its own line is useful for display. Only retire
+ * the row when the requirements it introduces are actually present. */
+function isSubtotal(text: string, next: ProgramClause | undefined): boolean {
+  if (!next || next.advisory) return false;
+  if (/^\([\d.]+ credits? required\)$|^[\d.]+ credits?\s*:$|^(?:first|second|third|fourth) year [\d.]+ credits?$/i.test(text)) return true;
+  if (/^\([\d.]+ credits?\) (?:first|second|third|fourth) year \([\d.]+ credits?\):$/i.test(text)) return true;
+  const labelled = text.match(/^[A-Za-z ]+: ([\d.]+) credits?$/i);
+  if (labelled) return next.index === "1" || (next.text.startsWith(labelled[1] + " credits in ") && /are required/i.test(next.text));
+  const heading = text.match(/^([^()]+?)\s*\([\d.]+ credits?(?:; offered at [\w ]+)?\s*\)\s*[:*]?$/i);
+  if (!heading || /\b(?:choose|any of|minimum|maximum|at least|up to|must|permission)\b/i.test(heading[1]!)) return false;
+  return /^(?:years? [1-4]|(?:first|second|third|fourth|any|later) years?\b|(?:fall|winter) session|core\b)|\bstream$/i.test(heading[1]!) ||
+    /^(?:[A-D]-level courses|additional required courses|writing requirement)$/i.test(heading[1]!) ||
+    (/:$/.test(heading[1]!) && next.index === "1") ||
+    (/^\d+ \. .+ electives in /i.test(text) && /^(?:at least )?[\d.]+ credits? from/i.test(next.text)) ||
+    (/:$/.test(text) && (next.index === "1" || next.courses.length > 0));
+}
+
+/** UTSC prints the target either within a heading or after a dash. The
+ * quantity can be the only indication of what a manual check is worth. */
+const LIST_HEADING_RE =
+  /^(?:[^()\d.;]{1,85} )?(?:\((?:at least )?([\d.]+) credits?(?: (?:as follows|(?:at the [A-D]- or [A-D]-level, )?(?:as )?from(?: among)?(?: the following(?: list)?)?))?\s*\)\*?\s*:?|[-–] ([\d.]+) credits?(?: from(?: the following)?| as follows)?:)\s+/i;
+
 /** Standalone totals have a separate list of requirements. In particular,
  * "credits are required from ..." within one rule is not a summary. */
 const PLAIN_TOTAL_RE =
   /^(?:a minimum of )?(\d+(?:\.\d+)?)\s*(?:total |[A-Z]{3} (?=credits? are required))?credits?\b(?: (?:in|of) [A-Z]{3}(?:\/ ?[A-Z]{3})?(?= are required))?(?: are required)?(?:\s*[,;]?\s*(?:including|of which|with at least|which must include)\b.*|\s*\(total\)|,? (?:specified as follows|as follows|(?:meeting|fulfilling) the following requirements))?[.:]?$/i;
 const PROGRAM_TOTAL_RE =
-  /^(?:(?:certificate|(?:academic )?program) requirements )?(?:students must complete|(?:the|this) program (?:requires(?: (?:students to complete|(?:the )?completion of))?|has|consists of)) (?:a (?:minimum|total) of |at least )?([\d.]+) (?:required )?credits?\b(?=[.:]?$|,? (?:as follows|as (?:described|indicated) below|including|of which|and includes the following requirements)\b)/i;
+  /^(?:(?:certificate|(?:academic )?program) requirements )?(?:students (?:must )?complete|(?:the|this) program (?:requires(?: (?:students to complete|(?:the )?completion of))?|has|consists of)) (?:a (?:minimum|total) of |at least )?([\d.]+) (?:required )?credits?\b(?=[.:]?$|,? (?:as follows|as (?:described|indicated) below|including|of which|and includes the following requirements)\b)/i;
 
 type Coverage = Extract<ProgramReq, { kind: "coverage" }>;
 
@@ -3589,6 +3627,8 @@ export function parseCompletionRequirements(
       if (clause.courses.length || clause.advisory) continue;
       const text = normalizeCreditUnits(clause.text);
       if (
+        isSubtotal(text, clauses[i + 1]) ||
+        /^sub-total = [\d.]+ credits?$/i.test(text) ||
         /^(?:required courses|elective courses|core biological physics courses|additional (?:courses|requirements) for the [^()]+ stream|specialist program:)\s*\([\d.]+ credits?[^()]*\)[:.]?$/i.test(text) ||
         /^(?:this focus requires (?:the )?completion of|completion of the program requires|completion of the focus in [^:]+? requires the following) [\d.]+ credits?\b/i.test(text) ||
         (i === 0 && (variable || /^(?:students must complete )?a total of [\d.]+ credits?\b/i.test(text)))
@@ -3615,6 +3655,31 @@ export function parseCompletionRequirements(
         markAsReference(thesis);
         markAsReference(coursework);
       }
+    }
+  }
+  for (const [i, clause] of clauses.entries()) {
+    const next = clauses[i + 1];
+    if (!next || clause.courses.length) continue;
+    // When the next line explains a requirement in words, its only
+    // printed weight may be on the heading (e.g. two years of study).
+    if (clause.advisory && !next.advisory && next.credits === null && /^two years of study/i.test(next.text)) {
+      const amount = normalizeCreditUnits(clause.text).match(/\(([\d.]+) credits?\):$/i);
+      if (amount) next.credits = Number(amount[1]);
+    }
+    if (clause.advisory) continue;
+    const heading = clause.text.match(/\(([\d.]+) credits?\)[:*]?$/i);
+    if (heading && /^Choose from:/i.test(next.text)) {
+      const list = next.courses.length ? next : clauses[i + 2];
+      if (list?.courses.length && !/\b(?:must|except|excluding|minimum|maximum|approval)\b/i.test(list.text)) {
+        clause.req = { kind: "chooseCredits", credits: Number(heading[1]), from: list.courses.map((code) => ({ kind: "course", code })) };
+        clause.credits = clause.req.credits;
+        markAsReference(list);
+      }
+    }
+    const total = clause.text.match(/^students (?:must )?complete ([\d.]+) credits?(?:, including)?:$/i);
+    if (total && !variable && next.index === "1" && (totalCredits === null || totalCredits === Number(total[1]))) {
+      totalCredits = Number(total[1]);
+      markAsReference(clause);
     }
   }
   resolveTables(clauses, tableRows);
@@ -4573,6 +4638,11 @@ function reparseClause(text: string): ProgramReq | null {
       (list) => list.replace(/;/g, ","),
     )
     .replace(/\b(\d+\.\d) (?=from the following\b)/gi, "$1 credits ")
+    // Year and topic share the same heading in Economics.
+    .replace(/^(?:first|second|third|fourth)(?: and higher)? years? \([^()\d]+, ([\d.]+ credits?)\s*\)\s*:\s*/i, "")
+    // "Core Courses (1.5 credits from): ..." and "Electives – 1.0 credit from: ...".
+    .replace(/^[^()\d.;]{1,85} \(((?:at least )?[\d.]+ credits?) (?:as )?from(?: among)?(?: the following(?: list)?)?\s*\)\*?\s*:?\s+(?=[A-Z]{4}\d\d[HY]3\b)/i, "$1 from: ")
+    .replace(/^[^()\d.;]{1,85} [-–] (?=[\d.]+ credits? from(?: the following)?: )/i, "")
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     .replace(/^(?:(?:certificate|(?:academic )?program) requirements )?students must complete (?:a total of )?(?=[\d.]+ credits? (?:at|in|from)\b)/i, "")
     // A permission-only alternative does not create another credit target.
