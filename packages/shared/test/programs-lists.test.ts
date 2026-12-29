@@ -598,3 +598,40 @@ describe("a course count with a title", () => {
     expect(progressIn(programOf(page), "COPC80H3")["0.1"]!.status).not.toBe("met");
   });
 });
+
+describe("headings that introduce options", () => {
+  it("needs two complete selections, not five selections or parts of three (ASMAJ2207)", () => {
+    const text = "Two of the following selections: 1.0 credit from the following First year Economics courses: ECO101H1 , ECO102H1 , ECO105Y1 ; 1.0 credit from the following First year Geography courses: GGR107H1 , GGR112H1 , and GGR124H1 ; 1.0 credit from the following First year Sociology courses: SOC100H1 , SOC150H1";
+    expect(clauseOf(text).credits).toBe(2);
+    expect(statusOf(text, "ECO105Y1 GGR107H1 GGR124H1")).toBe("met");
+    expect(statusOf(text, "ECO105Y1 GGR107H1 SOC100H1")).not.toBe("met");
+  });
+
+  it("continues an elective list across semicolons until the next amount (ASMAJ2655, ASMIN1006)", () => {
+    const lab = "0.5 credit laboratory course from: CSB472H1 , CSB474H1 ; EEB460H1";
+    expect(statusOf(lab, "CSB474H1")).toBe("met");
+    expect(statusOf(lab, "EEB460H1")).toBe("met");
+    const text = "1.0 credits: BIO120H1 ; BIO220H1 0.5 credits in organismal biology from: BIO251H1 ; EEB263H1 ; EEB266H1 0.5 credits in core ecology and evolution from: EEB314H1 ; EEB318H1 ; EEB319H1";
+    expect(clauseOf(text).credits).toBe(2);
+    expect(statusOf(text, "BIO120H1 BIO220H1 EEB266H1 EEB319H1")).toBe("met");
+    expect(statusOf(text, "BIO120H1 BIO220H1 EEB263H1 EEB266H1")).not.toBe("met");
+  });
+
+  it("counts the minimum from the first list toward both lists combined (ASMAJ2027B, ASMAJ2276B)", () => {
+    const text = "2.5 credits from electives in composition, music technology, music history, culture and theory, and music and health, of which at least 1.5 credits must be completed from composition or music technology courses: Composition or music technology courses : CMU113H1 ; CMU314Y1 ; CMU414H1 ; DMU313H1 Music history, culture and theory, and music and health courses: HMU200+ level courses ; JMU210H1 ; JMU215H1";
+    expect(statusOf(text, "CMU314Y1 CMU414H1 JMU215H1 HMU425H1")).toBe("met");
+    expect(statusOf(text, "CMU314Y1 CMU414H1 CMU113H1 DMU313H1")).toBe("met");
+    expect(statusOf(text, "CMU314Y1 JMU210H1 JMU215H1 HMU425H1")).not.toBe("met");
+  });
+
+  it("leaves conditional offerings and approvals out of the automatic choice (ASFOC0652A, ASMAJ2289)", () => {
+    const focus = "1.0 credit from the following list, including at least 0.5 credit at the 300+ level. HIS230H1 , HIS310H1 , HIS417H1 Some offerings of HIS357H1 , HIS389H1 may also count towards this focus. Check with the department for current offerings.";
+    expect(statusOf(focus, "HIS230H1 HIS310H1")).toBe("met");
+    expect(statusOf(focus, "HIS230H1 HIS357H1")).not.toBe("met");
+    const stats = "1.0 credit from remaining STA300+ level courses not used toward other program requirements in the following list: STA303H1 , STA304H1 , STA305H1 ( STA399H1 and STA399Y1 may be considered on a case by case basis with the approval of the Associate Chair, Undergraduate Studies (Statistics)).";
+    expect(statusOf(stats, "STA303H1 STA305H1")).toBe("met");
+    expect(statusOf(stats, "STA303H1 STA399H1")).not.toBe("met");
+    expect(statusOf(stats, "STA303H1 STA310H1")).not.toBe("met");
+    expect(JSON.stringify(clauseOf(stats).req)).toContain("with the approval");
+  });
+});

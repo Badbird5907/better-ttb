@@ -1637,6 +1637,20 @@ class ReqParser {
       // second one inside the options of the first.
       if (optionMode && this.startsNewRequirement(parts.length > 0)) break;
       if (optionMode && this.takeCap()) continue;
+      // Codes offered only in certain years or with approval are not
+      // unrestricted alternatives. Keep the wording for a manual check.
+      if (optionMode && this.isRemark(this.pos) && /\b(?:approval|permission)\b/i.test(this.quote(this.pos, this.closeOf(this.pos)))) {
+        parts.push({ kind: "text", text: this.takeRemark()! });
+        continue;
+      }
+      const option = this.peek();
+      if (optionMode && option?.k === "text" && /^some offerings of$/i.test(option.text) &&
+          /\bmay also count\b/i.test(this.text.slice(option.start))) {
+        const start = this.pos;
+        while (!this.atSegmentEnd() && this.peek()?.k !== "credits") this.next();
+        parts.push({ kind: "text", text: this.quote(start, this.pos) });
+        continue;
+      }
 
       // "2.5 credits in RSM courses, and at least 0.5 credit in ..."
       const within = !optionMode && isAtLeast(this.peek()) && parts.some((part) =>
@@ -1918,6 +1932,10 @@ class ReqParser {
     // "from any CIN courses, VCC205H5, VCC334H5", "from the following: Any CSC
     // course BCB410H1, BCB420H1" are lists too.
     const third = this.tokens[this.pos + 3];
+    // "0.5 credit laboratory course from: A, B; C" and
+    // "0.5 credits in organismal biology from: A; B; C".
+    const namedList = token.k === "text" && /\bfrom$/i.test(token.text) && next?.k === "course" &&
+      /:\s*$/.test(this.text.slice(token.start, next.start));
     const isCourseList = token.k === "pool" && second?.k === "course" && third?.k === "op" && third.v === ",";
     const isListed = (listed && next?.k === "course") ||
       (next?.k === "op" && second?.k !== "credits" && (next.v === "/" || (listed && next.v !== "&") ||
@@ -1933,9 +1951,11 @@ class ReqParser {
         this.pos = this.tokens.indexOf(later) + 1;
       }
       const pool = { kind: "pool" as const, ...token.pool, credits };
-      const label = this.peek()?.k === "text" && this.isListAt(this.pos + 1);
+      const explicit = next?.k === "text" && second?.k === "course" &&
+        /^not used toward other program requirements in the following list$/i.test(next.text);
+      const label = explicit || (this.peek()?.k === "text" && this.isListAt(this.pos + 1));
       if (label) this.next();
-      if (!this.takeOptionList(minimums)) return finish(level ? atLevel(pool, level) : pool);
+      if (!explicit && !this.takeOptionList(minimums)) return finish(level ? atLevel(pool, level) : pool);
       // "2.0 APM/MAT credits at the 300+ level: ACT240H1/ ..." names courses
       // outside the subjects. Without a level, only the list says what counts.
       const own = levelOf(token.pool);
@@ -1974,10 +1994,9 @@ class ReqParser {
       // the option list continues past `;` until the next credit quantifier.
       const separator = this.peek();
       if (
-        hadFromMarker &&
         separator?.k === "op" &&
         separator.v === ";" &&
-        !this.hasCreditsAhead()
+        ((hadFromMarker && !this.hasCreditsAhead()) || (namedList && this.tokens[this.pos + 1]?.k === "course"))
       ) {
         this.next();
         continue;
@@ -2069,6 +2088,9 @@ class ReqParser {
       if (next?.k === "credits" || (next?.k === "course" && this.afterConjunction(next.start))) break;
       this.next();
     }
+    // "1.0 credits: A; B 0.5 credits in ...": a new amount closes the subtotal.
+    if (this.peek()?.k === "credits" && groups.length > 1 && groups.every((group) => group.kind === "course") &&
+        leastCredits({ kind: "allOf", items: groups }) === credits) return combine("allOf", groups);
     const isComplete = this.atEnd() || this.tokens[this.pos + 1]?.k === "credits";
     if (isComplete && !isOrList && groups.every(hasWorth) && groups.length > 1 && groups.some((group) => group.kind === "oneOf")) {
       const least = leastCredits({ kind: "allOf", items: groups });
@@ -4040,11 +4062,28 @@ function parseWorkTerms(text: string): ProgramReq | null {
   return fixed ? combine("allOf", [{ kind: "course", code: fixed }, choice]) : choice;
 }
 
+/** "2.5 credits from electives in ..., of which 1.5 must be completed
+ * from X courses: X courses: A; B; C ... Y courses: D; E". */
+const ELECTIVE_LISTS_RE = new RegExp(
+  "^([\\d.]+) credits from electives in [a-z ,]+, of which at least ([\\d.]+) credits? must be completed " +
+    "from ([a-z ]+ courses): \\3\\s*:\\s*" +
+    `((?:${COURSE_CODE_SOURCE}[ ,;]*)+)[a-z ,]+ courses:\\s*(.+)$`, "i",
+);
+
+function parseElectiveLists(text: string): ProgramReq | null {
+  const [, total, minimum, , required, others] = text.match(ELECTIVE_LISTS_RE) ?? [];
+  if (!required || !others || Number(total) <= Number(minimum)) return null;
+  const first = reparseClause(`${minimum} credits from: ${required}`);
+  const rest = reparseClause(`${round2(Number(total) - Number(minimum))} credits from: ${required}; ${others}`);
+  if (first?.kind !== "chooseCredits" || rest?.kind !== "chooseCredits" || containsTextLeaf(rest)) return null;
+  return combine("allOf", [first, rest]);
+}
+
 /** Rules whose options are more than courses: whole selections, lettered
  * options, or an activity that no course code stands for. */
 function parsePickedOptions(text: string): ProgramReq | null {
-  const work = parseWorkTerms(text);
-  if (work) return work;
+  const grouped = parseWorkTerms(text) ?? parseElectiveLists(text);
+  if (grouped) return grouped;
   // "At least two of International Relations and/or Comparative Politics
   // (1.0 credit)": the slash belongs to the title, not to the requirements.
   const named = text.match(/^At least (one|two|three|four) of [A-Z][A-Za-z ]+ and\/or [A-Z][A-Za-z ]+ \(([\d.]+) credits?\): (.+)$/);
@@ -4147,7 +4186,7 @@ function reparseClause(text: string): ProgramReq | null {
     // Preserve punctuation inside a title as a single label, so commas in
     // the title do not introduce additional mandatory prose requirements.
     const title = trimmed.match(/^([^:()\d]{1,80}):\s*(\d+(?:\.\d+)?\s+.+)$/);
-    if (title) {
+    if (title && !SELECTIONS_RE.test(trimmed)) {
       const body = reparseClause(title[2]!);
       if (body) return combine("allOf", [{ kind: "text", text: title[1]! }, body]);
     }
