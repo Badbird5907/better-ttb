@@ -26,15 +26,29 @@ the same time slot are retained together.
 
 ## Prerequisites and exclusions
 
-Across 3,727 distinct course codes, the planner found 2,873 nonempty prerequisite
-and corequisite fields. It could evaluate 1,731 automatically, up from 1,360. This measures whether the parser
-could represent the rule. It does not establish eligibility.
+The offline audit evaluated all 4,285 Arts & Science and Engineering offerings.
+It kept the rules for each section separate, even when the course code matched.
+The source was unavailable for 34 offerings. Those checks need review.
+
+| Requirement | Full parse | Partial parse | Unsupported | None listed | Missing source |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prerequisite | 2,330 | 572 | 209 | 1,140 | 34 |
+| Corequisite | 191 | 17 | 2 | 4,041 | 34 |
+| Recommended preparation | 655 | 71 | 81 | 3,444 | 34 |
+
+A full parse measures how much of the wording the parser can represent.
+A student's faculty, completed courses, marks and planned terms can still
+change the result. For example, ESC180H1 alone satisfies the Engineering
+route to CSC309H1. A student in Arts & Science needs the ordinary route,
+and a student who hasn't selected a faculty sees a request to check it.
+The audit checked 21 example histories against fixed wording and repeated
+them on seven matching offerings, for 27 checks of the actual snapshot.
 
 ECE334H1 accepts either required pair. DTS402H1 retains its 14-credit minimum
 alongside the named alternatives. CRI365H1 requires two of three half courses.
 Waivers, some mixed-credit lists and conditional equivalents still need review.
-Exclusion extraction found course references in 1,393 of 1,439 fields. An
-explanatory note can mention a course without excluding it.
+Exclusions depend on the selected offering and sometimes on course order.
+An explanatory note can mention a course without excluding it.
 
 ### Repeat the course requirement audit offline
 
@@ -86,26 +100,24 @@ The [Arts & Science feed](https://artsci.calendar.utoronto.ca/jsonapi/node/progr
 and [Engineering feed](https://engineering.calendar.utoronto.ca/jsonapi/node/programs)
 matched all 458 program identities and official aliases.
 
-- **Arts & Science** has 411 entries. The refresh changed 652 of 3,952 clauses
-  across 223 programs without shifting checklist positions. Corrections include
-  Psychology clusters, English elective lists, credit ranges and Biological
-  Physics stream totals. A year or elective subtotal no longer supplies a guessed
-  program total. The five shared focuses can be found by 25 parent-specific codes.
-- Of 410 entries with completion text, 293 have structure in every required
-  clause, 115 have partial structure and two History programs require manual
-  checks. Only 52 have no residual prose. The Biological Physics umbrella has
-  no completion text. Select the named stream for its requirements.
-- **Engineering** has 47 entries and 187 source tables. Named choices, technical
-  electives, minor electives and the ECE breadth and depth rules are matched with
-  the lists on the same page. In 26 of the 28 minors and certificates, every row
-  can be checked this way. Degrees and majors still ask students to confirm
-  complementary studies and free electives, approvals, practical hours and
-  their Mechanical Engineering cohort. The Music Technology core weights do not
-  add up to its stated 1.5 credits, so the unweighted core course makes up the rest.
+- **Arts & Science** has 411 entries, 410 with completion text. For the
+  Biological Physics umbrella, select the named stream. The five shared
+  focuses can be found by 25 parent-specific codes. A subject prefix alone
+  does not establish transfer credit. Named cross-campus options still count.
+- **Engineering** has 47 entries and 187 source tables. The planner uses named
+  lists, Engineering elective tags, and ECE breadth and depth rules where
+  available. Check approvals, practical hours and cohort rules against the
+  calendar. The Music Technology core weights do not add up to the stated
+  1.5 credits, so the unweighted core course makes up the rest.
+- Of the 623 original Engineering checklist entries, 599 retained their saved
+  keys and wording. The other 24 changed and need fresh confirmation. In Arts
+  & Science, if manual checks leave a shortfall against a published total, the
+  planner asks for a separate confirmation after all other rules are met.
 - The [archived calendars](https://artsci.calendar.utoronto.ca/archived-calendars)
   now include 19 additional shared focus records from 2021–22 through 2025–26.
-  All 3,002 existing records were retained. PDF layout, uncoded headings and
-  cross-references can still affect interpretation.
+  The audit checked all 3,021 entries against the previous parser. Every
+  original row kept its wording and position. New checks appear at the end.
+  PDF layout, uncoded headings and cross-references can still affect interpretation.
 
 ## Planning checks
 
