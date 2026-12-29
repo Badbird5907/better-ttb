@@ -218,6 +218,21 @@ describe("text at the start of a clause", () => {
 });
 
 describe("courses worth something other than 0.5 or 1.0", () => {
+  it("gives UTSC co-op courses no credit, offered or not", () => {
+    expect(["COPB50H3", "COPC01H3", "COP30H3", "COPB10Y3"].map(courseCreditWeight))
+      .toEqual([0, 0, 0, 0]);
+    expect(["CSCB07H3", "CPSB01Y3", "COG200H1", "CSC110Y1"].map(courseCreditWeight))
+      .toEqual([0.5, 1, 0.5, 1]);
+
+    // SCSPE1166T: "These courses have no credit weight".
+    const { rows, earnedCredits } = evaluate(
+      program(null, clause("COPB50H3, COPC01H3, COPC03H3", all("COPB50H3", "COPC01H3", "COPC03H3"))),
+      "COPB50H3=0 COPC01H3 COPC03H3",
+    );
+    expect(earnedCredits).toBe(0);
+    expect(rows[0]!.status).toBe("met");
+  });
+
   it("doesn't fill a credit choice with a 0.0-credit course (SCMAJ0215)", () => {
     const biology = clause(
       "1.5 credits from: BIOC10H3, BIOC14H3, BIOC90H3 (CR/NCR 0.0 credit), BIOC99H3",

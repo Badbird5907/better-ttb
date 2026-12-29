@@ -132,11 +132,16 @@ const COURSE_CODE_SOURCE = "[A-Z]{3,4}\\d{2,3}[HY]\\d";
 const COURSE_CODE_ANCHORED = new RegExp(`^${COURSE_CODE_SOURCE}$`);
 const COURSE_CODE_GLOBAL = new RegExp(COURSE_CODE_SOURCE, "g");
 
-/** Credit weight implied by a course code's session-length letter. */
+/**
+ * Credit weight implied by a course code's session-length letter. UTSC co-op
+ * courses (COP) "have no credit weight", and many of the ones its programs name
+ * are missing from the timetable, which would otherwise say so.
+ */
 export function courseCreditWeight(code: string): number | null {
   if (!COURSE_CODE_ANCHORED.test(code)) {
     return null;
   }
+  if (/^COP[A-D]?\d{2}[HY]3$/.test(code)) return 0;
 
   // The session-length letter is the second-to-last character.
   const letter = code[code.length - 2];
