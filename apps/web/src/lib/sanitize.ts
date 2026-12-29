@@ -129,7 +129,7 @@ function escapeAttribute(value: string): string {
   return escapeText(value).replace(/"/g, "&quot;");
 }
 
-function decodeEntities(value: string): string {
+export function decodeEntities(value: string): string {
   const named: Record<string, string> = {
     amp: "&",
     apos: "'",

@@ -176,7 +176,7 @@ export function buildRequisiteGraph(
   const independentStudies = new Map<string, string[]>();
   // First pass: create in-catalog nodes with parsed requisites.
   for (const [code, offerings] of offeringsByCode) {
-    const preferred = pickPreferredOffering(offerings);
+    const preferred = preferredOffering(offerings);
     const info = preferred?.cmCourseInfo ?? null;
 
     const node = ensureNode(code);
@@ -575,7 +575,7 @@ function replaceEdge(
   }
 }
 
-function pickPreferredOffering(offerings: readonly Course[]): Course | null {
+export function preferredOffering(offerings: readonly Course[]): Course | null {
   let best: Course | null = null;
 
   for (const offering of offerings) {

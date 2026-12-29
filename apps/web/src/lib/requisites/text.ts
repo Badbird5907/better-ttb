@@ -1,5 +1,6 @@
 import { courseCreditWeight, courseSubject } from "@better-ttb/shared";
 
+import { decodeEntities } from "@/lib/sanitize";
 import type { RequisiteContext } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
 import { EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
@@ -270,44 +271,4 @@ function isOneSubjectSequence(halves: string, full: string): boolean {
     codes(halves).every((code) => courseCreditWeight(code) === 0.5) &&
     codes(full).every((code) => courseCreditWeight(code) === 1)
   );
-}
-
-function decodeEntities(value: string): string {
-  const named: Record<string, string> = {
-    amp: "&",
-    apos: "'",
-    gt: ">",
-    lt: "<",
-    nbsp: " ",
-    quot: '"',
-  };
-
-  return value.replace(
-    /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi,
-    (entity, code: string) => {
-      const normalized = code.toLowerCase();
-
-      if (normalized.startsWith("#x")) {
-        return codePoint(Number.parseInt(normalized.slice(2), 16), entity);
-      }
-
-      if (normalized.startsWith("#")) {
-        return codePoint(Number.parseInt(normalized.slice(1), 10), entity);
-      }
-
-      return named[normalized] ?? entity;
-    },
-  );
-}
-
-function codePoint(value: number, fallback: string): string {
-  if (!Number.isFinite(value)) {
-    return fallback;
-  }
-
-  try {
-    return String.fromCodePoint(value);
-  } catch {
-    return fallback;
-  }
 }

@@ -58,6 +58,7 @@ describe("projectProgramProgress", () => {
     );
 
     expect(result).toEqual({
+      totalCredits: 8,
       earnedCredits: 2,
       inProgressCredits: 0,
       percent: 25,
@@ -72,11 +73,20 @@ describe("projectProgramProgress", () => {
     );
 
     expect(result).toEqual({
+      totalCredits: 8,
       earnedCredits: 2,
       inProgressCredits: 1.5,
       percent: 25,
       projectedPercent: 43.75,
     });
+  });
+
+  it("uses the projected Statistics route for both segments when CSC110Y1 raises the total", () => {
+    const result = projectProgramProgress(
+      progress({ earnedCredits: 6.5, totalCredits: 7, percent: 92.86 }),
+      progress({ earnedCredits: 7.5, totalCredits: 7.5, percent: 100 }),
+    );
+    expect(result).toMatchObject({ totalCredits: 7.5, inProgressCredits: 1, percent: 86.67, projectedPercent: 100 });
   });
 
   it("never reports a negative delta", () => {

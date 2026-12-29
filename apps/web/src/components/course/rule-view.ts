@@ -57,7 +57,7 @@ export function checkCourse(course: Course, graph: RequisiteGraph, context: Elig
 }
 
 export type CourseCheck = ReturnType<typeof checkCourse>;
-export type RuleCheck = CourseCheck & { kind: RequisiteKind };
+export type RuleCheck = Pick<CourseCheck, "course" | "graph" | "context"> & { kind: RequisiteKind };
 
 export function ruleStatus(node: ReqNode, { kind, course, graph, context }: RuleCheck) {
   return evaluateRule(node, kind, course, graph, context).status;

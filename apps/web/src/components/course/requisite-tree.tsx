@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import type { EligibilityStatus } from "@/lib/requisites/eligibility-types";
 import { StatusBadge } from "./eligibility-summary";
 import {
-  appliesTo, audienceLabel, groupHeading, checkCourse, pathOffering, courseEvidence, ruleStatus,
+  appliesTo, audienceLabel, groupHeading, pathOffering, courseEvidence, ruleStatus,
   type RuleCheck, SECTION_LABELS,
 } from "./rule-view";
 import { badgeVariants } from "@/components/ui/badge";
@@ -199,7 +199,7 @@ function CourseBranch({
           <p className="text-xs font-semibold">{code} · {SECTION_LABELS[offering.sectionCode]}</p>
           <RequisiteTree
             node={prereq.root}
-            rule={{ ...checkCourse(offering, graph, rule.context), kind: "prereq" }}
+            rule={{ course: offering, graph, context: rule.context, kind: "prereq" }}
             completed={completed}
             graph={graph}
             onOpenCourse={onOpenCourse}

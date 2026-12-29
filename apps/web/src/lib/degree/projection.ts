@@ -114,6 +114,8 @@ export function pendingInProgressCodes(
 }
 
 export interface ProgramProjection {
+  /** Some program routes change the total when a full-year option is chosen. */
+  totalCredits: number | null;
   /** Credits already earned (completed courses only). */
   earnedCredits: number;
   /** Extra credits the in-progress courses would contribute, never negative. */
@@ -136,22 +138,15 @@ export function projectProgramProgress(
   progress: ProgramProgress,
   projected: ProgramProgress | null,
 ): ProgramProjection {
-  if (projected === null || progress.creditConfirmation?.confirmed) {
-    return {
-      earnedCredits: progress.earnedCredits,
-      inProgressCredits: 0,
-      percent: progress.percent,
-      projectedPercent: progress.percent,
-    };
-  }
-
+  const current = !projected || progress.creditConfirmation?.confirmed ? progress : projected;
+  const totalCredits = current.earnedCredits > progress.earnedCredits ? current.totalCredits : progress.totalCredits;
   return {
+    totalCredits,
     earnedCredits: progress.earnedCredits,
-    inProgressCredits: Math.max(
-      0,
-      round2(projected.earnedCredits - progress.earnedCredits),
-    ),
-    percent: progress.percent,
-    projectedPercent: projected.percent,
+    inProgressCredits: Math.max(0, round2(current.earnedCredits - progress.earnedCredits)),
+    percent: totalCredits && totalCredits !== progress.totalCredits
+      ? round2(100 * progress.earnedCredits / totalCredits)
+      : progress.percent,
+    projectedPercent: current.percent,
   };
 }

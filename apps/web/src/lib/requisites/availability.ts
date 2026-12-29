@@ -14,7 +14,9 @@ export function splitOptions(
   completed: CompletedCourses,
   planned: readonly { courseCode: string }[] = [],
 ): { shown: ReqNode[]; folded: ReqNode[] } {
-  if (!graph || group.type === "and") {
+  // A credit minimum can need two half courses even when one full course
+  // would be enough. The count alone cannot tell us which options to fold.
+  if (!graph || group.type === "and" || (group.type === "nOf" && group.credits !== undefined)) {
     return { shown: group.children, folded: [] };
   }
 

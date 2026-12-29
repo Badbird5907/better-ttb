@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { Course, SectionCode } from "@better-ttb/shared";
+import { courseCreditWeight, type Course, type SectionCode } from "@better-ttb/shared";
 import { ArrowRight, Check, Network } from "lucide-react";
 import * as React from "react";
 
@@ -26,9 +26,7 @@ import { Separator } from "@/components/ui/separator";
 import { PathCourseChip } from "./path-course-chip";
 import {
   computeUnlockedCourses,
-  creditWeightFromCode,
   flattenRequirementRows,
-  formatCreditWeight,
   groupUnlocksByLevel,
   rowLabel,
   rowOptions,
@@ -124,7 +122,7 @@ function PathHeader({ check, offerings, onOpenCourse }: PathProps & { offerings:
   const { course, context } = check;
   const { code, name, sectionCode } = course;
   const isCompleted = Object.hasOwn(context.completed, code);
-  const weight = course.maxCredit ?? creditWeightFromCode(code);
+  const weight = course.maxCredit ?? courseCreditWeight(code);
   const inTimetable = context.planned.some(
     (pin) => pin.courseCode === code && pin.sectionCode === sectionCode,
   );
@@ -152,7 +150,7 @@ function PathHeader({ check, offerings, onOpenCourse }: PathProps & { offerings:
             ))}
           </div>
         ) : <span className="text-xs font-medium">{SECTION_LABELS[sectionCode]}</span>}
-        {weight !== null && <span className="text-xs text-muted-foreground">{formatCreditWeight(weight)}</span>}
+        {weight !== null && <span className="text-xs text-muted-foreground">{formatCredits(weight)} {weight === 1 ? "credit" : "credits"}</span>}
 
         {inTimetable && !isCompleted && (
           <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-500/20 dark:text-sky-200">

@@ -337,9 +337,9 @@ export function ProgramCard({
           </div>
         ) : (
           <ProgramProgressSummary
-            earnedCredits={progress.earnedCredits}
-            totalCredits={progress.totalCredits}
-            percent={progress.percent}
+            earnedCredits={projection.earnedCredits}
+            totalCredits={projection.totalCredits}
+            percent={projection.percent}
             inProgressCredits={projection.inProgressCredits}
             projectedPercent={projection.projectedPercent}
             metClauses={progress.metClauses}

@@ -286,3 +286,8 @@ it("expands the pinned prerequisite once and stops at a cycle", async () => {
   await React.act(() => toggle[0]!.click());
   expect(document.body.textContent).not.toContain("CSC148H1");
 });
+
+it.each([0.15, 0.25])("shows the published Engineering weight of %s credits", async (maxCredit) => {
+  const course = { ...offering("APS100H1", "F", ""), maxCredit };
+  expect(await show("path", course)).toContain(`${maxCredit} credits`);
+});

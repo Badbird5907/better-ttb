@@ -92,24 +92,6 @@ export function summarizeRows(
 // Course code facts
 // ---------------------------------------------------------------------------
 
-const CREDIT_SUFFIX = /([HY])\d$/;
-
-/** Credit weight implied by the code suffix (H = 0.5, Y = 1.0). */
-export function creditWeightFromCode(code: string): number | null {
-  const match = CREDIT_SUFFIX.exec(code.trim().toUpperCase());
-  const suffix = match?.[1];
-
-  if (suffix === undefined) {
-    return null;
-  }
-
-  return suffix === "Y" ? 1 : 0.5;
-}
-
-export function formatCreditWeight(weight: number): string {
-  return `${weight.toFixed(1)} credit${weight === 1 ? "" : "s"}`;
-}
-
 export function levelLabel(level: number | null): string {
   return level === null ? "Other" : `${level}-level`;
 }
