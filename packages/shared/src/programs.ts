@@ -845,6 +845,7 @@ const FROM_FILLER_RE =
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let buffer: string[] = [];
+  let depth = 0;
 
   const flush = (): void => {
     const joined = buffer.join(" ").replace(/\s+/g, " ").trim();
@@ -867,11 +868,19 @@ function tokenize(text: string): Token[] {
     if (ch === "(" || ch === "[") {
       flush();
       tokens.push({ k: "lparen" });
+      depth += 1;
       i += 1;
       continue;
     }
 
     if (ch === ")" || ch === "]") {
+      // "ENGC78H3)/FLMC78H3" is missing its opening bracket. The list goes on
+      // after it, unlike after the label of an item such as "a)".
+      if (depth === 0 && /[A-Z]{3,4}\d{2,3}(?:[HY]\d)?\s*$/.test(text.slice(0, i))) {
+        i += 1;
+        continue;
+      }
+      depth = Math.max(0, depth - 1);
       flush();
       tokens.push({ k: "rparen" });
       i += 1;
