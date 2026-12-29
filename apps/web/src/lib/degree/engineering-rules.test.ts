@@ -340,10 +340,18 @@ describe("Engineering electives", () => {
     const both = progress("AEMMSBASC", ["MSE401H1", "MSE543H1"]);
     expect(clause("AEMMSBASC", "One of: MSE401H1", both).progress?.matchedCourses).toEqual(["MSE401H1"]);
     expect(both.earnedCredits).toBe(1);
+    // Then it counts towards the minimum as well, but the core course still doesn't.
+    expect(check("AEMMSBASC", rule, ["MSE401H1", "MSE543H1", ...lower, "MSE438H1"]).status).toBe("met");
+    expect(check("AEMMSBASC", rule, ["MSE401H1", "MSE543H1", ...lower, "MSE343H1"]).status).toBe("partial");
+    expect(check("AEMMSBASC", rule, ["MSE543H1", ...lower, "MSE343H1", "MSE438H1"]).status).toBe("partial");
     // AEESCBASET: "a minimum of two technical electives from one focus area"
     const focus = "Students are required to take a minimum of two technical electives";
     expect(check("AEESCBASET", focus, ["CSB450H1", "CSC343H1"]).status).toBe("met");
     expect(check("AEESCBASET", focus, ["CSB450H1", "BME460H1"]).status).toBe("partial");
+    // BME530H1 is in one of the areas, and an elective once MIE439H1 is the core course.
+    expect(check("AEESCBASET", focus, ["MIE439H1", "BME530H1", "BME445H1", "APS360H1", "ESC384H1"]).status).toBe("met");
+    expect(check("AEESCBASET", focus, ["MIE439H1", "BME530H1", "APS360H1", "ESC384H1"]).status).toBe("partial");
+    expect(check("AEESCBASET", focus, ["BME530H1", "BME445H1", "APS360H1", "ESC384H1"]).status).toBe("partial");
     // AEESCBASEA: "at least one of AER406H1 or AER407H1"
     expect(check("AEESCBASEA", "Students must take at least one of AER406H1", ["AER407H1"]).status).toBe("met");
     expect(check("AEESCBASEA", "Students must take at least one of AER406H1", ["AER506H1"]).status).toBe("unmet");

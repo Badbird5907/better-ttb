@@ -756,7 +756,8 @@ function covers(credits: number, rows: Row[], description: string): ProgramReq {
 
 /**
  * Rows claim completed courses in order, so an elective row must not offer a
- * course the program requires or one that a later choice needs.
+ * course the program requires or one that a later choice needs. A minimum over
+ * the electives must not count the course a core choice has used.
  */
 function reserveCore(sections: ProgramReqSection[], electives: Set<ProgramClause>) {
   for (const s of sections) {
@@ -770,14 +771,42 @@ function reserveCore(sections: ProgramReqSection[], electives: Set<ProgramClause
   }
   const clauses = sections.flatMap((s) => s.clauses);
   const core = clauses.filter((c) => !electives.has(c) && c.req);
+  const offered = new Set([...electives].flatMap((c) => (hasCoverage(c.req!) ? [] : reqCodes(c.req!))));
   for (const s of sections)
     s.clauses = s.clauses.map((c) => {
       if (!electives.has(c)) return c;
-      const rest = hasCoverage(c.req!) ? core : core.filter(
+      const rest = core.filter(
         (other) => other.req!.kind === "course" || clauses.indexOf(other) > clauses.indexOf(c),
       );
-      return clause(c.text, c.credits, without(c.req!, new Set(rest.flatMap((r) => reqCodes(r.req!)))));
+      const required = without(c.req!, new Set(rest.flatMap((r) => reqCodes(r.req!))));
+      const choices = core.filter((other) => !rest.includes(other) && other.req!.kind === "oneOf");
+      return clause(c.text, c.credits, choices.reduce((req, choice) => besideChoice(req, choice, offered), required));
     });
+}
+
+/**
+ * "If students take both MSE401H1F and MSE543H1F, one of the courses will be 4th
+ * year core courses and the other course will be a Technical Elective." A
+ * minimum sees both courses but not which row used them. So it either leaves the
+ * core choice out, or counts all of it and asks for that much more.
+ */
+function besideChoice(req: ProgramReq, choice: ProgramClause, offered: Set<string>): ProgramReq {
+  if (req.kind === "oneOf")
+    return { ...req, items: req.items.map((item) => besideChoice(item, choice, offered)) };
+  if (req.kind !== "coverage") return req;
+  const options = reqCodes(choice.req!);
+  const alone = without(req, new Set(options));
+  if (reqCodes(alone).length === req.courses!.length) return req;
+  // An option outside the minimum's list must not reach it through an elective row.
+  if (options.some((code) => offered.has(code) && !req.courses!.includes(code)))
+    throw new Error(`Review ${req.description}`);
+  const both = {
+    ...req,
+    credits: req.credits + choice.credits!,
+    courses: [...new Set([...req.courses!, ...options])],
+    description: `one fewer if you take both ${options.join(" and ")}`,
+  };
+  return { kind: "oneOf", items: [alone, both] };
 }
 
 /**
