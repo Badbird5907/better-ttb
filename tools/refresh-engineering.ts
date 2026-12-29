@@ -637,20 +637,11 @@ function bothTerms(terms: TermChoice[]) {
     throw new Error(`Review annual options: ${list(thesis)}`);
   const { code } = thesis[0]!;
   const options = (term: TermChoice, credits: number, halfThesis: boolean) => {
-    const elsewhere = new Set(terms.find((t) => t !== term)!.rows.map((r) => r.code));
     const rows = term.rows.filter(
       (r) => r.code && r.code !== code && (halfThesis || r.code.slice(0, -2) !== code!.slice(0, -2)),
     );
     const name = `the ${term.term} list, or another approved technical elective`;
-    return pick(
-      [
-        { name, code: undefined, former: [], credits: null },
-        // Use up what only this term offers before what the other term may need.
-        ...rows.filter((r) => !elsewhere.has(r.code)),
-        ...rows.filter((r) => elsewhere.has(r.code)),
-      ],
-      credits > 0.5 ? credits : null,
-    );
+    return pick([{ name, code: undefined, former: [], credits: null }, ...rows], credits > 0.5 ? credits : null);
   };
   const credits = terms[0]!.count * 0.5;
   return clause(
@@ -687,16 +678,13 @@ function linkedRules(line: string, tables: Table[], lists: Electives): ProgramCl
   // ECE: "A minimum of three kernel courses from Group C and one kernel course from Group B"
   if (/^(?:BREADTH|DEPTH) REQUIREMENT/.test(line)) {
     const catalogue = eceCatalogue(tables);
-    // Leave courses that also count as math/science for that rule.
-    const science = new Set(scienceElectives(tables).map((r) => r.code));
     const parts = [
       ...line.matchAll(/(one|two|three) (?:additional )?(kernel )?courses? from (Group [ABC])/g),
     ].map(([, count, kernel, group]) => ({
       credits: numbers[count!]! * 0.5,
       rows: catalogue
         .filter((c) => c.name.startsWith(group!) && (!kernel || /kernel/i.test(c.name)))
-        .flatMap((c) => c.rows)
-        .sort((a, b) => Number(science.has(a.code)) - Number(science.has(b.code))),
+        .flatMap((c) => c.rows),
     }));
     if (parts.length !== 2 || parts.some((p) => !p.rows.length)) throw new Error(`Review ${line}`);
     const items: ProgramReq[] = [
@@ -706,12 +694,7 @@ function linkedRules(line: string, tables: Table[], lists: Electives): ProgramCl
     return [clause(line, parts[0]!.credits + parts[1]!.credits, { kind: "allOf", items })];
   }
   if (/^MATH\/SCIENCE REQUIREMENT: At least one /.test(line)) {
-    // Use a course that fits nowhere else before one that a group also needs.
-    const grouped = new Set(eceCatalogue(tables).flatMap((c) => c.rows.map((r) => r.code)));
-    const rows = scienceElectives(tables).sort(
-      (a, b) => Number(grouped.has(a.code)) - Number(grouped.has(b.code)),
-    );
-    return [listed(line, 0.5, pick(rows, null))];
+    return [listed(line, 0.5, pick(scienceElectives(tables), null))];
   }
   if (/^TECHNICAL ELECTIVE REQUIREMENT: A minimum of three /.test(line)) {
     const rows = eceCatalogue(tables).flatMap((c) => c.rows);
@@ -795,6 +778,40 @@ function reserveCore(sections: ProgramReqSection[], electives: Set<ProgramClause
       );
       return clause(c.text, c.credits, without(c.req!, new Set(rest.flatMap((r) => reqCodes(r.req!)))));
     });
+}
+
+/**
+ * Rows claim completed courses in order, and a choice takes the first option
+ * that fits. Put the courses that the fewest later lists offer first, so that
+ * each row leaves the next ones what they need. `later` has the number of those
+ * lists for each course, and the result adds this requirement's own.
+ */
+function leastSharedFirst(req: ProgramReq, later: Map<string, number>): Map<string, number> {
+  switch (req.kind) {
+    case "allOf":
+      return req.items.reduceRight((uses, item) => leastSharedFirst(item, uses), later);
+    case "oneOf":
+    case "chooseCredits":
+      break;
+    default:
+      return later;
+  }
+  const options = req.kind === "oneOf" ? req.items : req.from;
+  if (req.kind === "oneOf" && options.some((r) => r.kind !== "course" && r.kind !== "text")) {
+    // Only one of these is used, so they don't compete with each other.
+    const branches = options.map((item) => leastSharedFirst(item, later));
+    const names = new Set(branches.flatMap((uses) => [...uses.keys()]));
+    return new Map([...names].map((code) => [code, Math.max(...branches.map((uses) => uses.get(code) ?? 0))]));
+  }
+  // Text has no codes and stays in front.
+  const shared = (option: ProgramReq) => Math.max(0, ...reqCodes(option).map((code) => later.get(code) ?? 0));
+  const limit = req.kind === "chooseCredits" ? req.limit : undefined;
+  // A list with a maximum isn't read in order, and needs the courses under it less.
+  if (!limit) options.sort((a, b) => shared(a) - shared(b));
+  const uses = new Map(later);
+  for (const code of new Set(reqCodes(req)))
+    uses.set(code, (uses.get(code) ?? 0) + (limit?.courses.includes(code) ? 0.5 : 1));
+  return uses;
 }
 
 function hasCoverage(req: ProgramReq): boolean {
@@ -1120,6 +1137,8 @@ function toProgram(a: Attributes): DegreeProgram {
     type === "minor" || type === "certificate"
       ? credential(id, rawHtml, tables, prose)
       : curriculum(id, tables, prose);
+  const choices = sections.flatMap((s) => s.clauses).flatMap((c) => c.req ?? []);
+  leastSharedFirst({ kind: "allOf", items: choices }, new Map());
   const enrolment = [a.field_admission_requirements, a.field_enrolment_requirements]
     .map((field) => field?.value ?? "")
     .filter((text) => plain(text))

@@ -42,6 +42,12 @@ function clause(id: string, start: string, evaluated: ProgramProgress = progress
   throw new Error(`No clause in ${id} starts with ${start}`);
 }
 
+/** The status of each named row when a student has all of these courses. */
+function statuses(id: string, starts: string[], courses: string[]) {
+  const evaluated = progress(id, courses);
+  return starts.map((start) => clause(id, start, evaluated).progress!.status);
+}
+
 /** How far these courses alone take the clause that starts with `start`. */
 function check(id: string, start: string, courses: string[]) {
   return clause(id, start, progress(id, courses)).progress!;
@@ -101,6 +107,13 @@ describe("Engineering course options", () => {
     expect(check("AEESCBASEF", "Four (4)", ["RSM434H1", "RSM412H1"]).earnedCredits).toBe(0.5);
     // Taking a course under any other code still doesn't count.
     expect(check("AECERGLOB", "Choose one of:", ["ANT207H1"]).status).toBe("unmet");
+    // Lists with a minimum from one half: GGR347H1 (formerly JGE347H1), GGR348H1 (formerly JGE348H1).
+    const four = "Four (4) other electives";
+    expect(check("AEMINENR", four, ["GGR347H1", "JGE347H1"]).earnedCredits).toBe(0.5);
+    expect(check("AEMINENR", four, ["GGR348H1", "JGE348H1"]).earnedCredits).toBe(0.5);
+    expect(check("AEMINENR", four, ["GGR347H1", "JGE348H1"]).earnedCredits).toBe(1);
+    // AEMINBIO: "PHL281H1 (formerly PHL281Y1)"
+    expect(check("AEMINBIO", "At least one of: BME440H1", ["PHL281H1", "PHL281Y1"]).earnedCredits).toBe(0.5);
   });
 
   it("checks a choice that mixes full-year and half-year courses", () => {
@@ -286,6 +299,35 @@ describe("Engineering electives", () => {
     };
     expect(rows(technical)).toEqual(["unknown", "unknown", "met", "met", "met", "met"]);
     expect(rows(["PHL275H1", "APS360H1"])).toEqual(["unknown", "unknown", "met", "unmet", "unmet", "unmet"]);
+  });
+
+  // Each has a course that an earlier choice and a later list both offer, and enough others to
+  // meet both. `last` is a course that only the later list can use.
+  it.each([
+    // "Technical Elective (Choose One)" in Year 3, then three a term in Year 4 from lists that repeat APS360H1.
+    ["AEINDBASC", "MIE451H1", ["CSC384H1", "MIE345H1", "MIE368H1", "MIE354H1", "MIE469H1", "APS360H1", "MIE369H1"],
+      ["Technical Elective (Choose One): APS360H1, CSC384H1", "Technical Elective (Choose One): APS360H1, MIE345H1"],
+      "Fall: Technical Electives (Choose Three)"],
+    // CHE566H1 is one of three options in Year 3 and a technical elective.
+    ["AEESCBASEJ", "MIE407H1", ["CIV375H1", "CHE566H1", "CHE568H1"], ["One of: CHE566H1"], "Three (3) Technical Electives"],
+    // ESC384H1 is also in Group A. MAT334H1, taken in place of MAT389H1, isn't.
+    ["AEESCBASEP", "PHY484H1",
+      ["MAT334H1", "ESC384H1", "MAT301H1", "PHY392H1", "APS360H1", "PHY454H1", "ESS452H1", "ESS445H1", "PHY427H1"],
+      ["At least one of: ESC384H1", "Three (3) Group A Electives", "Three (3) Electives from Group B"],
+      "Two (2) Electives from Groups A or B"],
+    // MIE304H1 is a foundational course and an introductory elective.
+    ["AEMINADVM", "CHE562H1", ["MSE351H1", "MIE564H1", "TEP234H1", "MIE304H1", "MIE368H1"],
+      ["Choose one (1) of the following foundational", "Choose one (1) of the following focused", "Choose one of the following business"],
+      "Three (3) other electives"],
+    // ECE448H1 is a math/science course and in Group C, which only the last rule uses. BME331H1 is
+    // a math/science course that the depth rule needs for Group B.
+    ["AEELEBASC", "ECE467H1",
+      ["ECE314H1", "ECE313H1", "ECE331H1", "ECE316H1", "ECE320H1", "ECE424H1", "BME331H1", "ECE381H1", "ECE448H1", "ECE412H1", "ECE444H1"],
+      ["BREADTH", "MATH/SCIENCE", "DEPTH"], "TECHNICAL ELECTIVE"],
+  ])("leaves a later %s row the courses it needs", (id, last, courses, earlier, later) => {
+    const met = earlier.map(() => "met");
+    expect(statuses(id, [...earlier, later], [...courses, last])).toEqual([...met, "met"]);
+    expect(statuses(id, [...earlier, later], courses)).toEqual([...met, "partial"]);
   });
 
   it("judges level and group minimums over the electives already counted", () => {
