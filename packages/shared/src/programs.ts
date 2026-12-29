@@ -809,7 +809,7 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
   };
   /** Consumes `[at the] <level phrase>` at the current position, if present. */
   const takeLevel = (): boolean => {
-    const lead = rest.slice(len).match(/^(?:\s*,?\s*(?:at|on)\s+(or\s+above\s+)?(?:the\s+)?|\s*)/i)!;
+    const lead = rest.slice(len).match(/^(?:\s*,?\s*(?:at|on)\s+(or\s+above\s+)?(?:the\s+)?|\s*-?\s*)/i)!;
     const after = rest.slice(len + lead[0].length);
     const match = matchLevels(after);
     // "200-300 pages": a bare number needs a subject on either side.
@@ -830,8 +830,12 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
   } else if (takeLevel()) {
     // "300+ level ECO courses", "300+ level courses in ECO".
     matched = true;
-    const gap = rest.slice(len).match(/^\s+(?:courses?\s+(?:in|from)\s+|from\s+(?=[A-Z]{3}\s+courses?\b))?/i)?.[0] ?? "";
-    const list = gap ? matchSubjects(rest.slice(len + gap.length)) : null;
+    const gap = rest.slice(len)
+      .match(/^\s+(?:courses?\s+(?:in|from)\s+|in\s+(?=[A-Z]{3}\b)|from\s+(?=[A-Z]{3}\s+courses?\b))?/i)?.[0] ?? "";
+    const found = gap ? matchSubjects(rest.slice(len + gap.length)) : null;
+    // "at the 200 level in FRE taught in French" is more than a subject.
+    const after = rest.slice(len + gap.length + (found?.ends.at(-1) ?? 0));
+    const list = /^\s+in\s/i.test(gap) && !COURSES_RE.test(after) && !SUBJECTS_END_RE.test(after) ? null : found;
     // In "300-level PHY/CHM 400-level" the second level has its own subject.
     const own = list && /^\s*(?:at\s+the\s+)?[1-9]00/.test(rest.slice(len + gap.length + list.ends.at(-1)!));
     const count = list ? list.subjects.length - (own ? 1 : 0) : 0;
@@ -1477,7 +1481,8 @@ class ReqParser {
       const start = this.pos;
       const part = this.parseList(optionMode);
       if (this.pos === start) this.next();
-      if (isSubset) markAsSubset(part);
+      // "The program must include: A and 3.0 credits of B" has no amount before it.
+      if (isSubset && parts.some((item) => item.kind !== "text")) markAsSubset(part);
       parts.push(part);
     }
 
