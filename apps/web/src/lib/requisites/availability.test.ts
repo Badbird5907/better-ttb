@@ -57,4 +57,20 @@ describe("splitOptions", () => {
     };
     expect(splitOptions(group, null, {}).folded).toEqual([]);
   });
+
+  it("folds a counted group only while enough options remain", () => {
+    const pick = (...codes: string[]): GroupNode => ({
+      type: "nOf",
+      n: 2,
+      children: codes.map((code) => ({ type: "course", code })),
+    });
+    expect(outline(splitOptions(pick("XXX100H5", "AAA100H1"), graph, {}))).toEqual({
+      shown: ["XXX100H5", "AAA100H1"],
+      folded: [],
+    });
+    expect(outline(splitOptions(pick("XXX100H5", "AAA100H1", "BBB100H1"), graph, {}))).toEqual({
+      shown: ["AAA100H1", "BBB100H1"],
+      folded: ["XXX100H5"],
+    });
+  });
 });

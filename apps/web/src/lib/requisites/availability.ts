@@ -23,8 +23,9 @@ export function splitOptions(
     (isUnavailable(child, graph, completed) ? folded : shown).push(child);
   }
 
-  // Folding every option would leave an empty group.
-  return shown.length > 0 ? { shown, folded } : { shown: folded, folded: [] };
+  // With too few options left to meet the group, the unavailable ones matter.
+  const needed = group.type === "nOf" ? group.n : 1;
+  return shown.length >= needed ? { shown, folded } : { shown: group.children, folded: [] };
 }
 
 function isUnavailable(
