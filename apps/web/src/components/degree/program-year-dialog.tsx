@@ -96,8 +96,8 @@ export function ProgramYearDialog({
             </>
           ) : (
             <>
-              We couldn’t find {program.code} in the {calendarLabel(year)} calendar.
-              Check the program code and year in <DegreeExplorerLink />.
+              We couldn’t find {program.code ?? program.name} in the {calendarLabel(year)} calendar.
+              Check the program{program.code && " code"} and year in <DegreeExplorerLink />.
             </>
           )}
         </div>

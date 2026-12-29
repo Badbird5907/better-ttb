@@ -15,7 +15,7 @@ import {
   programInYear,
   type CalendarYear,
   type CatalogKey,
-  isEngineeringProgram,
+  programCatalogKey,
 } from "./calendar";
 
 interface ArchiveEntry {
@@ -77,7 +77,6 @@ const CATALOG_KEYS: readonly CatalogKey[] = [...CALENDAR_YEARS, "engineering"];
 
 async function fetchCatalog(year: CatalogKey): Promise<Catalog> {
   if (!CATALOG_KEYS.includes(year)) throw new Error("Unsupported calendar year");
-  const current = year === CURRENT_CALENDAR || year === "engineering";
   const response = await fetch(year === CURRENT_CALENDAR ? "/programs.json" : `/programs/${year}.json`);
   if (!response.ok) throw new Error(`Calendar request failed (${response.status})`);
   const data = (await response.json()) as
@@ -85,12 +84,16 @@ async function fetchCatalog(year: CatalogKey): Promise<Catalog> {
   if (!Array.isArray(data?.programs) || !data.programs.length) {
     throw new Error("Invalid program catalogue");
   }
-  if (current && "version" in data && data.version === 1 &&
-      data.programs.every((p) => isEngineeringProgram(p.id) === (year === "engineering"))) {
-    return data;
+  // A past year may also be a copy of the programs.json it was served from.
+  if ("version" in data && data.version === 1) {
+    const edition = CALENDAR_YEARS.find((known) => known === year);
+    const programs = edition
+      ? data.programs.map((p) => ({ ...p, id: programInYear(p.id, edition) }))
+      : data.programs;
+    if (programs.every((p) => programCatalogKey(p.id) === year)) return { ...data, programs };
   }
   if (
-    !current &&
+    year !== CURRENT_CALENDAR &&
     "year" in data &&
     data.year === year &&
     /^https:\/\/artsci\.calendar\.utoronto\.ca\/[^#]+\.pdf$/i.test(data.source)
