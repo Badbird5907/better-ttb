@@ -78,7 +78,7 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
         } else if (note.kind === "alternative") alternatives.push(note.rule);
         else mandatory.push(note.rule);
       }
-      root = withClauses(root, "or", notes.alternatives, alternatives);
+      root = withAlternatives(root, notes.alternatives, alternatives);
       root = withClauses(root, "and", [...notes.mandatory, ...possible], mandatory);
       if (root && notes.alongside.size) root = alongsideOptions(root, notes.alongside);
       if (root && exempt) root = { type: "or", children: [{ ...root, exceptFaculties }] };
@@ -107,7 +107,21 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
   };
 }
 
-function withClauses(root: ReqNode | null, type: "and" | "or", clauses: string[], rules: ReqNode[]): ReqNode | null {
+/** A substitute course can replace a named inclusion without waiving the total. */
+function withAlternatives(root: ReqNode | null, alternatives: string[], rules: ReqNode[]): ReqNode | null {
+  if (root?.type === "and" && root.children.length === 2 && alternatives.length &&
+      alternatives.every((note) => /^other courses may meet the prerequisite\b/i.test(note))) {
+    const [total, named] = root.children;
+    if (total?.type === "credits" && total.includes && named &&
+        (named.type === "course" || (named.type === "or" && named.children.every((child) => child.type === "course")))) {
+      root = { ...root, children: [total, withClauses(named, "or", alternatives)!] };
+      return withClauses(root, "or", [], rules);
+    }
+  }
+  return withClauses(root, "or", alternatives, rules);
+}
+
+function withClauses(root: ReqNode | null, type: "and" | "or", clauses: string[], rules: ReqNode[] = []): ReqNode | null {
   if (!clauses.length && !rules.length) return root;
   const items = [...new Set(clauses)].map((text): ReqNode => ({ type: "text", text }));
   items.push(...rules);
@@ -199,6 +213,14 @@ const APPROVER = /^(?:(?:with|by|the) )?(?:[\w’'-]+ ){0,3}(?:instructor|chair|
 function prose(text: string): ReqNode {
   const projects = text.match(SHARED_INSTRUCTOR)?.[1]?.match(new RegExp(CODE, "g"));
   if (projects) return { type: "text", text, condition: "review", ifTaken: projects };
+  // The offering-specific check keeps the audience and the judgement of relevance.
+  const pertinent = text.match(/^[Aa]ny pertinent ([A-Z]{3} course at the \d00\+? level)\.?$/);
+  if (pertinent) {
+    return { type: "and", children: [
+      { type: "credits", raw: "one " + pertinent[1] },
+      { type: "text", text, condition: "review" },
+    ] };
+  }
   const concurrent = text.match(CONCURRENT_PERMISSION);
   if (concurrent) {
     const concurrentWith = parseRequisite(concurrent[1]).root;

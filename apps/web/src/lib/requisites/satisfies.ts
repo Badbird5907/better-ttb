@@ -171,7 +171,8 @@ function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: 
   const alone = progress(used);
   // Without "additional", the calendar does not say if a course counts for both.
   if (!additional) return alone === status ? status : "unknown";
-  if (alone !== "met") return alone;
+  // A focus may need review even though the combined minimum is impossible.
+  if (alone === "unmet") return alone;
 
   for (const rule of besides) {
     if (rule.type !== "credits") continue;
@@ -179,7 +180,7 @@ function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: 
     // "10.0 credits, INS201Y1, plus 2.0 additional INS credits" may mean 10.0 or 12.0 in all.
     if (total !== "met") return besides.every(({ type }) => type === "credits") ? total : "unknown";
   }
-  return "met";
+  return alone;
 }
 
 /** The completed courses that `node` needs, taking met options first and then the lowest `cost`. */

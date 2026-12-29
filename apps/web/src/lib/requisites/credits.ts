@@ -128,13 +128,14 @@ const CAMPUS_FIELDS: Record<string, Record<string, string>> = {
     "art history": "VPH", "arts management": "VPA", "city studies": "CIT",
     "classical studies": "CLA", "economics for management studies": "MGE",
     "environmental science": "EES", "global asia studies": "GAS", "health studies": "HLT",
+    "environmental studies": "EST", management: "MGA",
     "human geography": "GGR", music: "MUZ", psycholinguistics: "PLI", "studio art": "VPS",
     "women's studies": "WST",
   },
 };
 // A subfield or qualification can limit a pool without proving membership.
 const OPEN_FIELDS = [
-  "AMP", "engineering", "management", "asian history", "environmental studies", "creative writing",
+  "AMP", "engineering", "asian history", "creative writing",
   "physiology", "socio-cultural anthropology", "africa and asia area HIS", "performance",
   "department of arts, culture and media", "anthropology group [A-Z]: [a-z ]+, [a-z ]+, and [a-z ]+",
   "another field that [^.;)\\]]+", "other humanities and social sciences",
@@ -179,7 +180,7 @@ function readFields(text: string, amount: CreditAmount): number {
   // Do not narrow a longer list to the first field we recognize.
   const rest = text.slice(end);
   if (/^,\s*(?:and\/or\s+)?[A-Z][a-z]/.test(rest)) return 0;
-  if (!AMOUNT_END.test(rest) && !/^ (?:courses?|credits?|half|at|with|\()/i.test(rest)) return 0;
+  if (!AMOUNT_END.test(rest) && !/^ (?:courses?|credits?|half|at|with|in the appropriate sub-field|\()/i.test(rest)) return 0;
   amount.fields = { names: fields, codes };
   amount.pool.subjects = [...codes, ...fields.flatMap((field) => fieldSubjects(field))];
   amount.openSubjects = true;
@@ -239,6 +240,36 @@ const DESCRIBED_COURSE = new RegExp(
     `|any (\\d00)-level or higher [a-z ]+ course or [a-z ]+ course \\(e\\.g\\.,? ${CODE_LIST}\\))`,
   "i",
 );
+
+// A level or count can rule a transcript out even when the group, subject
+// matter or list of electives must still be checked by the department.
+function describedMinimum(text: string): CreditAmount | null {
+  const electives = text.match(/^(?:students taking capstone must have successfully completed )?(\d+) (?:additional )?technical elective courses?\b/i);
+  if (electives) {
+    const length = electives[0].length;
+    return {
+      credits: Number(electives[1]), countCourses: true, pool: {}, complete: false,
+      additional: ADDITIONAL.test(electives[0]), length, unitEnd: length,
+    };
+  }
+
+  const group = text.match(/^(?:an additional )?(\d+\.\d+) [a-z ]+ core group (?=\d00)/i);
+  const lead = group ?? text.match(/^(?:a |any |other |the required )?(?=\d00)/i);
+  if (!lead) return null;
+  const pool: CreditPool = {};
+  let length = readPool(text.slice(lead[0].length), pool, lead[0].length);
+  if (!length) return null;
+  const unit = text.slice(length).match(/^ (?:[a-z]+ ){0,2}(?:courses?|coursework)\b/i);
+  if (!unit) return null;
+  length += unit[0].length;
+  const grade = text.slice(length).match(/^ with a minimum grade of A-(?= |[.,;]|$)/i);
+  if (grade) length += grade[0].length;
+  return {
+    credits: group ? Number(group[1]) : 1, countCourses: !group, pool, complete: false,
+    additional: !!group && ADDITIONAL.test(group[0]), length, unitEnd: length,
+    ...(grade ? { minGrade: 80 } : {}),
+  };
+}
 
 /** "Two HPS courses", "one other B-level course in Mathematics", "one half course". */
 function matchCourseCount(text: string): CreditAmount | null {
@@ -333,7 +364,7 @@ export function matchCredits(text: string, nested = false): CreditAmount | null 
     return amount;
   }
   const head = text.match(HEAD);
-  if (!head) return matchCourseCount(text);
+  if (!head) return matchCourseCount(text) ?? describedMinimum(text);
 
   const [, lead, maximum, first, second] = head;
   const number = Number(first);
@@ -347,7 +378,7 @@ export function matchCredits(text: string, nested = false): CreditAmount | null 
     unitEnd: 0,
     length: head[0].length,
   };
-  if (!number || !readUnit(text, amount, nested ? NESTED_UNIT : UNIT)) return null;
+  if (!number || !readUnit(text, amount, nested ? NESTED_UNIT : UNIT)) return describedMinimum(text);
   if (/courses$/i.test(text.slice(0, amount.length)) && /^ completed/i.test(text.slice(amount.length))) amount.countCourses = true;
   finishAmount(text, amount);
   return amount;
@@ -443,7 +474,9 @@ function readUnit(text: string, amount: CreditAmount, unit: RegExp): boolean {
 function readQualifier(text: string, amount: CreditAmount): number {
   const rest = text.slice(amount.length);
   // A qualification can leave the field open but not erase a printed level.
-  const qualification = rest.match(/^ (?:in advanced laboratory or research courses in Psychology|Linguistics(?:\/Literature\/Second Language Learning)?)(?= at the [1-4]00)/i);
+  const qualification = rest.match(/^ that count towards? the [a-z ,()]+ programs of study\b/i)
+    ?? rest.match(/^ in the appropriate sub-field(?: \([a-z ]+\))?/i)
+    ?? rest.match(/^ (?:in advanced laboratory or research courses in Psychology|Linguistics(?:\/Literature\/Second Language Learning)?)(?= at the [1-4]00)/i);
   if (qualification) {
     amount.complete = false;
     return qualification[0].length;
@@ -793,6 +826,8 @@ export function coversBoth(
   weights?: CreditWeights,
 ): CreditProgress["status"] {
   const amounts = [first, second].map((node) => creditRule(node.raw)?.amounts[0]);
+  // A number of courses cannot be added to a number of credits.
+  if (amounts.some((amount) => amount?.countCourses)) return "unknown";
   const needed = amounts.reduce((sum, amount) => sum + (amount?.credits ?? 0), 0);
   const checks = amounts.flatMap((amount, i) =>
     amount ? [eligibility(amount, i === 0 ? first : second, weights, completed)] : [],

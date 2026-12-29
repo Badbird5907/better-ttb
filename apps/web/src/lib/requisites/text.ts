@@ -130,6 +130,7 @@ const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken
 /** Expand omitted units and shared qualifiers before splitting alternatives. */
 function expandCreditUnits(text: string): string {
   return text
+    .replace(/(\d+) technical elective courses(?= plus )/gi, "$1 additional technical elective courses")
     .replace(/\bcredtis\b/gi, "credits")
     .replace(/\b(\d+\.\d+) including\b/gi, "$1 credits including")
     .replace(/\b([A-Z]{3}) (\d00-level) or \1 (\d00-level) course\b/g, "$1 $2 or $3 course")
