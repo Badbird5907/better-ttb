@@ -448,10 +448,13 @@ interface RawBlock {
   list: ListKind | null;
   /** 1-based position within a decimal list. */
   ordinal: number | null;
+  /** 1-based position of the table this row came from. */
+  table?: number;
+  /** Text set straight into a wrapper instead of a paragraph. */
+  loose?: boolean;
 }
 
-const BLOCK_TAG_RE = /<(p|ol|ul|div|h[1-6]|table)\b([^>]*)>/gi;
-const LIST_ITEM_RE = /<li\b[^>]*>/gi;
+const BLOCK_TAG_RE = /<(p|ol|ul|table)\b([^>]*)>/gi;
 
 function listKindFromAttrs(tag: string, attrs: string): ListKind {
   if (tag === "ul") return "bullet";
@@ -460,63 +463,70 @@ function listKindFromAttrs(tag: string, attrs: string): ListKind {
     : "decimal";
 }
 
-function extractListItems(inner: string): string[] {
+/** Contents of each `tags` element in a fragment, e.g. "li" or "td|th". */
+function extractElements(inner: string, tags: string): string[] {
   const items: string[] = [];
-  LIST_ITEM_RE.lastIndex = 0;
+  const openRe = new RegExp(`<(${tags})\\b[^>]*>`, "gi");
   let match: RegExpExecArray | null;
 
-  while ((match = LIST_ITEM_RE.exec(inner)) !== null) {
+  while ((match = openRe.exec(inner)) !== null) {
     const start = match.index + match[0].length;
-    const end = findBlockEnd(inner, "li", start);
+    const end = findBlockEnd(inner, match[1]!, start);
     items.push(inner.slice(start, end));
-    LIST_ITEM_RE.lastIndex = Math.max(end, start);
+    openRe.lastIndex = Math.max(end, start);
   }
 
   return items;
 }
 
-/** Splits requirement HTML into ordered paragraph / list-item blocks. */
+/** Text a page sets straight into its wrappers, between paragraphs and lists. */
+function looseBlocks(html: string): RawBlock[] {
+  return html
+    // A heading tag only introduces the rows below it.
+    .replace(/<(h[1-6])\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .split(/<\/?div\b[^>]*>/i)
+    .filter((piece) => /[\p{L}\p{N}]/u.test(htmlToText(piece)))
+    .map((piece) => ({ html: piece, list: null, ordinal: null, loose: true }));
+}
+
+/** Splits requirement HTML into ordered paragraph / list-item / table-row blocks. */
 function extractBlocks(html: string): RawBlock[] {
   const blocks: RawBlock[] = [];
+  let tables = 0;
+  let done = 0;
   BLOCK_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
 
+  // Wrappers such as div are not matched, so the search descends into them.
   while ((match = BLOCK_TAG_RE.exec(html)) !== null) {
     const tag = (match[1] ?? "").toLowerCase();
     const attrs = match[2] ?? "";
     const start = match.index + match[0].length;
     const end = findBlockEnd(html, tag, start);
     const inner = html.slice(start, end);
-
-    if (tag === "ol" || tag === "ul") {
-      const kind = listKindFromAttrs(tag, attrs);
-      let ordinal = 0;
-      for (const item of extractListItems(inner)) {
-        ordinal += 1;
-        blocks.push({
-          html: item,
-          list: kind,
-          ordinal: kind === "decimal" ? ordinal : null,
-        });
-      }
-      BLOCK_TAG_RE.lastIndex = Math.max(end, start);
-      continue;
-    }
+    blocks.push(...looseBlocks(html.slice(done, match.index)));
+    done = Math.max(end, start);
+    BLOCK_TAG_RE.lastIndex = done;
 
     if (tag === "p") {
       blocks.push({ html: inner, list: null, ordinal: null });
-      BLOCK_TAG_RE.lastIndex = Math.max(end, start);
-      continue;
+    } else if (tag === "table") {
+      tables += 1;
+      for (const row of extractElements(inner, "tr")) {
+        const cells = extractElements(row, "td|th").filter((cell) => htmlToText(cell));
+        blocks.push({ html: cells.join(": "), list: null, ordinal: null, table: tables });
+      }
+    } else {
+      const kind = listKindFromAttrs(tag, attrs);
+      for (const [i, item] of extractElements(inner, "li").entries()) {
+        blocks.push({ html: item, list: kind, ordinal: kind === "decimal" ? i + 1 : null });
+      }
     }
-
-    // div / heading / table wrappers: descend so nested paragraphs are found.
   }
 
-  if (blocks.length === 0 && html.trim().length > 0) {
-    blocks.push({ html, list: null, ordinal: null });
-  }
-
-  return blocks;
+  // A page without any paragraph or list is one block.
+  if (blocks.length === 0) return html.trim() ? [{ html, list: null, ordinal: null }] : [];
+  return [...blocks, ...looseBlocks(html.slice(done))];
 }
 
 const NUMBER_PREFIX_RE = /^\s*(?:<[^>]+>\s*)*(\d{1,2}[a-z]?)[.)]\s/;
@@ -1588,9 +1598,12 @@ export function parseCompletionRequirements(
   let noteList = false;
   let referenceSection = false;
 
-  for (const block of blocks) {
-    const lines =
-      block.list === null ? splitParagraphLines(block.html) : [block.html];
+  const tableRows = new Map<ProgramClause, number>();
+
+  for (const [position, block] of blocks.entries()) {
+    const lines = block.list === null && !block.table
+      ? splitParagraphLines(block.html)
+      : [block.html];
 
     for (const lineHtml of lines) {
       blockIndex += 1;
@@ -1651,7 +1664,7 @@ export function parseCompletionRequirements(
         // Keep a standalone total as a note in its original slot. This keeps
         // persisted section.clause keys stable and avoids claiming courses
         // for program-wide level minimums a second time.
-        const plain = normalized.match(/^(\d+(?:\.\d+)?)\s*credits?\b(?:\s*,?\s*including\b.*|\s*\(total\)|\s*specified as follows)?[.:]?$/i);
+        const plain = normalized.match(/^(\d+(?:\.\d+)?)\s*credits?\b(?:\s*,?\s*including\b.*|\s*\(total\)|\s*specified as follows|\s*are required)?[.:]?$/i);
         if (plain && courses.length === 0 && (blocks.length > 1 || lines.length > 1)) {
           totalCredits = Number(plain[1]);
           summary = true;
@@ -1697,6 +1710,18 @@ export function parseCompletionRequirements(
         }
       }
 
+      // "Economics: 7.0 credits" loose above a numbered list names its section.
+      const part = block.loose && blocks[position + 1]?.ordinal === 1 &&
+        text.match(/^([^:()\d]{1,60}):\s*(\d+(?:\.\d+)?) credits?\b\.?(.*)$/i);
+      if (part && !courses.length) {
+        current = { label: part[1]!, credits: Number(part[2]), clauses: [] };
+        sections.push(current);
+        if (!part[3]) continue;
+        // What the credits must include stays a row for the student to check.
+        text = text.slice(part[1]!.length + 1).trim();
+        levelMinimum = true;
+      }
+
       // Section headers.
       if (block.list === null) {
         const header = text.match(SECTION_HEADER_RE);
@@ -1736,14 +1761,16 @@ export function parseCompletionRequirements(
         : manual ? { kind: "text", text } : reparseClause(text);
 
       bulletCount = 0;
-      ensureSection().clauses.push({
+      const clause: ProgramClause = {
         index,
         text,
         req,
         credits: req && !manual ? creditsForClause(req, text) : null,
         courses: req && !manual ? withCompletedCodes(courses, text) : courses,
         advisory,
-      });
+      };
+      ensureSection().clauses.push(clause);
+      if (block.table) tableRows.set(clause, block.table);
     }
   }
 
@@ -1797,6 +1824,7 @@ export function parseCompletionRequirements(
       }
     }
   }
+  resolveTables(clauses, tableRows);
   resolveReferences(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
@@ -1816,6 +1844,47 @@ function markAsReference(clause: ProgramClause): void {
   clause.advisory = true;
   clause.credits = null;
   clause.req = null;
+}
+
+/**
+ * "At least 0.5 credit at the A- or B-level, from the list of electives in
+ * Table 1 below". A grading note that applies to every course may follow.
+ */
+const TABLE_CHOICE_RE =
+  /^(?:at least )?(\d+(?:\.\d+)?) credits?(?: at the ([^.,;:]+)-level)?,? from [^.,;:]*\btable (\d+)(?: below)?\s*\.?(?:\s*note: .*\bCR\/NCR\b.*)?$/i;
+
+/**
+ * A clause can pick from a table elsewhere on the page. Its rows are then the
+ * options of that clause and not requirements of their own.
+ */
+function resolveTables(clauses: ProgramClause[], tableRows: Map<ProgramClause, number>): void {
+  const referenced = new Set<number>();
+  for (const clause of clauses) {
+    if (clause.advisory || tableRows.has(clause)) continue;
+    for (const match of clause.text.matchAll(/\btable (\d+)/gi)) referenced.add(Number(match[1]));
+
+    const choice = clause.text.match(TABLE_CHOICE_RE);
+    if (!choice) continue;
+    const rows = [...tableRows].filter(([, table]) => table === Number(choice[3])).map(([row]) => row);
+    // Every level the clause names needs its own row, "B-level: AFSB51H3, ...".
+    const levels = choice[2]?.split(/-? or |, ?/i).map((level) => `${level}-level:`.toLowerCase());
+    const picked = levels
+      ? rows.filter((row) => levels.some((level) => row.text.toLowerCase().startsWith(level)))
+      : rows;
+    if (picked.length < (levels?.length ?? 1)) continue;
+
+    clause.credits = Number(choice[1]);
+    clause.courses = [...new Set(picked.flatMap((row) => row.courses))];
+    clause.req = {
+      kind: "chooseCredits",
+      credits: clause.credits,
+      from: dedupe(picked.flatMap((row) => {
+        const options = normalizeCourseCodes(row.text.replace(/^[^:]*:\s*/, ""));
+        return flattenOptions(new ReqParser(tokenize(options)).parseSequence(true));
+      })),
+    };
+  }
+  for (const [row, table] of tableRows) if (referenced.has(table)) markAsReference(row);
 }
 
 /**
