@@ -79,8 +79,8 @@ function evaluatePassed(
       if (first?.type !== "course" || second?.type !== "course") return "unknown";
       const a = completed[first.code];
       const b = completed[second.code];
-      if (a == null || b == null) return "unknown";
-      return (a + b) / 2 >= node.minAverage ? "met" : "unmet";
+      if (((a ?? 100) + (b ?? 100)) / 2 < node.minAverage) return "unmet";
+      return a == null || b == null ? "unknown" : "met";
     }
 
     if (childStatuses.some((status) => status === "unmet")) {
