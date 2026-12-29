@@ -478,6 +478,27 @@ describe("rules for different students", () => {
     expect(status(raw, "FSC302H5")).toBe("unmet");
   });
 
+  it("asks everyone for FSC407H5's application, not only capstone students", () => {
+    const raw =
+      "<p>(FSC239Y5 and FSC302H5) or Permission of Instructor.</p> <p>Students seeking to use FSC407H5 as their capstone placement must have:</p> <ul> <li>Completion of FSC302H5</li> <li>Completion of (ANT407H5 or BIO259H5 or FSC341H5)</li> </ul> <p>Course Application is required. See the Forensic Science Program website for details.</p>";
+    const result = parseRequisite(raw, { courseCode: "FSC407H5", kind: "prereq" });
+    expect(outline(result.root)).toBe(
+      "all(any(all(FSC239Y5, FSC302H5), text[Permission of Instructor.]), " +
+        "any(all(FSC302H5, any(ANT407H5, BIO259H5, FSC341H5)), text[Only needed by students seeking to use FSC407H5 as their capstone placement]), " +
+        "text[Course Application is required.])",
+    );
+    // Everything but the application can be met.
+    expect(status(raw, "FSC239Y5 FSC302H5 BIO259H5")).toBe("unknown");
+  });
+
+  it("starts EDS325H5's advice as a sentence of its own", () => {
+    const raw =
+      "Open to all students, but the completion of EDS100H5 or other EDS courses or experience that has directly supported an understanding of teaching and learning are recommended but not required.";
+    const result = parseRequisite(raw, { courseCode: "EDS325H5", kind: "recprep" });
+    expect(result.notes[0]).toMatch(/^The completion of EDS100H5 or other EDS courses/);
+    expect(result.root).toBeNull();
+  });
+
   it("does not read an ordinary heading as a group of students", () => {
     expect(tree("Prerequisite: CSC108H1, MAT135H1")).toBe("all(CSC108H1, MAT135H1)");
   });
