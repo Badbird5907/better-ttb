@@ -212,10 +212,19 @@ describe("text at the start of a clause", () => {
   });
 
   it("is skipped when it is only a label", () => {
-    for (const label of ["Capstone Course", "Year 1 (2 courses)", "Up to 1.0 credit"]) {
+    for (const label of ["Capstone Course", "Year 4 (one half course)", "Up to 1.0 credit"]) {
       expect(statusOf(clause(`${label}: ENV411H1`, all(text(label), "ENV411H1"), 0.5), "ENV411H1"))
         .toBe("met");
     }
+  });
+
+  it("is enough once the courses beside it reach the amount (ERMAJ0728)", () => {
+    const literature = clause(
+      "1.0 ENG credits from ENG215H5 or ENG252Y5 or ENG255H5",
+      all(text("1.0 ENG credits from"), either("ENG215H5", "ENG252Y5", "ENG255H5")),
+    );
+    expect(statusOf(literature, "ENG215H5")).toBe("partial");
+    expect(statusOf(literature, "ENG252Y5")).toBe("met");
   });
 });
 
@@ -250,6 +259,11 @@ describe("courses worth something other than 0.5 or 1.0", () => {
     const core = clause("BIOB10H3 and BIOB90H3 (0.0 credit)", all("BIOB10H3", "BIOB90H3"), 0.5);
     expect(statusOf(core, "BIOB10H3")).toBe("partial");
     expect(statusOf(core, "BIOB10H3 BIOB90H3=0")).toBe("met");
+    // The same as a row of its own, whether or not the row says 0.0 credits.
+    for (const credits of [0, null]) {
+      expect(evaluate(program(null, clause("BIOB90H3", "BIOB90H3", credits)), "BIOB90H3=0").rows[0])
+        .toMatchObject({ status: "met", earnedCredits: 0 });
+    }
   });
 });
 

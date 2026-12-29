@@ -2277,6 +2277,10 @@ interface ClaimState {
   claimed: string[];
   /** Credits this clause has claimed so far. */
   earned: number;
+  /** How many of those come from half of an "A and B" option. */
+  unfinished: number;
+  /** The same for a half with prose in it: "X Title or Y" can reach us as a pair. */
+  unclear: number;
 }
 
 interface Claim {
@@ -2312,7 +2316,9 @@ function claimMatches(
   cap: number | null,
   assignments?: Map<ProgramReq, string[]>,
 ): Claim {
-  const state: ClaimState = { available, claimed: [], earned: 0, assignments };
+  const state: ClaimState = {
+    available, claimed: [], earned: 0, unfinished: 0, unclear: 0, assignments,
+  };
   const status = claimReq(req, state, completed, cap);
   return { claimed: state.claimed, earned: state.earned, status };
 }
@@ -2324,6 +2330,8 @@ function forkState(state: ClaimState): ClaimState {
     available: new Set(state.available),
     claimed: [],
     earned: state.earned,
+    unfinished: state.unfinished,
+    unclear: state.unclear,
   };
 }
 
@@ -2334,6 +2342,8 @@ function keepTrial(state: ClaimState, trial: ClaimState): void {
     for (const [option, codes] of trial.assignments) state.assignments.set(option, codes);
   }
   state.earned = trial.earned;
+  state.unfinished = trial.unfinished;
+  state.unclear = trial.unclear;
 }
 
 function takeCourse(
@@ -2401,17 +2411,20 @@ function claimReq(
       if (node.credits <= 0) return "unknown";
       const need = round2(node.credits - creditsOf(inside, completed));
       const limit = Math.min(cap ?? Infinity, round2(start + need));
-      let unfinished = 0;
-      let unclear = 0;
+      const before = { unfinished: state.unfinished, unclear: state.unclear };
       if (node.minimums || node.limit) {
         claimConstrainedChoice(node, state, completed, limit, inside);
       } else {
-        ({ unfinished, unclear } = claimOptions(node, state, completed, limit));
+        claimOptions(node, state, completed, limit);
       }
       state.earned = Math.min(state.earned, round2(start + Math.max(0, need)));
-      const finished = round2(state.earned - start - unfinished);
-      if (finished - unclear >= need) return "met";
-      if (finished >= need) return "unknown";
+      const earned = round2(state.earned - start);
+      const unfinished = Math.min(earned, round2(state.unfinished - before.unfinished));
+      const unclear = Math.min(round2(earned - unfinished), round2(state.unclear - before.unclear));
+      state.unfinished = round2(before.unfinished + unfinished);
+      state.unclear = round2(before.unclear + unclear);
+      if (round2(earned - unfinished - unclear) >= need) return "met";
+      if (round2(earned - unfinished) >= need) return "unknown";
       if (state.earned > start || inside.length > 0) return "partial";
       return isOpenEnded(node) ? "unknown" : "unmet";
     }
@@ -2444,18 +2457,41 @@ function claimReq(
   }
 }
 
-/** A lead text is a label, unless it holds the amount: "6.5 additional PRT credits". */
-function isLabel(item: ProgramReq): boolean {
-  return item.kind === "text" &&
-    !/(?<![\d.]|\bup to )\d+(?:\.\d+)?\s*(?:[^.\d]*\s)?credits?\b/i.test(normalizeCreditUnits(item.text));
+/** "6.5 additional PRT", "Four", "1.0-1.5": an amount that is not a maximum, then its unit. */
+const STATED_AMOUNT_RE = new RegExp(
+  "(?<![\\d.]|\\b(?:up to|only|at most|maximum of|(?:more|fewer|less) than) (?:an? )?)" +
+    `(\\d{1,2}(?:\\.\\d+)?|\\b(?:${NUMBER_WORDS.join("|")}))(?![\\d.]|(?:st|nd|rd|th)\\b)` +
+    "(?:\\s*(?:to|or|[-–])\\s*\\d+(?:\\.\\d+)?)?[\\s-]*(?:(?:[^.\\d():;]|[1-9]00)*?[\\s-])??" +
+    "(credits?|F\\.?C\\.?E\\.?(?:['’]?s)?|full|half|courses?)(?![a-z])",
+  "i",
+);
+
+/** Credits the lead text of an `allOf` asks for, or null when it is only a label. */
+function statedCredits(lead: ProgramReq | undefined): number | null {
+  const amount = lead?.kind === "text" ? lead.text.match(STATED_AMOUNT_RE) : null;
+  if (!amount) return null;
+  // "One half-course from each of the following three groups" is no total.
+  if (/\beach\b/i.test(amount.input!)) return Infinity;
+  const count = NUMBER_WORDS.indexOf(amount[1]!.toLowerCase()) + 1 || Number(amount[1]);
+  return round2(count * (/^(?:half|course)/i.test(amount[2]!) ? 0.5 : 1));
 }
 
-/** The items of an `allOf` that ask for something. */
+/** The items of an `allOf` that ask for something, without its lead text. */
 function neededParts(items: readonly ProgramReq[]): ProgramReq[] {
   return items.filter((item, index) =>
-    !(index === 0 && isLabel(item)) &&
+    !(index === 0 && item.kind === "text") &&
     !(item.kind === "chooseCredits" && item.credits <= 0),
   );
+}
+
+/** Whether `course` directly follows `total`: "1.0 credit of ESS courses, including JGA305H1". */
+function isNamedAfter(items: readonly ProgramReq[], total: ProgramReq, code: string): boolean {
+  if (total.kind !== "pool") return false;
+  for (const item of items.slice(items.indexOf(total) + 1)) {
+    if (item.kind !== "course") return false;
+    if (item.code === code) return true;
+  }
+  return false;
 }
 
 function claimEvery(
@@ -2465,6 +2501,7 @@ function claimEvery(
   cap: number | null,
 ): ClaimStatus {
   const first = state.claimed.length;
+  const start = state.earned;
   const needed = neededParts(items);
   const parts = needed.filter((item) => item.kind !== "text");
   // "N credits, including X" is worth N, so X falls within the N credits.
@@ -2486,9 +2523,17 @@ function claimEvery(
     );
 
   if (total) {
-    const inside = state.claimed.slice(first).filter((code) => requirementAccepts(total, code));
-    for (const code of inside) assignCourse(matchingOption(total, code)!, code, state);
+    const inside = state.claimed.slice(first).filter((code) =>
+      requirementAccepts(total, code) || isNamedAfter(items, total, code));
+    for (const code of inside) assignCourse(matchingOption(total, code) ?? total, code, state);
     statuses.push(claimReq(total, state, completed, null, inside));
+  }
+
+  // "4.0 ENG credits, including 1.0 at the 300+ level" needs all 4.0. We can't
+  // tell which courses the prose allows, so only the parts beside it count.
+  const stated = statedCredits(items[0]);
+  if (stated !== null) {
+    statuses.push(round2(state.earned - start) >= stated ? "met" : "unknown");
   }
 
   if (statuses.every((s) => s === "unknown")) return "unknown";
@@ -2498,56 +2543,77 @@ function claimEvery(
 }
 
 /**
+ * A group worth more than the whole choice can't be one option of it. It is a
+ * list: "1.0 credit from Group 2 (FRE304H1, FRE310H1, FRE345H1)". Two courses
+ * may still be a pair: "0.5 credit from MATA34H3 or [MATA30H3 and MATA36H3]".
+ */
+function isListOfOptions(
+  option: ProgramReq,
+  credits: number,
+): option is Extract<ProgramReq, { kind: "allOf" }> {
+  return option.kind === "allOf" && option.items.length > 2 &&
+    option.items.every((item) => flattenOptions(item).every((part) => part.kind === "course")) &&
+    (creditsForReq(option) ?? 0) > credits;
+}
+
+/**
  * Claims options of a credit choice up to `cap`. Half of an "A and B" option is
- * progress, not a finished option, so it only fills room the others leave. The
- * result says how many of the claimed credits come from such halves. A half with
- * prose in it is `unclear`: "X Title or Y" can reach us as a pair.
+ * progress, not a finished option, so it only fills room the others leave, and
+ * `state` keeps count of its credits.
  */
 function claimOptions(
   node: Extract<ProgramReq, { kind: "chooseCredits" }>,
   state: ClaimState,
   completed: Readonly<Record<string, number | null>>,
   cap: number,
-): { unfinished: number; unclear: number } {
+): void {
+  const from = node.from.flatMap((option) =>
+    isListOfOptions(option, node.credits) ? option.items : [option]);
   // As for open pools, break equal-weight ties in favour of the
   // lower level. A listed 400-level elective may be the only course
   // that can satisfy a separate 400-level requirement.
-  const options = node.from.every((item) => item.kind === "course")
-    ? node.from
+  const options = from.every((item) => item.kind === "course")
+    ? from
         .filter((item) => state.available.has(item.code))
         .sort((a, b) => (courseLevel(a.code) ?? 0) - (courseLevel(b.code) ?? 0))
-    : node.from;
+    : from;
   const halves: ProgramReq[] = [];
   claimBestFit(
     options,
     (option) => optionWeight(option, completed),
     (option, bound) => {
-      if (option.kind !== "allOf" && option.kind !== "oneOf") {
-        claimReq(option, state, completed, bound);
-        return;
-      }
-      // Like a Y course, a finished option may overshoot the room left.
-      const room = round2(state.earned + mostCredits(option, completed));
       const trial = forkState(state);
-      const status = claimReq(option, trial, completed, Math.max(bound, room));
-      if (status === "partial") halves.push(option);
-      else keepTrial(state, trial);
+      if (option.kind === "allOf" || option.kind === "oneOf") {
+        // Like a Y course, a finished option may overshoot the room left.
+        const room = round2(state.earned + mostCredits(option, completed));
+        if (claimReq(option, trial, completed, Math.max(bound, room)) !== "partial") {
+          keepTrial(state, trial);
+          return;
+        }
+      } else {
+        claimReq(option, trial, completed, bound);
+        if (trial.unfinished === state.unfinished && trial.unclear === state.unclear) {
+          keepTrial(state, trial);
+          return;
+        }
+      }
+      halves.push(option);
     },
     state,
     cap,
   );
 
-  let unfinished = 0;
-  let unclear = 0;
   for (const option of halves) {
     if (state.earned >= cap) break;
-    const before = state.earned;
+    const { earned, unfinished, unclear } = state;
     claimReq(option, state, completed, cap);
-    const credits = round2(state.earned - before);
-    if (containsTextLeaf(option)) unclear = round2(unclear + credits);
-    else unfinished = round2(unfinished + credits);
+    // A nested choice has already counted its own halves.
+    if (option.kind === "chooseCredits") continue;
+    const credits = round2(state.earned - earned);
+    const isUnclear = containsTextLeaf(option);
+    state.unfinished = round2(unfinished + (isUnclear ? 0 : credits));
+    state.unclear = round2(unclear + (isUnclear ? credits : 0));
   }
-  return { unfinished, unclear };
 }
 
 /**
@@ -2860,8 +2926,9 @@ function isCheckable(req: ProgramReq, cap: number | null): boolean {
       return true;
     case "allOf": {
       const parts = neededParts(req.items);
-      return parts.length > 0 && parts.every((item) =>
-        isCheckable(item, parts.length > 1 ? null : cap));
+      const most = parts.reduce((sum, item) => sum + mostCredits(item, {}), 0);
+      return parts.length > 0 && most >= (statedCredits(req.items[0]) ?? 0) &&
+        parts.every((item) => isCheckable(item, parts.length > 1 ? null : cap));
     }
     case "oneOf":
       return req.items.some((item) => isCheckable(item, cap));
