@@ -268,7 +268,7 @@ describe("2026–27 Engineering calendar", () => {
     expect(required("AECERPHEN")).toEqual(["APS470H1"]);
     expect(progress("AECERPHEN", "HST209H1", "HST211H1").earnedCredits).toBe(0.5);
     expect(progress("AECERBUS", "CHE249H1", "ECE472H1", "JRE300H1", "JRE410H1").earnedCredits).toBe(1.5);
-    expect(manual("AECERJEDI")).toContain("at least one course must be FASE affiliated");
+    expect(rules("AECERJEDI")).toContain("at least one course must be FASE affiliated");
     expect(rules("AECERCYSE")).toContain("approval of Director");
     expect(required("AECERCYSE")).toEqual(["ECE381H1"]);
   });

@@ -234,9 +234,8 @@ describe("Engineering electives", () => {
     ["AEMINRAM", ["AER301H1", "APS360H1", "BME350H1"], ["AER407H1", "CSC384H1"]],
     ["AEMINENR", ["APS380H1", "CME259H1", "CHE260H1"], ["AER507H1", "APS510H1"]],
     ["AEMINENV", ["CHM210H1", "CIV300H1", "CIV375H1"], ["CHE565H1", "CIV531H1"]],
-    ["AEMINNANO", ["ECE335H1", "BME346H1", "ECE330H1"], ["CHE562H1", "CHM338H1"]],
   ])("checks the %s electives and their Advanced minimum", (id, introductory, advanced) => {
-    const start = id === "AEMINNANO" ? "Four other courses" : "Four (4) other electives";
+    const start = "Four (4) other electives";
     const [first, second] = advanced;
     expect(check(id, start, [...introductory.slice(1), ...advanced]).status).toBe("met");
     expect(check(id, start, [...introductory, first!])).toMatchObject({
@@ -272,8 +271,8 @@ describe("Engineering electives", () => {
     ["AEMINNANO", "Of the courses required, one course"],
     ["AEESCBASEL", "Students enrolled in the Machine Intelligence Major may take a maximum"],
     ["AEESCBASEZ", "Students enrolled in the Robotics Major may take a maximum"],
-  ])("doesn't ask %s students to complete a limit or an allowance", (id, start) => {
-    expect(clause(id, start)).toMatchObject({ advisory: true, req: null });
+  ])("asks %s students to confirm limits outside the selected courses", (id, start) => {
+    expect(clause(id, start).progress?.status).toBe("unknown");
   });
 
   it("shows the approvals that matching a course with the list can't confirm", () => {
@@ -286,9 +285,9 @@ describe("Engineering electives", () => {
     expect(clause("AEMMSBASC", "Other courses can also be considered").advisory).toBe(true);
   });
 
-  it("still asks about a rule on course prefixes", () => {
+  it("requires evidence of different course prefixes", () => {
     // AEMINRAM: "Of the six Minor courses required, not all can have the same course prefix."
-    expect(clause("AEMINRAM", "Of the six Minor courses").progress?.status).toBe("unknown");
+    expect(clause("AEMINRAM", "Of the six Minor courses").progress?.status).toBe("unmet");
   });
 
   it("checks the ECE breadth and depth rules against the course groups", () => {
@@ -415,10 +414,10 @@ describe("Engineering credit totals", () => {
     for (const p of catalog.programs.filter((p) => p.type === "certificate"))
       expect(p.completion!.totalCredits, p.id).toBe(1.5);
     // AECERMUST prints 0.00 beside DMU111H1 but asks for "3 courses (1.5 FCE)".
-    expect(clause("AECERMUST", "DMU111H1").credits).toBe(0.5);
+    expect(clause("AECERMUST", "DMU111H1").credits).toBe(0);
     // AECERJEDI: "at least one course must be FASE affiliated" stays a condition.
     const done = progress("AECERJEDI", ["TEP324H1", "CME259H1", "TEP447H1"]);
-    expect(done).toMatchObject({ earnedCredits: 1.5, metClauses: 3, totalClauses: 4 });
+    expect(done).toMatchObject({ earnedCredits: 1.5, metClauses: 4, totalClauses: 4 });
   });
 
   it("leaves degree and major totals open, because the calendar states none", () => {
