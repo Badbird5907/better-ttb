@@ -5587,7 +5587,7 @@ function listsBelow(clauses: ProgramClause[], rule: ProgramClause): NamedList | 
     if (list && !ADVICE_RE.test(clause.text)) {
       below.codes.push(...list.codes);
       below.pools.push(...list.pools);
-    } else if (below.codes.length && !clause.advisory) break;
+    } else if (below.codes.length && (!clause.advisory || ADVICE_RE.test(clause.text))) break;
     else if (clause.advisory && clause.courses.length && !/^(?:please )?notes?\b/i.test(clause.text)) return null;
   }
   return below.codes.length ? below : null;

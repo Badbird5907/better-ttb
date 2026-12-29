@@ -115,6 +115,14 @@ describe("Arts & Science subject pools", () => {
     expect(row("MAT157Y1", "MAT301H5").matchedCourses).not.toContain("MAT301H5");
   });
 
+  it("uses the archived History list without counting conditional offerings in the next paragraph", () => {
+    const program = archives[0]!.programs.find((p) => p.id === "ASFOC0652A@2025-26")!;
+    const base = ["HIS268H1", "HIS101Y1", "HIS221H1", "HIS310H1"];
+    expect(progressWith(program, [...base, "HIS324H1"]).percent).toBe(100);
+    expect(progressWith(program, [...base, "HIS389H1"]).percent).toBeLessThan(100);
+    expect(progressWith(program, [...base, "HIS230H1"]).percent).toBeLessThan(100);
+  });
+
   it("keeps named Mississauga options in Financial Economics", () => {
     const program = groups["Arts & Science"]!.find((p) => p.id === "ASSPE2722")!;
     expect(progressWith(program, ["ECO440H5", "ECO460H5"]).earnedCredits).toBe(1);
