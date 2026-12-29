@@ -1,0 +1,109 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import {
+  courseCreditWeight,
+  evaluateProgram,
+  parseCompletionRequirements,
+  type ProgramCompletion,
+  type DegreeProgram,
+} from "@better-ttb/shared";
+import { describe, expect, it } from "vitest";
+
+import { CALENDAR_YEARS } from "./calendar-years";
+
+/**
+ * Checks every shipped program at once, so a parser change that helps one page
+ * and hurts others shows up here. `transcripts.json` has a set of courses for
+ * each program, picked by hand from the calendar to complete it.
+ */
+
+const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const PUBLIC = "../../../public";
+
+const transcripts: Record<string, string> = readJson("./__fixtures__/transcripts.json");
+const current: DegreeProgram[] = readJson(`${PUBLIC}/programs.json`).programs;
+const engineering: DegreeProgram[] = readJson(`${PUBLIC}/programs/engineering.json`).programs;
+
+interface Program {
+  id: string;
+  completion: ProgramCompletion;
+}
+
+const archives = CALENDAR_YEARS.slice(1).map((year) => ({
+  year,
+  programs: readJson(`${PUBLIC}/programs/${year}.json`).programs.map(
+    ({ code, slug, completionHtml }: { code: string | null; slug?: string; completionHtml: string }): Program => ({
+      id: `${code ?? slug}@${year}`,
+      completion: parseCompletionRequirements(completionHtml),
+    }),
+  ) as Program[],
+}));
+
+const withRules = (programs: DegreeProgram[]) => programs.flatMap(({ id, completion }) => (completion ? [{ id, completion }] : []));
+
+const groups: Record<string, Program[]> = {
+  "Arts & Science": withRules(current),
+  Engineering: withRules(engineering),
+  "past calendars": archives.flatMap(({ programs }) => programs),
+};
+
+function progressWith(program: Program, codes: string[]) {
+  const completed = codes.map((entry) => {
+    const [code, weight] = entry.split("=") as [string, string | undefined];
+    return [code, weight ? Number(weight) : courseCreditWeight(code)] as const;
+  });
+  return evaluateProgram(program as DegreeProgram, Object.fromEntries(completed), new Set());
+}
+
+describe.each(Object.entries(groups))("every program in %s", (group, programs) => {
+  const checked = programs.flatMap((program) =>
+    transcripts[program.id] ? [{ id: program.id, progress: progressWith(program, transcripts[program.id]!.split(" ")) }] : [],
+  );
+
+  it("keeps recognising the students who finished it", () => {
+    const met = checked.reduce((sum, { progress }) => sum + progress.metClauses, 0);
+    const total = checked.reduce((sum, { progress }) => sum + progress.totalClauses, 0);
+    const least = { "Arts & Science": 0.76, Engineering: 0.76, "past calendars": 0.73 }[group]!;
+    // What is left needs a person, such as "approved by the department". Raise
+    // the bar when more rules can be read, and find out why before lowering it.
+    expect(met / total).toBeGreaterThan(least);
+  });
+
+  it("never shows a program as finished while a rule is not", () => {
+    expect(
+      checked.filter(({ progress }) => (progress.percent ?? 0) >= 100 && progress.metClauses < progress.totalClauses).map(({ id }) => id),
+    ).toEqual([]);
+  });
+
+  it("counts nothing for courses in a subject no program names", () => {
+    const courses = [100, 200, 300, 400].flatMap((level) =>
+      Array.from({ length: 24 }, (_, index) => `QQQ${level + 10 + index}H1`),
+    );
+    expect(programs.filter((program) => progressWith(program, courses).metClauses > 0).map(({ id }) => id)).toEqual([]);
+  });
+});
+
+describe("shipped Arts & Science data", () => {
+  it("is what the parser reads today (run `pnpm programs:refresh` after changing it)", () => {
+    const stale = current.filter(({ completion }) => completion &&
+      JSON.stringify(strip(completion)) !== JSON.stringify(strip(parseCompletionRequirements(completion.rawHtml))));
+    expect(stale.map(({ id }) => id)).toEqual([]);
+  });
+});
+
+/** The importer adds these to keep saved checks on their row. */
+function strip(completion: ProgramCompletion) {
+  return JSON.parse(JSON.stringify(completion, (key, value) => (key === "checkKey" ? undefined : value)));
+}
+
+describe("saved checks", () => {
+  // Students' manual checks in past calendars are saved by the position of the
+  // rule. If a hash changes, find the rows that moved: they lose their checks.
+  it.each(archives)("stay on the same rules in $year", ({ year, programs }) => {
+    const rows = programs.flatMap(({ id, completion }) =>
+      completion.sections.flatMap((section, i) => section.clauses.map((clause, j) => `${id} ${i}.${j} ${clause.text}`)),
+    );
+    const hash = createHash("sha256").update(rows.join("\n")).digest("hex").slice(0, 12);
+    expect({ year, rows: rows.length, hash }).toMatchSnapshot();
+  });
+});

@@ -1,0 +1,65 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`saved checks > stay on the same rules in '2018-19' 1`] = `
+{
+  "hash": "8753bd59b66c",
+  "rows": 3091,
+  "year": "2018-19",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2019-20' 1`] = `
+{
+  "hash": "a6f409bcfe84",
+  "rows": 3043,
+  "year": "2019-20",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2020-21' 1`] = `
+{
+  "hash": "18305f3cdd10",
+  "rows": 2984,
+  "year": "2020-21",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2021-22' 1`] = `
+{
+  "hash": "22e421ef8516",
+  "rows": 3585,
+  "year": "2021-22",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2022-23' 1`] = `
+{
+  "hash": "bd1fdcd8d6a6",
+  "rows": 3725,
+  "year": "2022-23",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2023-24' 1`] = `
+{
+  "hash": "2bc1d54a882c",
+  "rows": 3738,
+  "year": "2023-24",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2024-25' 1`] = `
+{
+  "hash": "be0776fef14d",
+  "rows": 3729,
+  "year": "2024-25",
+}
+`;
+
+exports[`saved checks > stay on the same rules in '2025-26' 1`] = `
+{
+  "hash": "a999f4d96587",
+  "rows": 3757,
+  "year": "2025-26",
+}
+`;

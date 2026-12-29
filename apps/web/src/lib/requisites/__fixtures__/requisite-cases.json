@@ -1,0 +1,4049 @@
+[
+ {
+  "course": "AFR450Y1",
+  "text": "<p>AFR150Y1 or any 200-level or 300-level Group A Course. Students who do not meet the prerequisites are encouraged to contact the department.</p>",
+  "cases": {
+   "AFR150Y1": "met"
+  }
+ },
+ {
+  "course": "ANT329H1",
+  "text": "ANT204H1 or ANT207H1 or ANT253H1 or MCS223H1 or 0.5 credit at the 200+ level in SOC or POL or LIN or Women's Studies",
+  "cases": {
+   "SOC205H1": "met"
+  }
+ },
+ {
+  "course": "ANT339H1",
+  "text": "<p>ANT208H1 or ANT203Y1 or equivalent/relevant courses (instructor discretion)</p>",
+  "cases": {
+   "ANT208H1": "met"
+  }
+ },
+ {
+  "course": "ANT354H1",
+  "text": "<p>0.5 credit of any 200-level course in ANT, GGR, HIS, POL, or SOC</p>",
+  "cases": {
+   "CSC207H1": "unmet"
+  }
+ },
+ {
+  "course": "ANT364H1",
+  "text": "<p>ANT204H1/ ANT207H1/ ANT215H1. Students who do not meet the prerequisite are encouraged to contact the Department.</p>",
+  "cases": {
+   "ANT207H1": "met"
+  }
+ },
+ {
+  "course": "ANT402H5",
+  "text": "(ANT202H5 or ANT203H5 or ANT220H5) and 2.0 credits in 300-400 level Anthropology or Psychology or Biology courses",
+  "cases": {
+   "ANT202H5": "unmet"
+  }
+ },
+ {
+  "course": "ANT410H5",
+  "text": "<p>ANT200H5 and ANT201H5 and 1.0 credits from (ANT300H5 or ANT310H5 or ANT312H5 or ANT313H5 or ANT316H5 or ANT317H5 or ANT318H5 or ANT320H5 or ANT327H5)</p>",
+  "cases": {
+   "ANT200H5 ANT201H5": "unmet"
+  }
+ },
+ {
+  "course": "ANT438H5",
+  "text": "<p>(ANT202H5 and ANT203H5) and 1.0 credit in a 300 level Anthropology course</p>",
+  "cases": {
+   "ANT202H5 ANT203H5": "unmet"
+  }
+ },
+ {
+  "course": "ARA312Y5",
+  "text": "<p>ARA212Y5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Arabic Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "ARA212Y5": "met"
+  }
+ },
+ {
+  "course": "AST320H1",
+  "text": "<p>PHY252H1; AST221H1, AST222H1 (or equivalent AST readings; consult the instructor)</p> <br />",
+  "cases": {
+   "PHY252H1": "unknown"
+  }
+ },
+ {
+  "course": "AST424H1",
+  "text": "<p>AST320H1 (or AST221H1 and AST222H1 and a minimum GPA of B+ in Astronomy program courses and the permission of the Undergraduate Chair and the prospective adviser)</p>",
+  "cases": {
+   "AST221H1 AST222H1": "unknown"
+  }
+ },
+ {
+  "course": "BIO313H5",
+  "text": "<p>BIO205H5 and one of the following courses: BIO259H5 or PSY201H5 or equivalent.</p>",
+  "cases": {
+   "BIO205H5 PSY201H5": "met"
+  }
+ },
+ {
+  "course": "BIO339H5",
+  "text": "(BIO203H5 or BIO204H5) plus 0.5 credit from BIO205H5 and BIO206H5 and BIO207H5",
+  "cases": {
+   "BIO203H5 BIO205H5": "met",
+   "BIO203H5": "unmet"
+  }
+ },
+ {
+  "course": "BIO342H5",
+  "text": "(BIO259H5 or BIO360H5 or STA215H5) (strongly recommended)",
+  "cases": {
+   "BIO360H5": "met"
+  }
+ },
+ {
+  "course": "BIO356H5",
+  "text": "(BIO208H5 and BIO209H5) or BIO210Y5Y",
+  "cases": {
+   "BIO210Y5": "met"
+  }
+ },
+ {
+  "course": "BIO360H5",
+  "text": "BIO259H5 or STA215H5 *STA215H5 will no longer be accepted as an appropriate prerequisite course AFTER 2022-2023 Academic year. Beginning 2023-2024 Academic year all students will be required to complete BIO259H5 as the statistics prerequisite course.",
+  "cases": {
+   "BIO259H5": "met"
+  }
+ },
+ {
+  "course": "BIO375H5",
+  "text": "Completion of 2.0 credits in Biology, plus (BIO259H5 or BIO360H5 or STA215H5 or STA220H5 or PSY201H5)",
+  "cases": {
+   "BIO152H5 BIO259H5": "unmet"
+  }
+ },
+ {
+  "course": "BIO405H5",
+  "text": "<p><a href=\"https://utm.calendar.utoronto.ca/course/BIO259H5\">BIO318H5</a> or <a href=\"https://utm.calendar.utoronto.ca/course/BIO360H5\">BIO320H5</a> or <a href=\"https://utm.calendar.utoronto.ca/course/BIO360H5\">BIO328H5</a> or <a href=\"https://utm.calendar.utoronto.ca/course/BIO360H5\">BIO342H5</a> (strongly recommended)</p>",
+  "cases": {
+   "BIO318H5": "met"
+  }
+ },
+ {
+  "course": "BIO406H5",
+  "text": "BIO205H5 and (BIO259H5 or STA215H5 or BIO360H5)\n*STA215H5 will no longer be accepted as an appropriate prerequisite course AFTER the 2022-2023 Academic year. Beginning in the 2023-2024 Academic year all students will be required to complete BIO259H5 or BIO360H5 as the statistics prerequisite course. \n",
+  "cases": {
+   "BIO205H5 BIO360H5": "met"
+  }
+ },
+ {
+  "course": "BIOC34H3",
+  "text": "BIOB34H3 or NROB60H3 or BIO271H",
+  "cases": {
+   "BIOB34H3": "met",
+   "BIO271H1": "met"
+  }
+ },
+ {
+  "course": "BIOC70H3",
+  "text": "<p>[Any of the following A-level courses: ANTA01H3, [BIOA01H3 and BIOA02H3], BIOA11H3, [HLTA02H3 and HLTA03H3] or [PSYA01H3 and PSYA02H3]] and [Any of the following B-level courses: any B-level BIO course, any B-level PSY course, ANTB14H3, ANTB15H3, HLTB20H3 or HLTB22H3]</p>",
+  "cases": {
+   "ANTB14H3": "unmet"
+  }
+ },
+ {
+  "course": "BIOD65H3",
+  "text": "<p>BIOB10H3 and BIOB11H3 and [0.5 credits from the following: BIOC32H3, NROC61H3, NROC64H3 or NROC69H3]</p>",
+  "cases": {
+   "BIOB10H3 BIOB11H3 BIOC32H3": "met",
+   "BIOB10H3 BIOB11H3": "unmet"
+  }
+ },
+ {
+  "course": "BIOD66H3",
+  "text": "<p>BIOB51H3 and [Completion of at least 0.5 credit at the C level in Biological Sciences]</p>",
+  "cases": {
+   "BIOB51H3": "unmet"
+  }
+ },
+ {
+  "course": "CHE430Y1",
+  "text": "<p>CHE249H1, CHE334H1 and two of CHE311H1, CHE322H1, CHE333H1 (or equivalent)</p>",
+  "cases": {
+   "CHE249H1 CHE334H1 CHE311H1 CHE322H1": "met"
+  }
+ },
+ {
+  "course": "CHI104H5",
+  "text": "<p>CHI103H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Chinese Language Assessment Questionnaire</a>.</p>",
+  "cases": {
+   "CHI103H5": "met"
+  }
+ },
+ {
+  "course": "CHI203H5",
+  "text": "<p>CHI104H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Chinese Language Assessment Questionnaire</a>.</p>",
+  "cases": {
+   "CHI104H5": "met"
+  }
+ },
+ {
+  "course": "CHI204H5",
+  "text": "<p>CHI203H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Chinese Language Assessment Questionnaire</a>.</p>",
+  "cases": {
+   "CHI203H5": "met"
+  }
+ },
+ {
+  "course": "CHI403H5",
+  "text": "<p>CHI304H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Chinese Language Assessment Questionnaire</a>.</p>",
+  "cases": {
+   "CHI304H5": "met"
+  }
+ },
+ {
+  "course": "CHI404H5",
+  "text": "<p>CHI403H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Chinese Language Assessment Questionnaire</a>.</p>",
+  "cases": {
+   "CHI403H5": "met"
+  }
+ },
+ {
+  "course": "CHM211H5",
+  "text": "<p>CHM110H5 and a minimum grade of 60% in CHM120H5 and [(MAT132H5 and MAT134H5) or (MAT135H5 and MAT136H5) or (MAT137H5 and MAT139H5) or (MAT157H5 and MAT159H5) or (MAT134Y5 or MAT135Y5 or MAT137Y5 or MAT157Y5)]</p>",
+  "cases": {
+   "CHM110H5:55 CHM120H5:65 MAT135H5:55 MAT136H5:52": "met"
+  }
+ },
+ {
+  "course": "CHM217H1",
+  "text": "<p>(CHM135H1, CHM136H1)/ CHM151Y1 with a minimum grade of 63%, (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1/ MAT137Y1)/ (MAT158H1, MAT159H1/ MAT157Y1) </p>",
+  "cases": {
+   "CHM135H1:80 CHM136H1:80 MAT135H1:80 MAT136H1:80": "met",
+   "CHM136H1:55": "unmet"
+  }
+ },
+ {
+  "course": "CHM222H1",
+  "text": "<p>[(CHM135H1, CHM136H1)/ CHM151Y1 with a minimum grade of 63%], (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1/ MAT137Y1)/ (MAT158H1, MAT159H1/ MAT157Y1), (PHY131H1, PHY132H1)/ (PHY151H1, PHY152H1)</p>",
+  "cases": {
+   "CHM151Y1:80 MAT135H1:80 MAT136H1:80 PHY131H1:80 PHY132H1:80": "met",
+   "PHY152H1": "unmet"
+  }
+ },
+ {
+  "course": "CHM223H1",
+  "text": "<p>CHM220H1 with a minimum grade of 63%/ CHM222H1/ MSE202H1, CHM228H1</p>",
+  "cases": {
+   "CHM220H1:80 CHM228H1:80": "met",
+   "CHM220H1:55 CHM228H1:80": "unmet"
+  }
+ },
+ {
+  "course": "CHM228H1",
+  "text": "<p>CHM220H1/ CHM222H1 (CHM222H1 recommended)</p>",
+  "cases": {
+   "CHM220H1": "met",
+   "CHM222H1": "met"
+  }
+ },
+ {
+  "course": "CHM231H5",
+  "text": "<p>CHM110H5 and a minimum grade of 60% in CHM120H5 and [(MAT132H5 and MAT134H5) or (MAT137H5 and MAT139H5) or (MAT157H5 and MAT159H5) or (MAT135H5 and MAT136H5) or (MAT134Y5 or MAT135Y5 or MAT137Y5 or MAT157Y5)].</p>",
+  "cases": {
+   "CHM110H5:55 CHM120H5:65 MAT135H5:55 MAT136H5:52": "met"
+  }
+ },
+ {
+  "course": "CHM236H1",
+  "text": "<p>CHM151Y1/ (CHM135H1, CHM136H1) with a minimum grade of 63%</p>",
+  "cases": {
+   "CHM151Y1:80": "met",
+   "CHM135H1:55 CHM136H1:55": "unmet"
+  }
+ },
+ {
+  "course": "CHM237H1",
+  "text": "<p>CHM236H1 with a minimum grade of 63%</p>",
+  "cases": {
+   "CHM236H1:80": "met",
+   "CHM236H1:55": "unmet"
+  }
+ },
+ {
+  "course": "CHM242H5",
+  "text": "<p>CHM110H5 and a minimum grade of 60% in CHM120H5 and [(MAT132H5 and MAT134H5) or (MAT135H5 and MAT136H5) or (MAT137H5 and MAT139H5) or (MAT157H5 and MAT159H5) or (MAT134Y5 or MAT135Y5 or MAT137Y5 or MAT157Y5)].</p>",
+  "cases": {
+   "CHM110H5:55 CHM120H5:65 MAT135H5:55 MAT136H5:52": "met"
+  }
+ },
+ {
+  "course": "CHM317H1",
+  "text": "<p>CHM217H1 with a minimum grade of 68%; (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1/ MAT137Y1)/ (MAT158H1, MAT159H1/ MAT1MAT157Y1) </p>",
+  "cases": {
+   "CHM217H1:80 MAT135H1:80 MAT136H1:80": "met",
+   "CHM217H1:55": "unmet"
+  }
+ },
+ {
+  "course": "CHM327H1",
+  "text": "<p>(CHM220H1/ CHM222H1/ MSE202H1, CHM223H1) with a minimum grade of 68% in each</p>",
+  "cases": {
+   "CHM222H1:80 CHM223H1:80": "met",
+   "CHM222H1:55 CHM223H1:80": "unmet"
+  }
+ },
+ {
+  "course": "CHM338H1",
+  "text": "<p>CHM236H1 + CHM237H1 with a minimum grade of 68% in each course.</p>",
+  "cases": {
+   "CHM236H1:80 CHM237H1:80": "met",
+   "CHM236H1:55 CHM237H1:80": "unmet"
+  }
+ },
+ {
+  "course": "CHM343H1",
+  "text": "<p>CHM247H1/ CHM249H1 with a minimum grade of 68%</p>",
+  "cases": {
+   "CHM249H1:80": "met",
+   "CHM249H1:55": "unmet"
+  }
+ },
+ {
+  "course": "CHM379H1",
+  "text": "<p>(CHM247H1/ CHM249H1 with a minimum grade of 68%), CHM347H1, BCH210H1</p>",
+  "cases": {
+   "CHM247H1:80 CHM347H1:80 BCH210H1:80": "met",
+   "CHM247H1:55": "unmet"
+  }
+ },
+ {
+  "course": "CHMA12H3",
+  "text": "CHMA10H3 with a grade of 70% or higher and [MATA29H3 or MATA30H3]",
+  "cases": {
+   "CHMA10H3:80 MATA30H3": "met",
+   "CHMA10H3:55 MATA30H3": "unmet"
+  }
+ },
+ {
+  "course": "CHMD65H3",
+  "text": "<p>CHMB16H3 and CHMB31H3 and CHMB42H3 and [CHMB62H3 <em>or</em> BIOC12H3], and at least 0.5 credit at the C-level in CHM courses.</p>",
+  "cases": {
+   "CHMB16H3 CHMB31H3 CHMB42H3 CHMB62H3 CHMC42H3": "met"
+  }
+ },
+ {
+  "course": "CIN349H1",
+  "text": "CIN105Y1, CIN201Y1, and 2.0 additional CIN credits",
+  "cases": {
+   "CIN105Y1 CIN201Y1 CIN301Y1 CIN312Y1": "met",
+   "CIN105Y1 CIN201Y1": "unmet"
+  }
+ },
+ {
+  "course": "CIN408H5",
+  "text": "<p>CIN101H5 or a minimum 2.0 credits in courses that count towards Cinema Studies programs.</p>",
+  "cases": {
+   "CIN101H5": "met"
+  }
+ },
+ {
+  "course": "CIN410H5",
+  "text": "CIN101H5 and 1.0 at the 300/400-level in CIN",
+  "cases": {
+   "CIN101H5 CIN301H5 CIN302H5": "met",
+   "CIN101H5": "unmet"
+  }
+ },
+ {
+  "course": "CIN430H5",
+  "text": "CIN101H5 and 1.0 credit at the 300/400-level in CIN",
+  "cases": {
+   "CIN101H5 CIN301H5 CIN402H5": "met",
+   "CIN101H5": "unmet"
+  }
+ },
+ {
+  "course": "CITC02H3",
+  "text": "At least 1.5 credits at the B-level in CIT courses",
+  "cases": {
+   "CITB01H3 CITB02H3 CITB03H3": "met",
+   "CITB01H3": "unmet"
+  }
+ },
+ {
+  "course": "CIV523H1",
+  "text": "CME321H1; equivalent or permission of instructor",
+  "cases": {
+   "CME321H1": "met"
+  }
+ },
+ {
+  "course": "CLT451Y1",
+  "text": "<p>Completion of 10.0 credits and students must be enrolled in a CLT Minor or Major program; have taken at least 2.0 CLT credits with a B+ average.</p>",
+  "cases": {
+   "CLT141Y1": "unmet"
+  }
+ },
+ {
+  "course": "CRE479Y1",
+  "text": "9.0 credits including 0.5 credit in creative writing",
+  "cases": {
+   "HIS100Y1 HIS101Y1": "unmet"
+  }
+ },
+ {
+  "course": "CRI300H1",
+  "text": "<p>(CRI205H1 and CRI225H1) or 1.0 credit at the 300+ level from HIS/PHL/POL/SOC</p>",
+  "cases": {
+   "HIS300H1 POL300H1": "met",
+   "CRI205H1": "unmet"
+  }
+ },
+ {
+  "course": "CRI395H1",
+  "text": "<p>CRI205H1, CRI210H1, CRI225H1 and 1.0 CRI credit at the 300-level</p>",
+  "cases": {
+   "CRI205H1 CRI210H1 CRI225H1 CRI340H1 CRI350H1": "met"
+  }
+ },
+ {
+  "course": "CRI420H1",
+  "text": "1.0 CRI credit at the 300-level",
+  "cases": {
+   "CRI340H1 CRI350H1": "met"
+  }
+ },
+ {
+  "course": "CRI422H1",
+  "text": "1.0 credit from: CRI205H1, CRI210H1,  CRI215H1, CRI225H1 and a 0.5 CRI credit at the 300-level",
+  "cases": {
+   "CRI205H1 CRI210H1 CRI340H1": "met",
+   "CRI205H1": "unmet"
+  }
+ },
+ {
+  "course": "CRI425H1",
+  "text": "CRI205H1, CRI210H1, CRI225H1, 0.5 CRI credit at the 300-level",
+  "cases": {
+   "CRI205H1 CRI210H1 CRI225H1 CRI340H1": "met"
+  }
+ },
+ {
+  "course": "CRI482H1",
+  "text": "<p>1.0 CRI credit at the 300-level</p>",
+  "cases": {
+   "CRI340H1 CRI350H1": "met",
+   "CRI340H1": "unmet"
+  }
+ },
+ {
+  "course": "CRI492H1",
+  "text": "1.0 CRI credit at the 300-level ",
+  "cases": {
+   "CRI340H1 CRI350H1": "met",
+   "CRI340H1": "unmet"
+  }
+ },
+ {
+  "course": "CSB340H1",
+  "text": "BIO230H1/BIO255H1, BIO260H1/(HMB265H1 with a minimum grade of 73%)",
+  "cases": {
+   "BIO230H1 HMB265H1:80": "met",
+   "BIO230H1 HMB265H1:60": "unmet"
+  }
+ },
+ {
+  "course": "CSB427H1",
+  "text": "BIO260H1/HMB265H1, two of CSB328H1/CSB331H1/CSB349H1/MGY350H1",
+  "cases": {
+   "BIO260H1 CSB328H1 CSB349H1": "met"
+  }
+ },
+ {
+  "course": "CSC111H1",
+  "text": "CSC110Y1 (70% or higher)",
+  "cases": {
+   "CSC110Y1:80": "met",
+   "CSC110Y1:55": "unmet"
+  }
+ },
+ {
+  "course": "CSC207H5",
+  "text": "<p>(60% or higher in CSC111H5) or (60% or higher in CSC148H5)(Only CSC111H5 or CSC148H5 taken at the UTM campus will be accepted.)</p>",
+  "cases": {
+   "CSC148H5:80": "met"
+  }
+ },
+ {
+  "course": "CSC240H1",
+  "text": "<p>CSC111H1/ CSC148H1; (MAT148H1/ MAT158H1, MAT149H1/ MAT159H1)/ MAT137Y1/ MAT157Y1. MAT130H1/ MAT135H1 and MAT136H1 do not provide appropriate preparation for CSC240H1. Students with programming experience equivalent to CSC111H1/ CSC148H1 or who have completed math courses equivalent to (MAT148H1/ MAT158H1, MAT149H1/ MAT159H1)/ MAT137Y1/ MAT157Y1 may apply for a corequisite waiver.</p>",
+  "cases": {
+   "CSC148H1 MAT148H1 MAT159H1": "met"
+  }
+ },
+ {
+  "course": "CSC420H5",
+  "text": "<p>CSC263H5 and (CSC338H5 or CGPA 3.5)</p>",
+  "cases": {
+   "CSC263H5": "unknown",
+   "CSC263H5 CSC338H5": "met"
+  }
+ },
+ {
+  "course": "CSCD18H3",
+  "text": "MATB24H3 and MATB41H3 and [CSCB09H3 or proficiency in C] and CSCC37H3 and [a CGPA of at least 3.5 or enrolment in a Computer Science Subject POSt]",
+  "cases": {
+   "MATB24H3 MATB41H3 CSCC37H3": "unknown"
+  }
+ },
+ {
+  "course": "DRE200H5",
+  "text": "DRE/ENG121H5 and ENG122H5, or permission of the U of T Mississauga program director.",
+  "cases": {
+   "DRE121H5 ENG122H5": "met",
+   "ENG121H5 ENG122H5": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "DRE222H5",
+  "text": "(DRE121H5 or ENG121H5) and (DRE122H5 or ENG122H5) or permission of U of T Mississauga program director",
+  "cases": {
+   "DRE121H5 DRE122H5": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "DRE223H5",
+  "text": "Open to students who have successfully completed (DRE121H5 or ENG121H5) and (DRE122H5 or ENG122H5).",
+  "cases": {
+   "DRE121H5 DRE122H5": "met"
+  }
+ },
+ {
+  "course": "DRE305H5",
+  "text": "4.0 full credits, including (DRE121H5 or ENG121H5) and (DRE122H5 or ENG122H5) or permission of the UTM program director",
+  "cases": {
+   "DRE121H5 DRE122H5 ECO101H5 ECO102H5 PSY100Y5 SOC100H5 ANT101H5 ANT102H5": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "DRE346H5",
+  "text": "4.0 full credits, including DRE/ENG121H5 and DRE/ENG122H5; or permission of the UTM program director.",
+  "cases": {
+   "ENG121H5 ENG122H5 ECO101H5 ECO102H5 PSY100Y5 SOC100H5 ANT101H5 ANT102H5": "met"
+  }
+ },
+ {
+  "course": "DRE362H5",
+  "text": "<p><u>[4.0 full credits, including (DRE121H5 or ENG121H5) and (DRE122H5 or ENG122H5)] or permission of instructor. In some years, a portfolio submission will be required. Contact the undergraduate advisor for details</u><u>.</u></p>",
+  "cases": {
+   "": "unknown"
+  }
+ },
+ {
+  "course": "DRM300Y1",
+  "text": "<p>Minimum 70% in required courses: DRM101Y1, DRM200Y1</p>",
+  "cases": {
+   "DRM101Y1:75 DRM200Y1:75": "met",
+   "DRM101Y1:50 DRM200Y1:75": "unmet"
+  }
+ },
+ {
+  "course": "DRM302H1",
+  "text": "DRM220Y1 or any course from Group A.",
+  "cases": {
+   "DRM220Y1": "met"
+  }
+ },
+ {
+  "course": "DRM302H1",
+  "text": "<p>Minimum 70% in required courses: DRM101Y1 and DRM202H1</p>",
+  "cases": {
+   "DRM101Y1:75 DRM202H1:75": "met",
+   "DRM101Y1:50 DRM202H1:75": "unmet"
+  }
+ },
+ {
+  "course": "DRM400H1",
+  "text": "<p>Minimum 70% in required courses: DRM220Y1, DRM300Y1</p>",
+  "cases": {
+   "DRM220Y1:75 DRM300Y1:75": "met"
+  }
+ },
+ {
+  "course": "DRM402H1",
+  "text": "<p>Specialist or Major in Drama; Minimum 70% in required courses: DRM220Y1, DRM302H1; a written proposal and an interview in April.</p>",
+  "cases": {
+   "DRM220Y1:55 DRM302H1:55": "unmet"
+  }
+ },
+ {
+  "course": "DRM403Y1",
+  "text": "<p>Minimum 70% in required courses: DRM220Y1, DRM300Y1, 0.5 credit from DRM301H1/ DRM375H1/ DRM377H1</p>",
+  "cases": {
+   "DRM220Y1:75 DRM300Y1:75 DRM375H1:75": "met"
+  }
+ },
+ {
+  "course": "DRM413H1",
+  "text": "<p>Minimum 70% in required courses: DRM220Y1, DRM300Y1, 0.5 credit from DRM301H1/ DRM375H1</p>",
+  "cases": {
+   "DRM220Y1:75 DRM300Y1:75 DRM301H1:75": "met"
+  }
+ },
+ {
+  "course": "EAS200Y1",
+  "text": "EAS100Y1 (minimum grade 67%)/equivalent as determined by placement process.",
+  "cases": {
+   "EAS100Y1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS201H1",
+  "text": "EAS101Y1 (minimum 67%)/equivalent as determined by placement process.",
+  "cases": {
+   "EAS101Y1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS210Y1",
+  "text": "<p>EAS110Y1 (63% minimum)/ equivalent as determined by the Korean placement interview. <br />Students who do not meet the prerequisite must go through placement process conducted by the Department. See <a href=\"https://www.eas.utoronto.ca/languages/korean\">https://www.eas.utoronto.ca/languages/korean</a> for details.</p>",
+  "cases": {
+   "EAS110Y1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS212H1",
+  "text": "EAS110Y1 (70% minimum)/Students who do not meet the prerequisite must go through placement process conducted by the Department.",
+  "cases": {
+   "EAS110Y1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS252H1",
+  "text": "<p>EAS152H1 or EAS120Y1 or EAS121H1 (minimum of 67%), or equivalent as determined by the placement process. Students who did not take the prerequisite in the preceding academic year must take the <a href=\"https://www.eas.utoronto.ca/languages/enrolment-instructions/japanese\">placement test</a>.</p>",
+  "cases": {
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS253H1",
+  "text": "<p>EAS252H1 (minimum of 60%) or equivalent as determined by the placement process. Students who did not take the prerequisite in the same academic year must take the <a href=\"https://www.eas.utoronto.ca/languages/enrolment-instructions/japanese\">placement test</a>.</p>",
+  "cases": {
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS300Y1",
+  "text": "<p>EAS200Y1 (minimum 70%)/ equivalent as determined by placement process.</p>",
+  "cases": {
+   "EAS200Y1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS301H1",
+  "text": "<p>EAS201H1 (minimum 70%)/ equivalent as determined by placement process.</p>",
+  "cases": {
+   "EAS201H1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS316H1",
+  "text": "<p>EAS210Y1/ EAS211Y1/ EAS212H1. If you do not meet the prerequisites, a placement interview is required.</p>",
+  "cases": {
+   "EAS210Y1": "met"
+  }
+ },
+ {
+  "course": "EAS401H1",
+  "text": "<p>EAS300Y1/ EAS301H1 (minimum 70%)/ equivalent as determined by placement process</p>",
+  "cases": {
+   "EAS301H1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS403H1",
+  "text": "<p>EAS401H1/ EAS402H1/ EAS404H1 or self-identified advanced and near-native user of Chinese.</p>",
+  "cases": {
+   "EAS401H1": "met"
+  }
+ },
+ {
+  "course": "EAS404H1",
+  "text": "<p>EAS401H1/ EAS402H1/ EAS403H1 or self-identified advanced and near-native user of Chinese</p>",
+  "cases": {
+   "EAS403H1": "met"
+  }
+ },
+ {
+  "course": "EAS416Y1",
+  "text": "EAS310Y1 (70% minimum)/equivalent as determined by placement process.",
+  "cases": {
+   "EAS310Y1:80": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS451H1",
+  "text": "<p>EAS350Y1 or EAS320Y1 (minimum of 67%), or equivalent as determined by the placement process. Students who did not take the prerequisite in the preceding academic year must take the <a href=\"https://www.eas.utoronto.ca/languages/japanese\">placement test</a>.</p>",
+  "cases": {
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS453H1",
+  "text": "<p>EAS350Y1 or EAS320Y1 (minimum of 67%), or equivalent as determined by the placement process. Students who did not take the prerequisite in the preceding academic year must take the <a href=\"https://www.eas.utoronto.ca/languages/enrolment-instructions/japanese\">placement test</a>.</p>",
+  "cases": {
+   "": "unknown"
+  }
+ },
+ {
+  "course": "EAS470H1",
+  "text": "<p>EAS209H1, EAS320Y1 (or its equivalent Japanese language proficiency and higher), an additional 1.0 credit in EAS courses at the 300+ level</p>",
+  "cases": {
+   "EAS209H1 EAS311H1 EAS313H1": "unknown",
+   "EAS209H1 EAS320Y1": "unmet"
+  }
+ },
+ {
+  "course": "ECE345H1",
+  "text": "ECE244H1 or equivalent with the permission of the Chair of the AI certificate/minor.",
+  "cases": {
+   "ECE244H1": "met"
+  }
+ },
+ {
+  "course": "ECO311H5",
+  "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5) and [(ECO220Y5 or ECO227Y5) or (1.0 credit from STA256H5 or STA258H5 or STA260H5)]",
+  "cases": {
+   "ECO200Y5 STA256H5 STA258H5": "met",
+   "ECO200Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO318H5",
+  "text": "<p>(ECO200Y5 or ECO204Y5 or ECO206Y5) and (ECO202Y5 or ECO208Y5 or ECO209Y5) and [ECO220Y5 or ECO227Y5 or 1.0 credit from (STA256H5 or STA258H5 or STA260H5)]</p>",
+  "cases": {
+   "ECO200Y5 ECO202Y5 STA256H5 STA258H5": "met",
+   "ECO200Y5 ECO202Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO324H5",
+  "text": "<p>(ECO200Y5 or ECO204Y5 or ECO206Y5) and [ECO220Y5 or ECO227Y5 or 1.0 credit from (STA256H5 or STA258H5 or STA260H5)]</p>",
+  "cases": {
+   "ECO200Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO325H5",
+  "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5) and [ECO202Y5(70%) or ECO208Y5 or ECO209Y5(70%)] and [ECO220Y5 or ECO227Y5 or 1.0 credit from (STA256H5 or STA258H5 or STA260H5)]",
+  "cases": {
+   "ECO200Y5 ECO202Y5:75 STA256H5 STA260H5": "met"
+  }
+ },
+ {
+  "course": "ECO326H5",
+  "text": "[ECO200Y5(70%) or ECO204Y5(70%) or ECO206Y5] and [ECO220Y5 or ECO227Y5 or 1.0 credit from (STA256H5 or STA258H5 or STA260H5)]",
+  "cases": {
+   "ECO200Y5:75 STA256H5 STA260H5": "met"
+  }
+ },
+ {
+  "course": "ECO333H5",
+  "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5) and [ECO220Y5 or ECO227Y5 or 1.0 credit from (STA256H5 or STA258H5 or STA260H5)]",
+  "cases": {
+   "ECO200Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO335H5",
+  "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5)  and (ECO220Y5 or ECO227Y5 or (1.0 credit from STA256H5 or STA258H5 or STA260H5)).",
+  "cases": {
+   "ECO200Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO349H5",
+  "text": "<p>(ECO200Y5 or ECO204Y5 or ECO206Y5) and (ECO202Y5 or ECO208Y5 or ECO209Y5) and (ECO220Y5 or ECO227Y5 or (1.0 credit from STA256H5 or STA258H5 or STA260H5)).</p>",
+  "cases": {
+   "ECO200Y5 ECO202Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5 ECO202Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO364H5",
+  "text": "<p>(ECO200Y5 or ECO204Y5 or ECO206Y5) and [ECO220Y5 or ECO227Y5 or (1.0 credit from STA256H5 or STA258H5 or STA260H5)]</p>",
+  "cases": {
+   "ECO200Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO365H5",
+  "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5) and (ECO202Y5 or ECO208Y5 or ECO209Y5) and [ECO220Y5 or ECO227Y5 or 1.0 credit from (STA256H5 or STA258H5 or STA260H5)]",
+  "cases": {
+   "ECO200Y5 ECO202Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5 ECO202Y5": "unmet"
+  }
+ },
+ {
+  "course": "ECO375H5",
+  "text": "<p>(ECO200Y5 or ECO204Y5 or ECO206Y5) and [ECO220Y5 (70%) or ECO227Y5 or (1.0 credit from STA256H5 or STA258H5 or STA260H5)]</p>",
+  "cases": {
+   "ECO200Y5 STA256H5 STA260H5": "met",
+   "ECO200Y5 ECO220Y5:65": "unmet"
+  }
+ },
+ {
+  "course": "ECO421H1",
+  "text": "<p>ECO200Y1/ ECO204Y1/ ECO206Y1, ECO220Y1/ ECO227Y1/ (STA237H1, STA238H1)/ (STA247H1, STA248H1)/ (STA257H1, STA261H1), at least 1.0 credit in ECO at the 300+ level. Further prerequisites may be required and may vary from year to year, consult the Department of Economics website/current Timetable for more information.</p>",
+  "cases": {
+   "ECO200Y1 ECO220Y1": "unmet"
+  }
+ },
+ {
+  "course": "ECO422H1",
+  "text": "<p>ECO200Y1/ ECO204Y1/ ECO206Y1, ECO202Y1/ ECO208Y1/ ECO209Y1, ECO220Y1/ ECO227Y1/ (STA237H1, STA238H1)/ (STA247H1, STA248H1)/ (STA257H1, STA261H1), at least 1.0 credit in ECO at the 300+ level. Further prerequisites may be required and may vary from year to year, consult the Department of Economics website/current Timetable for more information.</p>",
+  "cases": {
+   "ECO200Y1 ECO202Y1 ECO220Y1": "unmet"
+  }
+ },
+ {
+  "course": "ECO440H5",
+  "text": "<p>[ECO200Y5 (70%) or ECO204Y5 (70%) or ECO206Y5] and ECO358H5 or by permission of instructor.</p>",
+  "cases": {
+   "ECO206Y5:60 ECO358H5:60": "met"
+  }
+ },
+ {
+  "course": "ECO460H5",
+  "text": "[ECO200Y5(70%) or ECO204Y5(70%) or ECO206Y5] and [ECO220Y5(70%) or ECO227Y5 or 1.0 credit from (STA256H5(70%) or STA258H5(70%) or STA260H5)]",
+  "cases": {
+   "ECO206Y5 STA256H5:75 STA258H5:75": "met",
+   "ECO206Y5 ECO220Y5:60": "unmet"
+  }
+ },
+ {
+  "course": "ECO466H5",
+  "text": "ECO325H5 and [ECO220Y5 or ECO227Y5 or (1.0 credit from STA256H5, STA258H5, STA260H5)] or Permission of Instructor/Department.",
+  "cases": {
+   "ECO325H5 ECO220Y5": "met"
+  }
+ },
+ {
+  "course": "ECTC62H3",
+  "text": "<p>ECTB58H3 or ECTB61H3 (or an equivalent through an interview).</p>",
+  "cases": {
+   "ECTB58H3": "met"
+  }
+ },
+ {
+  "course": "EDS388H5",
+  "text": "EDS200H5 and EDS210H5 and EDS220H5 and EDS300H5 (may be taken as a co-requisite).",
+  "cases": {
+   "EDS200H5 EDS210H5 EDS220H5 EDS300H5": "met"
+  }
+ },
+ {
+  "course": "EEB314H1",
+  "text": "<p>BIO220H1, MAT136H1/ (MAT148H1, MAT149H1/ MAT137Y1) </p>",
+  "cases": {
+   "BIO220H1 MAT137Y1": "met"
+  }
+ },
+ {
+  "course": "EEB321H1",
+  "text": "<p>BIO220H1 and a course in statistics from</p> <p>EEB225H1/ GGR270H1/ PSY201H1/ STA220H1/ STA257H1/ STA288H1/ STAB22H3/ STAB57H3/ STA220H5</p>",
+  "cases": {
+   "BIO220H1": "unmet"
+  }
+ },
+ {
+  "course": "EEB455H1",
+  "text": "BIO220H1, HMB265H1/BIO260H1, and at least 12.0 credits (including 1.0 EEB credit at the 300+ level)",
+  "cases": {
+   "BIO220H1 HMB265H1": "unmet"
+  }
+ },
+ {
+  "course": "EEB498Y1",
+  "text": "EEB488H1Y",
+  "cases": {
+   "EEB488H1": "met"
+  }
+ },
+ {
+  "course": "EESB04H3",
+  "text": "EESA01H3 or EESA06H3 or any B-level EES course.",
+  "cases": {
+   "EESA06H3": "met"
+  }
+ },
+ {
+  "course": "EESC02H3",
+  "text": "<p>BIOB50H3 and [1.5 additional credits from EES or BIO courses]</p>",
+  "cases": {
+   "BIOB50H3": "unmet",
+   "BIOB50H3 EESA06H3 EESB15H3 BIOA01H3": "met"
+  }
+ },
+ {
+  "course": "EESC03H3",
+  "text": "EESA06H3 and 0.5 credit at the B-level in EES courses",
+  "cases": {
+   "EESA06H3": "unmet",
+   "EESA06H3 EESB15H3": "met"
+  }
+ },
+ {
+  "course": "EESC07H3",
+  "text": "EESA06H3 and 1.0 full credit in B-level EES courses",
+  "cases": {
+   "EESA06H3 EESB03H3 EESB15H3": "met"
+  }
+ },
+ {
+  "course": "EESD02H3",
+  "text": "At least 1 full credit in Environmental Science at the C-level.",
+  "cases": {
+   "EESB03H3": "unmet"
+  }
+ },
+ {
+  "course": "ENG201H1",
+  "text": "<p>1.0 ENG credit or any 4.0 credits</p>",
+  "cases": {
+   "ENG140Y1": "met",
+   "HIS101Y1 HIS102Y1 HIS103Y1 HIS106Y1": "met"
+  }
+ },
+ {
+  "course": "ENG202H1",
+  "text": "1.0 ENG credit or any 4.0 credits",
+  "cases": {
+   "ENG140Y1": "met"
+  }
+ },
+ {
+  "course": "ENG218H5",
+  "text": "<p>Open to students who have successfully completed a minimum of 4.0 credits. Students who do not meet the prerequisite but are enrolled in any 100-level ENG or DRE course (except <a href=\"https://dev-d9-utm.pantheonsite.io/course/ENG100H5\">ENG100H5</a>) may petition the department in writing for approval to take the course.</p> <br />",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG234H5",
+  "text": "<p>Open to students who have successfully completed a minimum of 4.0 credits. Students who do not meet the prerequisite but are enrolled in any 100-level ENG or DRE course (except <a href=\"https://dev-d9-utm.pantheonsite.io/course/ENG100H5\">ENG100H5</a>) may petition the department in writing for approval to take the course. See the guidelines for written petitions on the department website.</p>",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG253H1",
+  "text": "<p>English 200-level courses are open to students who have obtained standing in 1.0 ENG credit or in any 4.0 credits. Students without these prerequisites may enrol in a 200-level course if they are concurrently enrolled in ENG110Y1, ENG140Y1 or ENG150Y1.</p>",
+  "cases": {
+   "HIS101Y1 HIS102Y1 HIS103Y1 HIS106Y1": "met",
+   "ENG140Y1": "met"
+  }
+ },
+ {
+  "course": "ENG263H5",
+  "text": "<p>Open to students who have successfully completed a minimum of 4.0 credits. Students who do not meet the prerequisite but are enrolled in any 100-level ENG or DRE course (except <a href=\"https://dev-d9-utm.pantheonsite.io/course/ENG100H5\">ENG100H5</a>) may petition the department in writing for approval to take the course. See the guidelines for written petitions on the department website.</p> <br />",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG300H1",
+  "text": "<p>2.0 ENG credits and any 4.0 credits</p>",
+  "cases": {
+   "HIS101Y1 HIS102Y1 HIS103Y1 HIS106Y1": "unmet"
+  }
+ },
+ {
+  "course": "ENG302H5",
+  "text": "<p>1.0 credit in ENG and 3.0 additional credits</p>",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG311H5",
+  "text": "1.0 credit in ENG and 3.0 additional credits.",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG315H5",
+  "text": "1.0 credit in ENG and 3 additional credits.",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG332H5",
+  "text": "1.0 credit in ENG and 3.0 additional credits",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG334H5",
+  "text": "1.0 credit in ENG and 3 additional credits",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG351H5",
+  "text": "1.0 credit in ENG and 3.0 additional credits. ",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ENG390Y1",
+  "text": "3.0 ENG credits, any 4.0 credits, and permission of the instructor and the Associate Chair",
+  "cases": {
+   "HIS101Y1 HIS102Y1 HIS103Y1 HIS106Y1": "unmet"
+  }
+ },
+ {
+  "course": "ENGC26H3",
+  "text": "Any 6.0 credits or [VPDB10H3 and VPDB11H3]",
+  "cases": {
+   "VPDB10H3 VPDB11H3": "met"
+  }
+ },
+ {
+  "course": "ENGD30H3",
+  "text": "<p>1.0 credit at C-level in ENG or FLM courses</p>",
+  "cases": {
+   "ENGC10H3 FLMC82H3": "met",
+   "ENGB01H3": "unmet"
+  }
+ },
+ {
+  "course": "ENGD33H3",
+  "text": "<p>1.0 credit at the C-level in ENG or FLM</p>",
+  "cases": {
+   "ENGC10H3 FLMC82H3": "met"
+  }
+ },
+ {
+  "course": "ENV332H5",
+  "text": "<p>9.0 credits and completion of GGR277H5 (or a Research Methods course).</p>",
+  "cases": {
+   "HIS200H5 HIS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ERS304H5",
+  "text": "<p>1.5 credits of ENV or ERS or GGR at the 200-level or higher</p>",
+  "cases": {
+   "ENV201H5 ERS201H5 GGR201H5": "met",
+   "HIS200H5 HIS201H5 HIS202H5": "unmet"
+  }
+ },
+ {
+  "course": "ERS315H5",
+  "text": "<p>1.0 credits of ENV or ERS or GGR at the 200-level or higher</p>",
+  "cases": {
+   "ENV201H5 ERS201H5": "met",
+   "ENV100Y5": "unmet"
+  }
+ },
+ {
+  "course": "ERS402H5",
+  "text": "ERS202H5 and 1.0 credits from (ERS201H5 or ERS203H5 or ERS211H5 or ERS225H5)",
+  "cases": {
+   "ERS202H5 ERS201H5 ERS203H5": "met",
+   "ERS202H5 ERS201H5": "unmet"
+  }
+ },
+ {
+  "course": "ERS411H5",
+  "text": "1.5 credits from (ERS201H5 or ERS202H5 or ERS203H5 or ERS211H5 or ERS225H5)",
+  "cases": {
+   "ERS201H5 ERS202H5 ERS203H5": "met",
+   "ERS201H5 ERS202H5": "unmet"
+  }
+ },
+ {
+  "course": "ERS412H5",
+  "text": "<p>1.0 credits from ENV or ERS or GGR at the 200-level or higher</p>",
+  "cases": {
+   "ENV201H5 ERS201H5": "met",
+   "ENV100Y5": "unmet"
+  }
+ },
+ {
+  "course": "EUR301H1",
+  "text": "<p>1.0 HIS or POL credit at the 100-level. Students who do not meet the requirement are encouraged to contact the department.</p>",
+  "cases": {
+   "HIS103Y1": "met"
+  }
+ },
+ {
+  "course": "FAH310H5",
+  "text": "(FAH101H5 or FAH105H5 or FAH202H5) and FAH289H5 and 0.5 additional credit in FAH/VCC",
+  "cases": {
+   "FAH101H5 FAH289H5 FAH216H5": "met",
+   "FAH101H5 FAH289H5": "unmet"
+  }
+ },
+ {
+  "course": "FAH313H1",
+  "text": "<p>1.0 FAH credit</p>",
+  "cases": {
+   "FAH101H1 FAH102H1": "met",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "FAH326H1",
+  "text": "1.0 FAH credit",
+  "cases": {
+   "FAH101H1 FAH102H1": "met"
+  }
+ },
+ {
+  "course": "FAH388H1",
+  "text": "2.0 FAH credits",
+  "cases": {
+   "FAH101H1 FAH102H1 FAH206H1 FAH207H1": "met"
+  }
+ },
+ {
+  "course": "FAH389H1",
+  "text": "<p>2.0 FAH credits</p>",
+  "cases": {
+   "FAH101H1 FAH102H1 FAH206H1 FAH207H1": "met"
+  }
+ },
+ {
+  "course": "FAH402H1",
+  "text": "FAH206H1 and 1.0 FAH credit at the 300 level",
+  "cases": {
+   "FAH206H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH407H1",
+  "text": "<p>FAH205H5/ FAH207H1, and an additional 1.0 FAH credit at the 300-level</p>",
+  "cases": {
+   "FAH207H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH415H1",
+  "text": "1.0 FAH credit at the 300 level",
+  "cases": {
+   "FAH303H1 FAH311H1 FAH206H1": "met"
+  }
+ },
+ {
+  "course": "FAH421H1",
+  "text": "FAH215H1/ FAH216H1/ FAH265H1/ FAH285H5/ VPHB53H3, and 1.0 FAH credit at the 300 level",
+  "cases": {
+   "FAH215H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH433H1",
+  "text": "FAH230H1/FAH274H5, and 1.0 FAH credit at the 300 level",
+  "cases": {
+   "FAH230H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH434H1",
+  "text": "FAH230H1/ FAH231H1/ FAH274H5/ FAH279H5/ VPHB64H3/ VPHB74H3, and 1.0 FAH credit at the 300 level",
+  "cases": {
+   "FAH231H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH435H5",
+  "text": "(FAH101H5 or FAH105H5 or FAH202H5) and (FAH216H5 or FAH217H5) and at least 0.5 FAH at the 300/400 level.",
+  "cases": {
+   "FAH101H5 FAH216H5 FAH310H5": "met"
+  }
+ },
+ {
+  "course": "FAH447H1",
+  "text": "FAH245H1/ FAH287H5/ VPHB58H3, and 1.0 FAH credit at the 300-level",
+  "cases": {
+   "FAH245H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH448H1",
+  "text": "<p>FAH246H1/ FAH289H5/ VPHB59H3, and an additional 1.0 FAH credit at the 300-level</p>",
+  "cases": {
+   "FAH246H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH449H1",
+  "text": "FAH246H1/ FAH289H5/ VPHB59H3, and 1.0 FAH credit at the 300-level",
+  "cases": {
+   "FAH246H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH462H5",
+  "text": "<p>[FAH101H5 and (FAH281H5 or FAH282H5) and at least 1.0 credit in FAH/VCC at the 300/400 level] or permission of instructor.</p>",
+  "cases": {
+   "FAH101H5 FAH281H5 FAH310H5 FAH343H5": "met"
+  }
+ },
+ {
+  "course": "FAH472H5",
+  "text": "(FAH101H5 and FAH274H5) or FAH279H5 and 1.0 credit in FAH/VCC at the 300/400 level or permission of instructor",
+  "cases": {
+   "FAH279H5 FAH310H5 FAH343H5": "met"
+  }
+ },
+ {
+  "course": "FAH480H1",
+  "text": "<p>1.0 FAH credit at the 300-level</p>",
+  "cases": {
+   "FAH206H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH481H1",
+  "text": "1.0 FAH credit at the 300-level",
+  "cases": {
+   "FAH206H1 FAH303H1 FAH311H1": "met"
+  }
+ },
+ {
+  "course": "FAH492H5",
+  "text": "(FAH101H5 or FAH105H5 or FAH202H5) and (FAH287H5 or FAH288H5) and at least 1.0 in FAH/VCC at the 300/400 level, or permission of instructor",
+  "cases": {
+   "FAH101H5 FAH287H5 FAH310H5 FAH343H5": "met"
+  }
+ },
+ {
+  "course": "FAH493H5",
+  "text": "(FAH101H5 or FAH105H5 or FAH202H5) and (FAH274H5 or FAH279H5) and 1.0 credits in FAH/VCC at the 300/400 level",
+  "cases": {
+   "FAH101H5 FAH274H5 FAH310H5 FAH343H5": "met"
+  }
+ },
+ {
+  "course": "FAH498H5",
+  "text": "(FAH101H5 or FAH105H5 or FAH202H5) and FAH289H5 and FAH310H5 and 0.5 additional credit in FAH/VCC",
+  "cases": {
+   "FAH101H5 FAH289H5 FAH310H5 FAH343H5": "met"
+  }
+ },
+ {
+  "course": "FAS334Y5",
+  "text": "FAS234H5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS234H5": "unmet"
+  }
+ },
+ {
+  "course": "FAS343Y5",
+  "text": "FAS243H5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS243H5": "unmet"
+  }
+ },
+ {
+  "course": "FAS345Y5",
+  "text": "FAS245H5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS245H5": "unmet"
+  }
+ },
+ {
+  "course": "FAS346Y5",
+  "text": "FAS246H5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS246H5": "unmet"
+  }
+ },
+ {
+  "course": "FAS347Y5",
+  "text": "FAS247H5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS247H5": "unmet"
+  }
+ },
+ {
+  "course": "FAS348Y5",
+  "text": "FAS258H5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS258H5": "unmet"
+  }
+ },
+ {
+  "course": "FAS434Y5",
+  "text": "FAS334Y5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS334Y5": "unmet"
+  }
+ },
+ {
+  "course": "FAS443Y5",
+  "text": "(FAS343Y5 or FAS349Y5 or FAS359Y5 or FAS369Y5) and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS343Y5": "unmet"
+  }
+ },
+ {
+  "course": "FAS445Y5",
+  "text": "FAS345Y5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS345Y5": "unmet"
+  }
+ },
+ {
+  "course": "FAS446Y5",
+  "text": "FAS346Y5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS346Y5": "unmet"
+  }
+ },
+ {
+  "course": "FAS447Y5",
+  "text": "(FAS347Y5 or FAS349Y5 or FAS359Y5 or FAS369Y5) and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS347Y5": "unmet"
+  }
+ },
+ {
+  "course": "FAS448Y5",
+  "text": "FAS348Y5 or FAS349Y5 or FAS359Y5 or FAS369Y5 and 1.5 credits in FAH/VCC and permission of instructor",
+  "cases": {
+   "FAS348Y5": "unmet"
+  }
+ },
+ {
+  "course": "FAS450Y5",
+  "text": "1.0 FAS 400-level course and FAS451H5 and FAS452H5 and 1.5 credits in FAH/VCC and permission of the Department.",
+  "cases": {
+   "FAS451H5 FAS452H5": "unmet"
+  }
+ },
+ {
+  "course": "FLMD96H3",
+  "text": "<p>0.5 credit at the B- or C-level in FLM courses</p>",
+  "cases": {
+   "FLMB75H3": "met",
+   "FLMA70H3": "unmet"
+  }
+ },
+ {
+  "course": "FOR400Y1",
+  "text": "<p>FOR200H1 or FOR201H1 and at least 1.0 credit from: FOR300H1/ FOR301H1/ FOR302H1/ FOR303H1/ FOR305H1/ FOR306H1/ FOR307H1/ FOR310H1; or with permission of the instructor or program administrator</p>",
+  "cases": {
+   "FOR200H1 FOR300H1 FOR301H1": "met"
+  }
+ },
+ {
+  "course": "FOR401H1",
+  "text": "<p>1.0 credit from: FOR300H1, FOR301H1, FOR302H1, FOR303H1, FOR305H1, FOR306H1, FOR307H1, FOR310H1 or with supervisor or program administrator approval</p>",
+  "cases": {
+   "FOR300H1 FOR301H1": "met"
+  }
+ },
+ {
+  "course": "FOR403H1",
+  "text": "<p>1.0 credit from: FOR300H1/ FOR301H1/ FOR302H1/ FOR303H1/ FOR305H1/ FOR306H1/ FOR307H1/ FOR310H1 or Supervisor or Program Administrator approval</p>",
+  "cases": {
+   "FOR300H1 FOR301H1": "met"
+  }
+ },
+ {
+  "course": "FRE342H5",
+  "text": "<p>FRE240H5 and [FRE280Y5 or (FRE282H5 and FRE283H5) or (a min. grade of 77% in FSL406H5)]</p>",
+  "cases": {
+   "FRE240H5 FSL406H5:80": "met"
+  }
+ },
+ {
+  "course": "FREC83H3",
+  "text": "[FREB01H3 and FREB02H3] or equivalent, and one of FREB22H3, FREB27H3 and FREB28H3 or equivalent.",
+  "cases": {
+   "FREB01H3 FREB02H3 FREB22H3": "met"
+  }
+ },
+ {
+  "course": "FRED02H3",
+  "text": "1.0 credit at the C-level in FRE courses",
+  "cases": {
+   "FREC02H3 FREC10H3": "met",
+   "FREC02H3 FREB01H3": "unmet"
+  }
+ },
+ {
+  "course": "GASC48H3",
+  "text": "<p>Any 4.0 credits, including 0.5 credit at the A- or B-level in HIS or GAS courses</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "GASC50H3",
+  "text": "Any 4.0 credits, including 0.5 credit at the A- or B-level in GAS or HIS courses",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "GASC73H3",
+  "text": "Any 4.0 credits, including 0.5 credit at the A- or B-level in GAS or HIS courses ",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "GASD06H3",
+  "text": "Any 8.0 credits, including: [0.5 credit at the A- or B-level in GAS or HIS courses] and [0.5 credit at the C-level in GAS or HIS courses]",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "GGR313H5",
+  "text": "<p>1.0 credit in GGR or WGS course or permission of instructor.</p>",
+  "cases": {
+   "GGR111H5 GGR112H5": "met"
+  }
+ },
+ {
+  "course": "GGR493Y1",
+  "text": "14.5 credits and an application",
+  "cases": {
+   "PSY100H1": "unmet"
+  }
+ },
+ {
+  "course": "GGR497H5",
+  "text": "14.0 credits and permission of instructor",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "GGRD49H3",
+  "text": "<p>13.0 credits including at least 0.5 credit at the B-level from (AFS, ANT, CIT, GGR, HLT, IDS, POL, PPG, or SOC) </p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HCSB03H3",
+  "text": "<p>Any 4.0 credits, including 0.5 credit at the A or B-level in CLA, GAS, HIS, or WST courses.</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HIS374H5",
+  "text": "HIS101H5 or HIS102H5 or HIS103H5 or HIS104H5 or HIS105H5 or HIS106H5 or HIS107H5 or HIS108H5 or HIS272H5 or HIS272Y5 or WGS101H5 or any course in U.S. History",
+  "cases": {
+   "HIS101H5": "met"
+  }
+ },
+ {
+  "course": "HIS388H1",
+  "text": "<p>EUR200Y1 or one course in HIS/ FRE</p>",
+  "cases": {
+   "EUR200Y1": "met"
+  }
+ },
+ {
+  "course": "HIS495H1",
+  "text": "<p>14.0 credits, including 2.0 HIS credits excluding HIS262H1. Further prerequisites vary from year to year, consult the department.</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HIS496H1",
+  "text": "14.0 credits including 2.0 HIS credits. Further prerequisites vary from year to year, consult the department.",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HISC18H3",
+  "text": "<p>Any 4.0 credits, including 0.5 credit at the A- or B-level in HIS courses</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HISC29H3",
+  "text": "Any 4.0 credits, including 0.5 credit at the A- or B-level in HIS courses",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HISC76H3",
+  "text": "<p>Any 4.0 credits, including 0.5 credit at the A-or B-level in HIS courses. </p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HISD21H3",
+  "text": "<p>Any 8.0 credits, including: [0.5 credit at the A- or B-level in HIS courses] and [0.5 credit at the C-level in HIS courses]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HISD36H3",
+  "text": "Any 8.0 credits, including: [0.5 credit at the A- or B-level in HIS courses] and [0.5 credit at the C-level in HIS courses]",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HLTC53H3",
+  "text": "<p>HLTB50H3 or enrolment in the Minor in Aging and Society</p>",
+  "cases": {
+   "HLTB50H3": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "HLTD80H3",
+  "text": "<p>HLTB41H3 and [an additional 1.5 credits at the C-level from the program requirements from the Major/Major Co-op programs in Health and Society] or [an additional 1.0 credits at the C-level in HLT courses and enrolment in the Specialist program in Paramedicine]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HLTD82H3",
+  "text": "<p>HLTB41H3 and [completion of 1.5 credits at the C-level in HLT courses from the program requirements from one of the Major/Major Co-operative programs in Health and Society] or [completion of 1.0 credits at the C-level in HLT courses and enrolment in the Specialist program in Paramedicine]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "HMB453H1",
+  "text": "<p>Completion of 14.0 credits including 0.5 HMB/ CJH/ EHJ/ JAH credit at the 300-level/ JSU237H1/ PHS300H1/ JAH350H1</p>",
+  "cases": {
+   "JSU237H1": "unmet"
+  }
+ },
+ {
+  "course": "HPS331H1",
+  "text": "<p>0.5 HPS/HIS credit at the 200/ 300-level. Students who do not meet the prerequisite are encouraged to contact the Department.</p>",
+  "cases": {
+   "HPS202H1": "met",
+   "HPS100H1": "unmet"
+  }
+ },
+ {
+  "course": "HPS390H1",
+  "text": "<p>1.0 credit at the 200+ level from CSC/ MAT/ STA</p>",
+  "cases": {
+   "CSC207H1 STA257H1": "met",
+   "CSC108H1 MAT137Y1": "unmet"
+  }
+ },
+ {
+  "course": "HSC401H5",
+  "text": "<p>HSC200H5 and one of the following courses: HSC300H5 or HSC301H5 or HSC302H5 or HSC307H5 or HSC308H5</p>",
+  "cases": {
+   "HSC200H5 HSC300H5": "met"
+  }
+ },
+ {
+  "course": "HSC402H5",
+  "text": "<p>HSC200H5 and one of the following courses: HSC300H5 or HSC301H5 or HSC302H5 or HSC307H5 or HSC308H5</p> <br />",
+  "cases": {
+   "HSC200H5 HSC308H5": "met"
+  }
+ },
+ {
+  "course": "HSC404H5",
+  "text": "<p>(HSC200H5 and one of the following courses: HSC300H5 or HSC301H5 or HSC302H5 or HSC307H5, or HSC308H5) or permission of instructor</p> <br />",
+  "cases": {
+   "HSC200H5 HSC308H5": "met"
+  }
+ },
+ {
+  "course": "HSC405H5",
+  "text": "<p>(HSC200H5 and one of the following courses: HSC300H5 or HSC301H5 or HSC302H5 or HSC307H5 or HSC308H5) or permission of instructor</p>",
+  "cases": {
+   "HSC200H5 HSC301H5": "met"
+  }
+ },
+ {
+  "course": "IDSC03H3",
+  "text": "<div> <div> <div> <div> <div> <p>[IDSA01H3 or AFSA01H3] or by instructor’s permission</p> </div> </div> </div> </div> </div>",
+  "cases": {
+   "IDSA01H3": "met"
+  }
+ },
+ {
+  "course": "IDSC04H3",
+  "text": "IDSA01H3 and [1.0 credit at the B-level in IDS courses]",
+  "cases": {
+   "IDSA01H3 IDSB04H3 IDSB06H3": "met",
+   "IDSA01H3": "unmet"
+  }
+ },
+ {
+  "course": "IDSD90H3",
+  "text": "[1.0 credit from: IDSB01H3, IDSB04H3, IDSB06H3, POLB90H3 or POLB91H3] and [2.0 credits at the C-level in any courses]\n",
+  "cases": {
+   "IDSB01H3 IDSB04H3 HISC01H3 HISC02H3 POLC80H3 POLC09H3": "met"
+  }
+ },
+ {
+  "course": "INS492H1",
+  "text": "<p>INS201Y1/ (INS201H1, INS202H1) and 2.0 additional INS credits</p>",
+  "cases": {
+   "INS201Y1 INS210Y1 INS220Y1": "met"
+  }
+ },
+ {
+  "course": "INS495Y1",
+  "text": "<p>INS201Y1/ (INS201H1, INS202H1) plus 1.0 additional INS credit</p>",
+  "cases": {
+   "INS201Y1 INS210Y1": "met"
+  }
+ },
+ {
+  "course": "IRE430H1",
+  "text": "<p>1.0 credit from IRE242H1/ IRE244H1/ IRE260H1/ IRW240H1 and 0.5 IRE/IRW credit at the 300-level</p>",
+  "cases": {
+   "IRE242H1 IRE244H1 IRE339H1": "met"
+  }
+ },
+ {
+  "course": "IRE472H1",
+  "text": "<p>1.0 credit from IRE242H1/ IRE260H1/ IRW240H1 and 0.5 IRE/ IRW credit at the 300+ level</p>",
+  "cases": {
+   "IRE242H1 IRE260H1 IRE339H1": "met"
+  }
+ },
+ {
+  "course": "ITA222H5",
+  "text": "<p>Open to all students. If enrolled in an Italian program: ITA100Y5 or permission of the department.</p>",
+  "cases": {
+   "ITA100Y5": "met"
+  }
+ },
+ {
+  "course": "ITA315Y5",
+  "text": "<p>Open to all students. If enrolled in an Italian program: ITA200Y5 or ITA201Y5 or permission of the department.</p>",
+  "cases": {
+   "ITA201Y5": "met"
+  }
+ },
+ {
+  "course": "ITA370H5",
+  "text": "<p>Open to all students. If enrolled in an Italian program: ITA200Y5 or ITA201Y5 or permission of the department.</p> <br />",
+  "cases": {
+   "ITA200Y5": "met"
+  }
+ },
+ {
+  "course": "ITA421H5",
+  "text": "<p>Open to all students. If enrolled in an Italian program: ITA350H5 or ITA351H5 or ITA352H5 or ITA450H5 or permission of the department.</p>",
+  "cases": {
+   "ITA350H5": "met"
+  }
+ },
+ {
+  "course": "JAL253H5",
+  "text": "<p>0.5 credit from the following: LIN101H5 or LIN102H5 or LIN104H5 (formerly LIN208H5) or LIN105H5 (formerly LIN204H5) or ANT206H5</p>",
+  "cases": {
+   "CSC108H5": "unmet"
+  }
+ },
+ {
+  "course": "JAL355H1",
+  "text": "<p>1.0 credit at the 200+ level in LIN/ ANT/ JAL/ SOC/ WGS</p>",
+  "cases": {
+   "LIN229H1 SOC201H1": "met",
+   "LIN101H1": "unmet"
+  }
+ },
+ {
+  "course": "JLP315H1",
+  "text": "1.0 credit at the 200+ level in LIN/JAL/JUP/PSL/PSY/COG",
+  "cases": {
+   "PSY260H1 PSL300H1": "met",
+   "LIN101H1 LIN102H1": "unmet"
+  }
+ },
+ {
+  "course": "JLP374H1",
+  "text": "1.0 credit from LIN228H1, LIN229H1, LIN232H1, LIN241H1, PSY260H1, PSY270H1, PSY280H1, PSY290H1, COG250Y1",
+  "cases": {
+   "COG250Y1": "met"
+  }
+ },
+ {
+  "course": "JNS450H1",
+  "text": "<p>1.0 SDS credit/ NEW240Y1/ NEW240H1/ CSE240H1/ NEW241Y1/ CSE241Y1</p>",
+  "cases": {
+   "SDS255H1 SDS256H1": "met"
+  }
+ },
+ {
+  "course": "JOUA06H3",
+  "text": "<p>9.0 credits, including: JOUA01H3 and JOUA02H3 and JOUB01H3 and JOUB02H3 and CGPA of 2.0 </p>",
+  "cases": {
+   "JOUA01H3": "unmet"
+  }
+ },
+ {
+  "course": "JOUB14H3",
+  "text": "<p>9.0 credits, including: JOUA01H3 and JOUA02H3 and JOUB01H3 and JOUB02H3 and CGPA of 2.0</p>",
+  "cases": {
+   "JOUA01H3": "unmet"
+  }
+ },
+ {
+  "course": "JOUC60H3",
+  "text": "<p>[2.0 credits at the B-level in MDS courses] or [2.0 credits at the B-level in JOU courses] or [4.5 credits from the Major (Joint) program in New Media Studies Group I and Group II courses]</p>",
+  "cases": {
+   "MDSB09H3 MDSB10H3 MDSB11H3 MDSB12H3": "met"
+  }
+ },
+ {
+  "course": "JOUC80H3",
+  "text": "<p>[2.0 credits at the B level in MDS courses] or [2.0 credits at the B level in JOU courses] or [4.5 credits from the Major (Joint) program in New Media Studies Group I and Group II courses]</p>",
+  "cases": {
+   "MDSB09H3 MDSB10H3 MDSB11H3 MDSB12H3": "met"
+  }
+ },
+ {
+  "course": "JOUD13H3",
+  "text": "<p>0.5 credits at JOU C-level</p>",
+  "cases": {
+   "JOUC18H3": "met",
+   "JOUB01H3": "unmet"
+  }
+ },
+ {
+  "course": "JPH441H1",
+  "text": "<p>PHY224H1/ PHY250H1/ PHY252H1/ PHY254H1/ PHY256H1, or by permission of the instructor.</p>",
+  "cases": {
+   "PHY224H1": "met"
+  }
+ },
+ {
+  "course": "JPM400Y1",
+  "text": "<p>A minimum of 75% in JPM300H1; completion of any of PCL367H1/ PCL368H1/ PSL372H1/ BCH370H1/ BCH377H1 or Permission of the Department.</p>",
+  "cases": {
+   "JPM300H1:80 PCL367H1": "met"
+  }
+ },
+ {
+  "course": "JSU325H1",
+  "text": "<p>SDS255H1/ SDS256H1/ CDN267H1/ CDN268H1. Students who do not meet the prerequisites are encouraged to contact the Department. </p>",
+  "cases": {
+   "SDS255H1": "met"
+  }
+ },
+ {
+  "course": "JWE206H1",
+  "text": "Completion of 1.0 ENG credit or any 4.0 credits",
+  "cases": {
+   "ENG110Y1": "met"
+  }
+ },
+ {
+  "course": "LAT201H1",
+  "text": "LAT100Y1/LAT102H1. Grade 12 in Latin may be accepted, but students should consult the Undergraduate Coordinator before enrolling.",
+  "cases": {
+   "LAT102H1": "met"
+  }
+ },
+ {
+  "course": "LAT221H5",
+  "text": "LAT213H5 or LAT201H1 or Grade 12 Latin (with permission of instructor)",
+  "cases": {
+   "LAT201H1": "met"
+  }
+ },
+ {
+  "course": "LAT442H1",
+  "text": "1.0 LAT credit at the 300-level",
+  "cases": {
+   "LAT342H1 LAT350H1": "met",
+   "LAT201H1 LAT202H1": "unmet"
+  }
+ },
+ {
+  "course": "LAT454H1",
+  "text": "<p style=\"font-weight: 400;\">1.0 LAT credit at the 300-level</p>",
+  "cases": {
+   "LAT342H1 LAT350H1": "met"
+  }
+ },
+ {
+  "course": "LAT455H1",
+  "text": "<p>1.0 LAT credit at the 300-level</p>",
+  "cases": {
+   "LAT342H1 LAT350H1": "met"
+  }
+ },
+ {
+  "course": "LCT402H1",
+  "text": "<p>LCT202Y1 and one of: LCT302H1, LCT303H1, LCT304H1, LCT305H1, LCT306H1, LCT307H1, LCT308H1. Students who do not meet the prerequisites should contact the department.</p>",
+  "cases": {
+   "LCT202Y1 LCT305H1": "met"
+  }
+ },
+ {
+  "course": "LIN240H5",
+  "text": "<p>0.5 credit from the following: LIN101H5 or LIN102H5 or LIN104H5 (formerly LIN208H5) or LIN105H5 (formerly LIN204H5)</p>",
+  "cases": {
+   "CSC108H5": "unmet"
+  }
+ },
+ {
+  "course": "LIN310H5",
+  "text": "<p>0.5 credit from any 200-level LIN/JAL/JLP course (excluding LIN204H5 / LIN208H5 / LIN233H5)</p>",
+  "cases": {
+   "LIN228H5": "met",
+   "LIN204H5": "unmet"
+  }
+ },
+ {
+  "course": "LIN341H5",
+  "text": "<p>{[LIN101H5 / LIN104H5 (formerly LIN208H5) and LIN102H5 / LIN105H5 (formerly LIN204H5)] or [CSC148H5 / CSC111H5]} and [0.5 credit from any 200-level LIN/CSC courses (excluding LIN204H5 / LIN208H5 / LIN233H5)]</p>",
+  "cases": {
+   "CSC148H5": "unmet",
+   "CSC148H5 LIN204H5": "unmet"
+  }
+ },
+ {
+  "course": "LIN376H5",
+  "text": "<p>1.0 credit from the following: LIN228H5 or LIN229H5 or LIN231H5 or LIN232H5 or LIN237H5 or LIN256H5 or JLP285H5</p>",
+  "cases": {
+   "LIN228H5 LIN229H5": "met",
+   "LIN228H5": "unmet"
+  }
+ },
+ {
+  "course": "LIN399H5",
+  "text": "<p>1.0 credit from any 200-level LIN/JAL/JLP courses (excluding LIN204H5 / LIN208H5 / LIN233H5)</p>",
+  "cases": {
+   "LIN228H5 LIN229H5": "met",
+   "LIN204H5 LIN208H5": "unmet"
+  }
+ },
+ {
+  "course": "LIN409H1",
+  "text": "LIN228H1, LIN229H1, LIN232H1, 1.0 credit at the 300/400- level in LIN/JAL/JFL/JLP/JLS",
+  "cases": {
+   "LIN228H1 LIN229H1 LIN232H1 LIN322H1 JAL401H1": "met"
+  }
+ },
+ {
+  "course": "LIN458H1",
+  "text": "LIN101H1, LIN102H1 plus 2.0 credits at the 200+ level in LIN/JAL",
+  "cases": {
+   "LIN101H1 LIN102H1 LIN228H1 LIN229H1 LIN232H1 JAL253H1": "met"
+  }
+ },
+ {
+  "course": "LIN476H5",
+  "text": "<p>LIN229H5 and LIN232H5 and 0.5 credit from any 300-level LIN/JAL/JFL/JLP course</p>",
+  "cases": {
+   "LIN229H5 LIN232H5 LIN328H5": "met",
+   "LIN229H5 LIN232H5": "unmet"
+  }
+ },
+ {
+  "course": "LINC29H3",
+  "text": "<p>[LINB29H3 or STAB22H3 or STAB23H3 or PSYB06H3 or (PSYB07H3)] and an additional 1.0 FCE at the B-level or above in Linguistics or Psycholinguistics</p>",
+  "cases": {
+   "PSYB07H3": "unmet"
+  }
+ },
+ {
+  "course": "LINC35H3",
+  "text": "<p>LINB30H3 or with permission of instructor</p>",
+  "cases": {
+   "LINB30H3": "met"
+  }
+ },
+ {
+  "course": "LTL383H5",
+  "text": "<p>(LIN101H5 and LIN102H5 and a minimum of 0.5 credit in LIN or LTL at the 200-level or higher) or [(FRE282H5 and FRE283H5) and FRE227H5] or (ITA200Y5 and an additional 0.5 credit in ITA at the 200-level or higher)</p>",
+  "cases": {
+   "LIN101H5 LIN102H5 LIN228H5": "met",
+   "LIN101H5 LIN102H5": "unmet",
+   "ITA200Y5 ITA350H5": "met",
+   "ITA200Y5": "unmet"
+  }
+ },
+ {
+  "course": "LTL387H5",
+  "text": "<p>(FRE282H5 and FRE283H5 and FRE227H5) or (ITA200Y5 and an additional 0.5 credit in ITA at the 200-level or higher)</p>",
+  "cases": {
+   "ITA200Y5 ITA350H5": "met",
+   "ITA200Y5": "unmet"
+  }
+ },
+ {
+  "course": "MAT149H1",
+  "text": "<p>MAT148H1/ MAT135H1 (70% or higher)/ MAT130H1 (70% or higher)/ MAT158H1</p>",
+  "cases": {
+   "MAT135H1:55": "unmet"
+  }
+ },
+ {
+  "course": "MAT159H1",
+  "text": "<p>MAT158H1/ MAT148H1(70% or higher grade)/ MAT157H5</p>",
+  "cases": {
+   "MAT148H1:55": "unmet"
+  }
+ },
+ {
+  "course": "MAT309H5",
+  "text": "<p>MAT257Y5 or [MAT236H5 and (MAT202H5 or MAT224H5 or MAT240H5) and 0.5 additional credit of MAT at the 300+ level]</p>",
+  "cases": {
+   "MAT236H5 MAT224H5 MAT301H5": "met",
+   "MAT236H5 MAT224H5": "unmet"
+  }
+ },
+ {
+  "course": "MAT334H5",
+  "text": "<p>MAT257Y5 or [(MAT232H5 or MAT233H5) and (MAT202H5 or MAT240H5 or 0.5 additional credit of MAT at the 300+ level with a mark of at least 60%)]</p>",
+  "cases": {
+   "MAT232H5 MAT202H5": "met"
+  }
+ },
+ {
+  "course": "MAT402H5",
+  "text": "<p>MAT102H5 and (MAT232H5 or MAT233H5 or MAT257Y5) and (MAT224H5 or MAT240H5) and 0.5 additional credit of MAT at the 300+ level.</p>",
+  "cases": {
+   "MAT102H5 MAT257Y5 MAT224H5 MAT301H5": "met"
+  }
+ },
+ {
+  "course": "MAT475H1",
+  "text": "<p>MAT224H1/ MAT247H1, (MAT235H1, MAT236H1)/ MAT235Y1/ MAT237Y1/ MAT257Y1, and at least 1.0 credit at the 300+ level in APM/MAT</p>",
+  "cases": {
+   "MAT224H1 MAT237Y1": "unmet"
+  }
+ },
+ {
+  "course": "MAT492H5",
+  "text": "<p>MAT392H5, 5.5 additional credits in MAT (with at least 2.0 at the 300 level), and a minimum CGPA of 3.2</p>",
+  "cases": {
+   "MAT392H5": "unmet"
+  }
+ },
+ {
+  "course": "MATB41H3",
+  "text": "<p>[MATA22H3 or MATA23H3 or MAT223H] and [[MATA36H3 or MATA37H3] or [MAT137H5 and MAT139H5] or [MAT157H5 and MAT159H5]]</p>",
+  "cases": {
+   "MATA22H3 MATA37H3": "met",
+   "MAT223H1 MATA37H3": "met"
+  }
+ },
+ {
+  "course": "MATC01H3",
+  "text": "[MATA36H3 or MATA37H3] and [MATB24H3 or MAT224H]",
+  "cases": {
+   "MATA37H3 MATB24H3": "met",
+   "MATA37H3 MAT224H1": "met"
+  }
+ },
+ {
+  "course": "MATD92H3",
+  "text": "[1.5 credits at the C-level in MAT courses] and [permission of the Supervisor of Studies] and [a CGPA of at least 3.0 or enrolment in a Mathematics Subject POSt]",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC10H3",
+  "text": "<p>Enrollment in the Major program in Media and Communication Studies and 3.0 credits at MDS B-level </p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC12H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies and 3.0 credits at the MDS B-level including MDSB22H3] or [Enrolment in the Minor in Media Studies and 2.0 credits at the MDS B-level including MDSB22H3]</p>",
+  "cases": {
+   "MDSB01H3 MDSB10H3 MDSB11H3 MDSB12H3 MDSB20H3 MDSB21H3": "unmet",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC20H3",
+  "text": "<p>Enrollment in the Major program in Media and Communication Studies, and 3.0 credits at MDS B-level </p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC24H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies and 3.0 credits at the MDS B-level] or [Enrolment in the Minor in Media Studies and 2.0 credits at the MDS B-level]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC25H3",
+  "text": "<p> [2.0 credits at the B-level in MDS courses] or [2.0 credits at the B-level in JOU courses] or [4.5 credits from the Major (Joint) program in New Media Studies Group I and Group II courses]</p>",
+  "cases": {
+   "MDSB10H3 MDSB11H3 MDSB12H3 MDSB20H3": "met"
+  }
+ },
+ {
+  "course": "MDSC26H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies and 3.0 credits at the MDS B-level including MDSB21H3] or [Enrolment in the Minor program in Media Studies and 2.0 credits at the MDS B-level including MDSB21H3]</p>",
+  "cases": {
+   "MDSB22H3 MDSB10H3 MDSB11H3 MDSB12H3 MDSB20H3 MDSB30H3": "unmet",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC27H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies and 3.0 credits at the MDS B-level] or [Enrolment in the Minor program in Media Studies and 2.0 credits at the MDS B-level]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC28H3",
+  "text": "<p>[3.0 credits at MDS B-level and enrolment in Major program in Media and Communication Studies - Media Studies stream] or [3.0 credits at MDS B-level/JOU B-level and enrolment in Major program in Media and Communication Studies - Journalism Studies stream] or [2.0 credits at the MDS B-level and enrolment in the Minor program in Media Studies]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC31H3",
+  "text": "<p>[Enrolment in the Major program in Media and Communication Studies - Media Studies stream and 3.0 credits at the MDS B-level] or [Enrolment in the Major program in Media and Communication Studies - Journalism stream and 3.0 credits at the MDS B-level/JOU B-level] or [Enrolment in the Minor program in Media Studies and 2.0 credits at the MDS B-level]</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSC33H3",
+  "text": "<p>[2.0 credits at the B-level in MDS courses] or [4.5 credits from the Major (Joint) program in New Media Studies Group I and Group II courses]</p>",
+  "cases": {
+   "MDSB10H3 MDSB11H3 MDSB12H3 MDSB20H3": "met"
+  }
+ },
+ {
+  "course": "MDSD10H3",
+  "text": "<p>Enrollment in Major program in Media and Communication Studies (both streams) and 2.5 credits at MDS C-level</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MDSD20H3",
+  "text": "<p>Enrollment in Major program in Media and Communication Studies and 2.5 credits at MDS C-level</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "MGED25H3",
+  "text": "<p>At least 0.5 credit at the C-level in MGE courses </p>",
+  "cases": {
+   "MGEC02H3": "met",
+   "MGEB02H3": "unmet"
+  }
+ },
+ {
+  "course": "MGOC10H3",
+  "text": "<p>MGEB02H3 and [MGEB12H3 or MAF2001H or CDPD00] and [MGTA38H3 or (MGTA36H3) or (MGTA35H3)]</p>",
+  "cases": {
+   "MGEB02H3 MGEB12H3 MGTA38H3": "met"
+  }
+ },
+ {
+  "course": "MGSD55H3",
+  "text": "<p>MGAB02H3 and [MGEB02H3 or MGEB11H3] and MGSB01H3 and [MGSC01H3 or MGIC01H3 or enrolment in the Specialist/Specialist (Co-op) program in Management and Information Technology (BBA)]</p>",
+  "cases": {
+   "MGAB02H3 MGEB02H3 MGSB01H3 MGSC01H3": "met",
+   "MGAB02H3 MGEB02H3 MGSB01H3": "unknown"
+  }
+ },
+ {
+  "course": "MGT325H5",
+  "text": "<p>MGT321H5 and MGT322H5* and MGT323H5</p> <p>*Students who have completed MGT224H5 are required to enrol in MGT322H5 as corequisite or prerequisite. Students who have completed MGT225H5 do not require MGT322H5 as corequisite or prerequisite.</p>",
+  "cases": {
+   "MGT321H5 MGT323H5 MGT225H5": "met"
+  }
+ },
+ {
+  "course": "MGT373H5",
+  "text": "<p>MGT201H5 and [ECO220Y5 or MGT218H5 or STA218H5 or (1.0 credit from STA256H5 or STA258H5 or STA260H5)]</p>",
+  "cases": {
+   "MGT201H5 STA256H5 STA258H5": "met",
+   "MGT201H5": "unmet"
+  }
+ },
+ {
+  "course": "MGT438H5",
+  "text": "a minimum of 63% in both MGT231H5 and MGT232H5",
+  "cases": {
+   "MGT231H5:70 MGT232H5:70": "met",
+   "MGT231H5:50 MGT232H5:50": "unmet"
+  }
+ },
+ {
+  "course": "MGT442H5",
+  "text": "MGT231H5 and 0.5 credit in MGT/MGM at the 300/400 level",
+  "cases": {
+   "MGT231H5 MGT330H5": "met",
+   "MGT231H5": "unmet"
+  }
+ },
+ {
+  "course": "MGT452H5",
+  "text": "<p>MGT252H5 and 1.0 credit in MGT or MGM credit at the 300 or 400 level.</p>",
+  "cases": {
+   "MGT252H5 MGT353H5 MGT354H5": "met",
+   "MGT252H5": "unmet"
+  }
+ },
+ {
+  "course": "MGT461H5",
+  "text": "<p>3.0 credits in MGM or MGT at the 200/300/400 level </p>",
+  "cases": {
+   "MGT220H5 MGT223H5 MGT231H5 MGT232H5 MGT330H5 MGT430H5": "met",
+   "CSC108H5": "unmet"
+  }
+ },
+ {
+  "course": "MGT463H5",
+  "text": "<p>MGT262H5 or 1.0 credit in MGM/MGT at the 300 or 400-level</p>",
+  "cases": {
+   "MGT353H5 MGT354H5": "met",
+   "CSC108H5": "unmet"
+  }
+ },
+ {
+  "course": "MGT492H5",
+  "text": "1.0 credit in MGT/MGM at 300/400 level",
+  "cases": {
+   "MGT353H5 MGT354H5": "met",
+   "CSC108H5": "unmet"
+  }
+ },
+ {
+  "course": "MGY441H1",
+  "text": "<p>BCH210H1/ BCH242Y1; STA220H1/ STA288H1/ STA237H1/ STA247H1/ STA255H1/ STA257H1; BCH311H1/ MGY311Y1/ PSL350H1. Students who do not have all of the required prerequisites are encouraged to contact the course coordinator to seek a waiver.</p>",
+  "cases": {
+   "BCH210H1 STA220H1 BCH311H1": "met"
+  }
+ },
+ {
+  "course": "MIE359H1",
+  "text": "<p>APS111H1/APS112H1/ESC102H1, MIE358H1 or an equivalent engineering economics course</p>",
+  "cases": {
+   "APS111H1 MIE358H1": "met"
+  }
+ },
+ {
+  "course": "MIE515H1",
+  "text": "MIE210H1,MIE312H1 and MIE313H1 (or equivalent courses).",
+  "cases": {
+   "MIE210H1 MIE312H1 MIE313H1": "met",
+   "MIE210H1 MIE312H1": "unknown"
+  }
+ },
+ {
+  "course": "MIE523H1",
+  "text": "<p>MIE231H1/MIE236H1/MIE286H1 or equivalent required; MIE237H1 or equivalent recommended</p>",
+  "cases": {
+   "MIE236H1": "met"
+  }
+ },
+ {
+  "course": "MUN220H1",
+  "text": "<p><strong>For students in the Faculty of Arts and Science: </strong>MUN221H1/ ECO200Y1/ ECO204Y1/ ECO206Y1</p> <p><strong>For students in the Faculty of Applied Science and Engineering: </strong>CHE249H1/ CHE374H1/ CME368H1/ ECE472H1/ MIE258H1/ MIE358H1</p> <p><strong>Faculty of Arts and Science co-requisite and pre-requisite requirements <u>do not apply</u> to the students in the Faculty of Applied Science and Engineering who choose to take this course.</strong></p>",
+  "cases": {
+   "ECO200Y1": "met"
+  }
+ },
+ {
+  "course": "MUN221H1",
+  "text": "<p><strong>For students in the Faculty of Applied Science and Engineering</strong>: CHE249H1/ CHE374H1/ CME368H1/ ECE472H1/ MIE258H1/ MIE358H1</p> <p><strong>Faculty of Arts and Science pre-requisite requirements do not apply to the students in the Faculty of Applied Science and Engineering who choose to take this course. </strong></p>",
+  "cases": {
+   "CHE249H1": "met"
+  }
+ },
+ {
+  "course": "MUN320H1",
+  "text": "<p>1.0 credit in 200-level MUN/ ECO/ POL courses, including a 0.5 credit from POL214H1 or POL224H1</p>",
+  "cases": {
+   "POL214H1 ECO200Y1": "met",
+   "MUN201H1 MUN202H1": "unmet"
+  }
+ },
+ {
+  "course": "MUN321H1",
+  "text": "<p>Completion of 1.0 credit from MUN, PPG, and/or PCJ courses at the 200+ levels.</p>",
+  "cases": {
+   "PPG201H1 PCJ200H1": "met",
+   "MUN200H1 MUN201H1": "met"
+  }
+ },
+ {
+  "course": "MUN322H1",
+  "text": "<p>Completion of 1.0 credit in MUN, PPG, and/or PCJ courses at the 200+ levels.</p>",
+  "cases": {
+   "PPG201H1 PCJ200H1": "met",
+   "MUN200H1 MUN201H1": "met"
+  }
+ },
+ {
+  "course": "MUN324H1",
+  "text": "<p>Completion of 1.0 credit at the 200+ levels from MUN, PPG, CAS, EUR, AMS and/or PCJ courses</p>",
+  "cases": {
+   "MUN200H1 MUN201H1": "met"
+  }
+ },
+ {
+  "course": "MUN327H1",
+  "text": "<p>Completion of 1.0 credit from MUN, PPG, PCJ, AMS, CAS and/or EUR courses at the 200+ levels.</p>",
+  "cases": {
+   "PPG201H1 PCJ200H1": "met",
+   "MUN200H1 MUN201H1": "met"
+  }
+ },
+ {
+  "course": "MUN351H1",
+  "text": "<p>Completion of 1.0 credit from MUN, PPG, PCJ, EUR, CAS and/or AMS courses at the 200+ levels.</p>",
+  "cases": {
+   "EUR200Y1": "met",
+   "MUN200H1 MUN201H1": "met"
+  }
+ },
+ {
+  "course": "MUN371H1",
+  "text": "<p>Completion of 1.0 credit from MUN, PPG, PCJ, CAS, EUR and/or AMS courses at the 200+ levels.</p>",
+  "cases": {
+   "EUR200Y1": "met",
+   "MUN200H1 MUN201H1": "met"
+  }
+ },
+ {
+  "course": "MUN397H1",
+  "text": "<p>MUN105Y1/ MUN200H1, or enrolled in at least one of the following programs:</p> <p>American Studies Major (ASMAJ0135); American Studies Minor (ASMIN0135); Contemporary Asian Studies Major (ASMAJ0235); Contemporary Asian Studies Minor (ASMIN0235); European Affairs Major (formerly European Studies Major) [ASMAJ1626 (formerly ASMAJ1625)]; European Affairs Minor (formerly European Union Studies Minor) [ASMIN1626 (formerly ASMIN1011)]; Peace, Conflict and Justice Major (ASMAJ1228); Peace, Conflict and Justice Specialist (ASSPE1228); Major in Public Policy (ASMAJ2660); South Asian Studies Minor (ASMIN1333).</p>",
+  "cases": {
+   "MUN200H1": "met",
+   "MUN105Y1": "met"
+  }
+ },
+ {
+  "course": "MUN420H1",
+  "text": "<p><strong>For students in the Faculty of Applied Science and Engineering:</strong> MUN302H1. </p> <p><strong>Faculty of Arts and Science pre-requisite requirements do not apply to the students in the Faculty of Applied Science and Engineering who choose to take this course</strong>.</p>",
+  "cases": {
+   "MUN302H1": "met"
+  }
+ },
+ {
+  "course": "MUZB80H3",
+  "text": "<p>MUZA80H3/(VPMA95H3) or successful clearance of the MUZA80H3 exemption test.</p>",
+  "cases": {
+   "VPMA95H3": "met",
+   "MUZA80H3": "met"
+  }
+ },
+ {
+  "course": "MUZC21H3",
+  "text": "<p>MUZB80H3/(VPMB88H3) and [an additional 0.5 credit at the B-level in MUZ/(VPM) courses]</p>",
+  "cases": {
+   "MUZB80H3 MUZB01H3": "met",
+   "MUZB80H3": "unmet"
+  }
+ },
+ {
+  "course": "MUZC43H3",
+  "text": "<p>[2.0 credits at the B-level in MUZ/(VPM) courses] or [2.0 credits at the B-level in MDS courses]</p>",
+  "cases": {
+   "MUZB01H3 MUZB02H3 MUZB20H3 MUZB80H3": "met",
+   "MDSB01H3 MDSB02H3 MDSB03H3 MDSB05H3": "met"
+  }
+ },
+ {
+  "course": "MUZD80H3",
+  "text": "1.5 credits at the C-level in VPM/MUZ courses. ",
+  "cases": {
+   "MUZC01H3 MUZC21H3 MUZC41H3": "met"
+  }
+ },
+ {
+  "course": "MUZD81H3",
+  "text": "A minimum overall average of B+ in MUZ/VPM courses, and at least 1.0 full credit in music at the C-level. Students in the Composition option must also have completed MUZC40H3/(VPMC90H3). Students in the Performance/research option must complete at least one course in performance at the C-level.",
+  "cases": {
+   "MUZC01H3 MUZC60H3 MUZC61H3": "unknown"
+  }
+ },
+ {
+  "course": "NMC269H1",
+  "text": "<p>2.0 100-level credits</p>",
+  "cases": {
+   "HIS110H1 HIS111H1 HIS112H1 HIS113H1": "met"
+  }
+ },
+ {
+  "course": "NMC414H1",
+  "text": "<p>0.5 credit 200- or 300- level course offered under an NMC, CLA, ANT, FAH, HIS, or ARH course code</p>",
+  "cases": {
+   "HIS230H1": "met"
+  }
+ },
+ {
+  "course": "NML320H1",
+  "text": "Intermediate-level Hebrew or experience in Babylonian Talmud or NML220Y1. ",
+  "cases": {
+   "NML220Y1": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "NML370Y1",
+  "text": "NML270Y1 or permission of instructor based on previous language knowledge.",
+  "cases": {
+   "NML270Y1": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "NML371H1",
+  "text": "NML270Y1 or equivalent proficiency. A placement test will be administered to assess previous language proficiency.",
+  "cases": {
+   "NML270Y1": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "NML460H1",
+  "text": "<p>NML360Y1. Students who have an equivalent level of proficiency should contact the instructor concerning enrolling in the course.</p>",
+  "cases": {
+   "NML360Y1": "met"
+  }
+ },
+ {
+  "course": "NML467H1",
+  "text": "NML360Y1 or adequate knowledge of Persian",
+  "cases": {
+   "NML360Y1": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "NML470Y1",
+  "text": "NML370Y1 or permission of instructor based on previous language knowledge.",
+  "cases": {
+   "NML370Y1": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "PCL298H1",
+  "text": "<p>PCL297H1. Students who have already completed another project course equivalent to or at a greater level than PCL297H1 can contact the Department.</p>",
+  "cases": {
+   "PCL297H1": "met"
+  }
+ },
+ {
+  "course": "PCL382H1",
+  "text": "<p>PCL201H1, PCL302H1, PCL381H1. Students who do not meet the prerequisites are encouraged to contact the Department.</p>",
+  "cases": {
+   "PCL201H1 PCL302H1 PCL381H1": "met"
+  }
+ },
+ {
+  "course": "PCL483H1",
+  "text": "<p>PCL482H1. Students who do not meet the prerequisite are encouraged to contact the Department.</p>",
+  "cases": {
+   "PCL482H1": "met"
+  }
+ },
+ {
+  "course": "PHL301H1",
+  "text": "PHL200Y1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "PHL200Y1": "unmet"
+  }
+ },
+ {
+  "course": "PHL307H1",
+  "text": "PHL200Y1/PHL205H1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "PHL205H1": "unmet"
+  }
+ },
+ {
+  "course": "PHL310H1",
+  "text": "PHL210Y1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "PHL210Y1": "unmet"
+  }
+ },
+ {
+  "course": "PHL314H5",
+  "text": "<p>PHL210Y5 and 0.5 additional credits in PHL</p>",
+  "cases": {
+   "PHL210Y5 PHL103H5": "met",
+   "PHL210Y5": "unmet"
+  }
+ },
+ {
+  "course": "PHL317H1",
+  "text": "7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "PHL320H1",
+  "text": "PHL210Y1/PHL217H1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "PHL217H1": "unmet"
+  }
+ },
+ {
+  "course": "PHL321H1",
+  "text": "PHL217H1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "PHL217H1": "unmet"
+  }
+ },
+ {
+  "course": "PHL327H5",
+  "text": "PHL 245H5 and 1.5 additional credits in PHL",
+  "cases": {
+   "PHL245H5 PHL103H5 PHL204H5 PHL210Y5": "met",
+   "PHL245H5": "unmet"
+  }
+ },
+ {
+  "course": "PHL328H1",
+  "text": "<p>7.5 credits (in any field) with at least 1.5 credits in Philosophy</p>",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "PHL332H1",
+  "text": "PHL232H1/PHL233H1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "PHL233H1": "unmet"
+  }
+ },
+ {
+  "course": "PHL340H1",
+  "text": "One of COG250Y1/PHL240H1, 7.5 courses (in any field) with at least 1.5 in philosophy",
+  "cases": {
+   "": "unmet"
+  }
+ },
+ {
+  "course": "PHL345H5",
+  "text": "PHL245H5 and 1.0 credits on PHL",
+  "cases": {
+   "PHL245H5 PHL103H5 PHL210Y5": "met",
+   "PHL245H5": "unmet"
+  }
+ },
+ {
+  "course": "PHL346H5",
+  "text": "1.5 PHL credits",
+  "cases": {
+   "PHL103H5 PHL245H5 PHL204H5": "met",
+   "CSC108H5": "unmet"
+  }
+ },
+ {
+  "course": "PHL346H5",
+  "text": "PHL246H5 or any first course in probability/statistics/decision-making",
+  "cases": {
+   "PHL246H5": "met"
+  }
+ },
+ {
+  "course": "PHL350H5",
+  "text": "PHL245H5 and 1.5 additional credits in PHL",
+  "cases": {
+   "PHL245H5 PHL103H5 PHL204H5 PHL210Y5": "met",
+   "PHL245H5": "unmet"
+  }
+ },
+ {
+  "course": "PHL355H1",
+  "text": "7.5 credits which include one of the following combinations: (1) PHL255H1 and an additional 1.0 PHL credit or (2) 1.5 PHL credits and HPS250H1",
+  "cases": {
+   "PHL255H1 PHL100Y1 PHL101Y1 ANT100Y1 ENG110Y1 HIS102Y1 MAT137Y1 CSC110Y1": "met",
+   "SOC100H1": "unmet"
+  }
+ },
+ {
+  "course": "PHL368H5",
+  "text": "<p>PHL265H5 or PHL275H5 and 1.0 PHL credits</p>",
+  "cases": {
+   "PHL265H5 PHL105Y5": "met"
+  }
+ },
+ {
+  "course": "PHL406H1",
+  "text": "<p>4.0 credits in Philosophy including (one of PHL245H1/ (MAT158H1, MAT159H1)/ MAT157Y1) and (PHL232H1/PHL233H1/PHL240H1)</p>",
+  "cases": {
+   "ANT100Y1": "unmet"
+  }
+ },
+ {
+  "course": "PHL408H1",
+  "text": "4.0 credits in philosophy",
+  "cases": {
+   "ANT100Y1": "unmet"
+  }
+ },
+ {
+  "course": "PHL451H1",
+  "text": "<p>4.0 PHL credits, including (PHL245H1/ (MAT158H1, MAT159H1)/ MAT157Y1), (PHL232H1/PHL233H1/PHL240H1)</p>",
+  "cases": {
+   "PHL245H1 PHL232H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1": "met"
+  }
+ },
+ {
+  "course": "PHL455H1",
+  "text": "One of PHL355H1, PHL357H1 or HPS250H1, 4.0 credits in philosophy",
+  "cases": {
+   "ANT100Y1": "unmet"
+  }
+ },
+ {
+  "course": "PHS305H1",
+  "text": "<p>EEB225H1/ GGR207H1/ HST250H1/ PHS250H1/ STA220H1/ STA288H1 or other equivalent</p>",
+  "cases": {
+   "EEB225H1": "met"
+  }
+ },
+ {
+  "course": "PHY151H1",
+  "text": "<p>MAT130H1/ MAT135H1/ MAT148H1/ MAT137Y1/ MAT158H1/ MAT157Y1 (MAT148H1 recommended)</p>",
+  "cases": {
+   "MAT148H1": "met"
+  }
+ },
+ {
+  "course": "PHY152H1",
+  "text": "<p>MAT136H1/ MAT149H1/ MAT137Y1/ MAT159H1/ MAT157Y1 (MAT149H1 recommended)</p>",
+  "cases": {
+   "MAT149H1": "met"
+  }
+ },
+ {
+  "course": "PHY256H1",
+  "text": "<p>MAT235H1/ MAT235Y1/ MAT237Y1/ MAT257Y1, (MAT223H1/ MAT240H1 recommended)</p>",
+  "cases": {
+   "MAT237Y1": "met",
+   "MAT237Y1 MAT223H1": "met"
+  }
+ },
+ {
+  "course": "PHY265H5",
+  "text": "<p>[PHY146H5 or PHY136H5 (minimum grade of 80%)] and [PHY147H5 or PHY137H5 (minimum grade of 80%)] and [(MAT135H5 and MAT136H5) or (MAT137H5 and MAT139H5) or (MAT135Y5 or MAT137Y5)]</p>",
+  "cases": {
+   "PHY146H5 PHY147H5 MAT135H5 MAT136H5": "met",
+   "PHY136H5:60 PHY137H5:60 MAT135H5 MAT136H5": "unmet"
+  }
+ },
+ {
+  "course": "PHY351H5",
+  "text": "<p><strong>(PHY136H5 and PHY137H5) or (PHY146H5 and PHY147H5) and 1.0 credit from any 200-level courses from PHY, ERS, AST, GGR, or ENV </strong></p>",
+  "cases": {
+   "PHY136H5 PHY137H5 PHY241H5 PHY242H5": "met"
+  }
+ },
+ {
+  "course": "POL200Y5",
+  "text": "1.0 POL credit or 4.0 credits",
+  "cases": {
+   "POL111H5 POL112H5": "met"
+  }
+ },
+ {
+  "course": "POL201H1",
+  "text": "<p>4.0 credits, or 1.0 credit in POL/ JPA/ JPF/ JPI/ JPR/ JPS/ JRA courses</p>",
+  "cases": {
+   "POL200Y1": "met"
+  }
+ },
+ {
+  "course": "POL203H5",
+  "text": "<p>1.0 POL credit or 4.0 credits</p>",
+  "cases": {
+   "POL111H5 POL112H5": "met"
+  }
+ },
+ {
+  "course": "POL303H5",
+  "text": "<p>2.0 POL credits</p>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5": "met"
+  }
+ },
+ {
+  "course": "POL324H1",
+  "text": "<p>1.0 credit in POL/ JPA/ JPF/ JPI/ JPR/ JPS/ JRA courses or EUR200Y1</p>",
+  "cases": {
+   "POL200Y1": "met",
+   "HIS103Y1": "unmet"
+  }
+ },
+ {
+  "course": "POL367H5",
+  "text": "<p>3.0 POL credits</p>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL209H5 POL210H5": "met"
+  }
+ },
+ {
+  "course": "POL367H5",
+  "text": "<p>POL200Y5 or relevant coursework in WGS</p>",
+  "cases": {
+   "POL200Y5": "met"
+  }
+ },
+ {
+  "course": "POL371H5",
+  "text": "<p>2.0 POL credits or (2.0 CCT or VCC credits)</p>",
+  "cases": {
+   "CCT109H5 CCT110H5 VCC101H5 CCT200H5": "met"
+  }
+ },
+ {
+  "course": "POL386H1",
+  "text": "<p>POL214H1/ POL224H1/ POL200Y1 and/or a course in U.S. history</p>",
+  "cases": {
+   "POL214H1": "met"
+  }
+ },
+ {
+  "course": "POL387H1",
+  "text": "<p>1.0 credit in POL/ JPA/ JPF/ JPI/ JPR/ JPS/ JRA courses, or EUR200Y1</p>",
+  "cases": {
+   "JPA331H1 POL201H1": "met"
+  }
+ },
+ {
+  "course": "POL399Y5",
+  "text": "1.0 POL credit",
+  "cases": {
+   "POL111H5 POL112H5": "met"
+  }
+ },
+ {
+  "course": "POL402H5",
+  "text": "<div style=\"font-weight: 900; font-size: 1em;\"> <p>3.0 POL credits including 1.0 POL credit at the 300-level</p> </div>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL303H5 POL305H5": "met"
+  }
+ },
+ {
+  "course": "POL403H5",
+  "text": "<div style=\"overflow-wrap: anywhere;\"> <p>3.0 POL credits including 1.0 POL credit at the 300-level</p> </div>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL303H5 POL305H5": "met"
+  }
+ },
+ {
+  "course": "POL404H5",
+  "text": "<p>POL320Y5 or other 300-level coursework relevant to the course theme</p>",
+  "cases": {
+   "POL320Y5": "met"
+  }
+ },
+ {
+  "course": "POL438H5",
+  "text": "<p>3.0 POL credits including 1.0 POL credit at the 300-level</p>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL303H5 POL305H5": "met"
+  }
+ },
+ {
+  "course": "POL448H5",
+  "text": "<p>4.0 POL credits, including 1.0 POL credit at the 300-level</p>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL303H5 POL305H5 POL209H5 POL210H5": "met"
+  }
+ },
+ {
+  "course": "POL475H5",
+  "text": "<p>3.0 POL credits, including 1.0 POL credit at the 300-level</p>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL303H5 POL305H5": "met"
+  }
+ },
+ {
+  "course": "POL484H5",
+  "text": "<p>3.0 credits in POL, including 1.0 POL credit at the 300-level.</p>",
+  "cases": {
+   "POL111H5 POL112H5 POL113H5 POL114H5 POL303H5 POL305H5": "met"
+  }
+ },
+ {
+  "course": "POLD09H3",
+  "text": "POLC09H3 and [an additional 1.0 credit at the C-level in POL or IDS courses]",
+  "cases": {
+   "POLC09H3": "unmet"
+  }
+ },
+ {
+  "course": "POLD30H3",
+  "text": "<p>POLB30H3 and an additional 1.5 credits at the C-level in POL courses</p>",
+  "cases": {
+   "POLB30H3": "unmet"
+  }
+ },
+ {
+  "course": "POLD38H3",
+  "text": "POLC32H3 and 1.0 credit at the C-level in POL courses",
+  "cases": {
+   "POLC32H3 POLC36H3 POLC39H3": "met"
+  }
+ },
+ {
+  "course": "POLD41H3",
+  "text": "1.5 credits at the C-level in POL courses",
+  "cases": {
+   "POLC32H3 POLC36H3 POLC39H3": "met",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "POLD42H3",
+  "text": "<p>1.0 credits from the following [POLC32H3, POLC36H3, POLC39H3]</p>",
+  "cases": {
+   "POLC32H3 POLC36H3": "met",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "POLD45H3",
+  "text": "[[(POLB70H3) and (POLB71H3)] or POLB72H3 or POLB30H3] and [1.5 credits at the C-level in POL courses]",
+  "cases": {
+   "POLB30H3 POLC32H3 POLC36H3 POLC39H3": "met"
+  }
+ },
+ {
+  "course": "POLD50H3",
+  "text": "<p>[(POLB50Y3) or [POLB56H3 and POLB57H3]] and [1.5 credits at the C-level in POL or PPG courses]</p>",
+  "cases": {
+   "POLB56H3 POLB57H3 POLC32H3 POLC36H3 PPGC67H3": "met"
+  }
+ },
+ {
+  "course": "POLD52H3",
+  "text": "<p>[[(POLB50Y3) or [POLB56H3 and POLB57H3]] and [1.5 credits at the C-level in POL or PPG courses]] or [15.0 credits including SOCB60H3]</p>",
+  "cases": {
+   "POLB50Y3 POLC32H3 POLC36H3 PPGC67H3": "met"
+  }
+ },
+ {
+  "course": "POLD75H3",
+  "text": "0.5 credit from: [POLB72H3, POLC70H3, POLC71H3 or POLC73H3]",
+  "cases": {
+   "POLB72H3": "met",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "POLD82H3",
+  "text": "<p><span><span>1.5 credits at the C-level in POL courses</span></span><span> </span></p>",
+  "cases": {
+   "POLC32H3 POLC36H3 POLC39H3": "met",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "POLD87H3",
+  "text": "POLB80H3 and POLB81H3 and [1.5 credits at the C-level in POL courses]",
+  "cases": {
+   "POLB80H3 POLB81H3 POLC32H3 POLC36H3 POLC39H3": "met",
+   "POLB80H3 POLB81H3": "unmet"
+  }
+ },
+ {
+  "course": "POLD90H3",
+  "text": "[1.0 credit from: IDSB01H3, IDSB04H3, POLB90H3, POLB91H3] and [2.0 credits at the C-level in any courses]",
+  "cases": {
+   "IDSB01H3 POLB90H3 POLC32H3 POLC36H3 POLC39H3 POLC70H3": "met",
+   "IDSB01H3 POLB90H3": "unmet"
+  }
+ },
+ {
+  "course": "PPGC67H3",
+  "text": "<p>[(POLB50Y3) or [POLB56H3 and POLB57H3]] or 1.5 credits at the B-level in CIT courses</p>",
+  "cases": {
+   "CITB01H3 CITB02H3 CITB03H3": "met",
+   "": "unmet"
+  }
+ },
+ {
+  "course": "PPGD64H3",
+  "text": "<p>PPGB66H3/(PPGC66H3) and [[(POLB50Y3) or [POLB56H3 and POLB57H3]] or [(POLB92H3) and (POLB93H3)]] and [1.5 credits at the C-level in POL or PPG courses]</p>",
+  "cases": {
+   "PPGC66H3 POLB92H3 POLB93H3 POLC32H3 POLC36H3 POLC39H3": "met",
+   "PPGB66H3 POLB50Y3": "unmet"
+  }
+ },
+ {
+  "course": "PPGD68H3",
+  "text": "<p>PPGB66H3 and [(POLB50Y3) or [POLB56H3 and POLB57H3]] and [1.5 credits at the C-level in POL courses]</p>",
+  "cases": {
+   "PPGB66H3 POLB50Y3 POLC32H3 POLC36H3 POLC39H3": "met",
+   "PPGB66H3 POLB50Y3": "unmet"
+  }
+ },
+ {
+  "course": "PRS211H5",
+  "text": "<p>PRS210H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Persian Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "PRS210H5": "met"
+  }
+ },
+ {
+  "course": "PRS310H5",
+  "text": "<p>PRS211H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Persian Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "PRS211H5": "met"
+  }
+ },
+ {
+  "course": "PRT102H1",
+  "text": "<p>PRT101H1 or placement test</p>",
+  "cases": {
+   "PRT101H1": "met"
+  }
+ },
+ {
+  "course": "PRT201H1",
+  "text": "<p>PRT100Y1/ PRT102H1/ PRT120Y1/ PRT120H1 or placement test</p>",
+  "cases": {
+   "PRT102H1": "met"
+  }
+ },
+ {
+  "course": "PRT202H1",
+  "text": "<p>PRT201H1 or placement test</p>",
+  "cases": {
+   "PRT201H1": "met"
+  }
+ },
+ {
+  "course": "PRT258H1",
+  "text": "<p>PRT120H1/ PRT201H1 or placement test</p>",
+  "cases": {
+   "PRT120H1": "met"
+  }
+ },
+ {
+  "course": "PRT301H1",
+  "text": "<p>PRT202H1/ PRT205H1/ PRT219Y1/ PRT219H1/ PRT220Y1 or placement test</p>",
+  "cases": {
+   "PRT202H1": "met"
+  }
+ },
+ {
+  "course": "PRT302H1",
+  "text": "<p>PRT301H1/ PRT220Y1 or placement test</p>",
+  "cases": {
+   "PRT220Y1": "met"
+  }
+ },
+ {
+  "course": "PRT350H1",
+  "text": "<p>PRT202H1/ PRT205H1/ PRT219Y1/ PRT219H1/ PRT220Y1/ PRT120Y1 or Portuguese placement test.</p>",
+  "cases": {
+   "PRT205H1": "met"
+  }
+ },
+ {
+  "course": "PRT358H1",
+  "text": "<p>PRT258H1, PRT120H1/ PRT205H1/ PRT219Y1/ PRT219H1 or Portuguese placement test </p>",
+  "cases": {
+   "PRT258H1 PRT205H1": "met",
+   "PRT258H1": "unknown"
+  }
+ },
+ {
+  "course": "PSL280H1",
+  "text": "<p>(BIO120H1, BIO130H1), CHM136H1/CHM151Y1. Students who do not have all of the required prerequisites are encouraged to contact the course coordinator to seek a waiver.</p>",
+  "cases": {
+   "BIO120H1 BIO130H1 CHM136H1": "met"
+  }
+ },
+ {
+  "course": "PSL300H1",
+  "text": "<p>BIO130H1; CHM136H1/ CHM151Y1; and 1.0 credit from any of the following: MAT135H1, MAT136H1, MAT137Y1, MAT157Y1, PHY131H1, PHY132H1, PHY151H1, PHY152H1</p>",
+  "cases": {
+   "BIO130H1 CHM136H1 MAT137Y1": "met"
+  }
+ },
+ {
+  "course": "PSL301H1",
+  "text": "<p>BIO130H1; CHM136H1/CHM151Y1; and 1.0 credit from any of the following: MAT135H1, MAT136H1, MAT137Y1, MAT157Y1, PHY131H1, PHY132H1, PHY151H1, PHY152H1</p>",
+  "cases": {
+   "BIO130H1 CHM136H1 MAT137Y1": "met"
+  }
+ },
+ {
+  "course": "PSL420H1",
+  "text": "<p>A minimum grade of 78% is required in PSL300H1 and PSL301H1. If minimum grade has not been met students are advised to contact the Department of Physiology at <a href=\"mailto:physiology.undergrad@utoronto.ca\">physiology.undergrad@utoronto.ca</a> for approval.</p>",
+  "cases": {
+   "PSL300H1:85 PSL301H1:85": "met"
+  }
+ },
+ {
+  "course": "PSL421H1",
+  "text": "<p>A final grade of 75% or higher in each of PSL300H1 and PSL301H1. If minimum is not reached, please contact the Department of Physiology at <a href=\"mailto:physiology.undergrad@utoronto.ca\">physiology.undergrad@utoronto.ca </a>for approval.</p>",
+  "cases": {
+   "PSL300H1:85 PSL301H1:85": "met"
+  }
+ },
+ {
+  "course": "PSY304Y1",
+  "text": "<p>PSY100H1/ PSY100Y5/ (PSYA01H3 <strong><em>and</em> </strong>PSYA02H3)/ COG250Y1, <i><b>and</b> </i>PSY201H1/ ECO220Y1/ EEB225H1/ GGR270H1/ IRW220H1/ POL222H1/ SOC202H1/ STA220H1/ STA238H1/ STA248H1/ STA288H1/ ECO220Y5/ PSY201H5/ STA215H5/ STA220H5/ PSYA06H3/ PSYB07H3/ STAB22H3/ STAB23H3/ STAB57H3, <i><b>and</b> </i>1.5 credits of additional courses in PSY </p>",
+  "cases": {
+   "PSY100H1 PSY201H1 PSY210H1 PSY220H1 PSY230H1": "met",
+   "PSY100H1 PSY201H1": "unmet"
+  }
+ },
+ {
+  "course": "PSY309H5",
+  "text": "<p><a href=\"https://utm.calendar.utoronto.ca/course/PSY202H5\">PSY202H5</a> (or equivalent) and 1.0 credit in PSY at the 200 level</p>",
+  "cases": {
+   "PSY202H5 PSY210H5 PSY220H5": "met",
+   "PSY210H5 PSY220H5 PSY230H5": "unknown"
+  }
+ },
+ {
+  "course": "PSY311H5",
+  "text": "PSY201H5 (or equivalent) and PSY210H5",
+  "cases": {
+   "PSY201H5 PSY210H5": "met"
+  }
+ },
+ {
+  "course": "PSY319H5",
+  "text": "PSY201H5 and PSY202H5 (or equivalent) and PSY210H5 and PSY309H5",
+  "cases": {
+   "PSY201H5 PSY202H5 PSY210H5 PSY309H5": "met"
+  }
+ },
+ {
+  "course": "PSY324H5",
+  "text": "PSY201H5 (or equivalent) and (PSY220H5 or PSY230H5)",
+  "cases": {
+   "PSY201H5 PSY230H5": "met"
+  }
+ },
+ {
+  "course": "PSY325H5",
+  "text": "PSY201H5 (or equivalent) and (PSY210H5 or PSY220H5 or PSY230H5)",
+  "cases": {
+   "PSY201H5 PSY230H5": "met"
+  }
+ },
+ {
+  "course": "PSY328H5",
+  "text": "PSY201H5 (or equivalent) and (PSY220H5 or PSY240H5)",
+  "cases": {
+   "PSY201H5 PSY240H5": "met"
+  }
+ },
+ {
+  "course": "PSY331H5",
+  "text": "PSY201H5 (or equivalent) and (PSY220H5 or PSY230H5 or PSY240H5)",
+  "cases": {
+   "PSY201H5 PSY220H5": "met"
+  }
+ },
+ {
+  "course": "PSY333H5",
+  "text": "PSY201H5 (or equivalent) and (PSY230H5 or PSY240H5)",
+  "cases": {
+   "PSY201H5 PSY230H5": "met"
+  }
+ },
+ {
+  "course": "PSY340H5",
+  "text": "PSY201H5 (or equivalent) and PSY240H5",
+  "cases": {
+   "PSY201H5 PSY240H5": "met"
+  }
+ },
+ {
+  "course": "PSY341H5",
+  "text": "<p>PSY201H5 (or equivalent) and PSY210H5 and PSY240H5</p>",
+  "cases": {
+   "PSY201H5 PSY210H5 PSY240H5": "met"
+  }
+ },
+ {
+  "course": "PSY346H5",
+  "text": "PSY201H5 (or equivalent) and PSY240H5 and PSY290H5",
+  "cases": {
+   "PSY201H5 PSY240H5 PSY290H5": "met"
+  }
+ },
+ {
+  "course": "PSY352H5",
+  "text": "PSY201H5 (or equivalent) and PSY290H5",
+  "cases": {
+   "PSY201H5 PSY290H5": "met"
+  }
+ },
+ {
+  "course": "PSY362H5",
+  "text": "PSY201H5 (pr equivalent) and PSY270H5 and PSY290H5",
+  "cases": {
+   "PSY201H5 PSY270H5 PSY290H5": "met"
+  }
+ },
+ {
+  "course": "PSY369H5",
+  "text": "PSY202H5 (or equivalent) and PSY290H5",
+  "cases": {
+   "PSY202H5 PSY290H5": "met"
+  }
+ },
+ {
+  "course": "PSY372H5",
+  "text": "PSY201H5 (or equivalent) and PSY270H5 and PSY290H5",
+  "cases": {
+   "PSY201H5 PSY270H5 PSY290H5": "met"
+  }
+ },
+ {
+  "course": "PSY379H5",
+  "text": "<p>PSY201H5 and PSY202H5 (or equivalent) and PSY309H5 and (PSY270H5 or PSY274H5 or JLP285H5)</p>",
+  "cases": {
+   "PSY201H5 PSY202H5 PSY309H5 JLP285H5": "met"
+  }
+ },
+ {
+  "course": "PSY387H5",
+  "text": "<p>PSY201H5 (or equivalent) and (PSY210H5 or PSY270H5 or PSY274H5 or PSY280H5 or JLP285H5)</p>",
+  "cases": {
+   "PSY201H5 PSY210H5": "met"
+  }
+ },
+ {
+  "course": "PSY389H5",
+  "text": "<p>PSY202H5 (or equivalent) and (PSY280H5 or PSY290H5)</p>",
+  "cases": {
+   "PSY202H5 PSY280H5": "met"
+  }
+ },
+ {
+  "course": "PSY396H5",
+  "text": "<p>PSY201H5 (or equivalent) and PSY270H5 and PSY290H5</p>",
+  "cases": {
+   "PSY201H5 PSY270H5 PSY290H5": "met"
+  }
+ },
+ {
+  "course": "PSY399Y5",
+  "text": "Completion of 8.0 FCE and 1.0 200-level credit in Psychology and last AGPA of 3.0 or above.",
+  "cases": {
+   "SOC100H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY401Y5",
+  "text": "<p>1.0 credits in 300-level psychology courses. Commitment from a faculty supervisor via application process.</p>",
+  "cases": {
+   "SOC100H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY410H5",
+  "text": "<p>PSY210H5 and 1.0 credit from (PSY311H5 or PSY312H5 or PSY315H5 or PSY316H5 or PSY317H5 or PSY318H5 or PSY319H5 or PSY341H5 or PSY345H5 or PSY442Y5 or JLP315H5)</p>",
+  "cases": {
+   "PSY210H5 PSY311H5 PSY312H5": "met",
+   "PSY210H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY420H5",
+  "text": "PSY220H5 and 1.0 credit from (PSY311H5 or PSY319H5 or PSY320H5 or PSY321H5 or PSY325H5 or PSY329H5 or PSY343H5 or PSY333H5 or PSY340H5 or PSY341H5)",
+  "cases": {
+   "PSY220H5 PSY311H5 PSY319H5": "met",
+   "PSY220H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY430H5",
+  "text": "(PSY220H5 or PSY230H5) and 1.0 credit from (PSY311H5 or PSY320H5 or PSY321H5 or PSY324H5 or PSY325H5 or PSY327H5 or PSY331H5 or PSY333H5",
+  "cases": {
+   "PSY220H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY435H1",
+  "text": "<p>PSY100H1/ PSY100Y5/ (PSYA01H3 <b><i>and</i> </b>PSYA02H3), <strong><em>and</em> </strong>PSY220H1/ PSY220H5/ PSYB10H3/ SOC213H1 <strong><em>or</em> </strong>registered in any one of ASMAJ0365, ASSPE0365, ASMAJ1107, ASMIN1254, ASMAJ1254, ASMIN1551 Subject POSts</p>",
+  "cases": {
+   "PSY100H1 PSY220H1": "met",
+   "PSY100H1": "unknown"
+  }
+ },
+ {
+  "course": "PSY480H5",
+  "text": "PSY280H5 and 1.0 300 level credit in Psychology",
+  "cases": {
+   "PSY280H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY490H5",
+  "text": "<p>(PSY270H5 or PSY290H5) and 1.0 credit from (PSY346H5 or PSY351H5 or PSY352H5 or PSY353H5 or PSY354H5 or PSY355H5 or PSY362H5 or PSY369H5 or PSY372H5 or PSY391H5 or PSY392H5 or PSY393H5 or PSY394H5 or PSY395H5 or PSY397H5 or PSY398H5 or BIO304H5)</p>",
+  "cases": {
+   "PSY290H5 PSY346H5 PSY351H5": "met",
+   "PSY290H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY495H5",
+  "text": "<p>PSY290H5 and 1.0 credit from (PSY315H5 or PSY318H5 or PSY346H5 or PSY362H5 or PSY372H5 or PSY374H5 or PSY379H5 or PSY393H5 or PSY394H5 or PSY397H5 or JLP383H5)</p>",
+  "cases": {
+   "PSY290H5 PSY315H5 PSY318H5": "met",
+   "PSY290H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY499H5",
+  "text": "Completion of 13.0 FCE and 1.0 300-level credit in Psychology and minimum last AGPA of 3.0 or above.",
+  "cases": {
+   "SOC100H5": "unmet"
+  }
+ },
+ {
+  "course": "PSY499Y5",
+  "text": "<p>Completion of 13.0 credits and 1.0 300-level credit in Psychology and minimum last AGPA of 3.0 or above.</p>",
+  "cases": {
+   "SOC100H5": "unmet"
+  }
+ },
+ {
+  "course": "PSYC01H3",
+  "text": "<p>[PSYA06H3 or (PSYB07H3) or STAB22H3 or STAB23H3] and PSYB70H3 and [1.0 additional credit at the B-level in PSY courses]</p>",
+  "cases": {
+   "PSYB07H3 PSYB70H3 PSYB10H3 PSYB20H3": "met"
+  }
+ },
+ {
+  "course": "PSYC70H3",
+  "text": "<p>[PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3</p>",
+  "cases": {
+   "STAB23H3 PSYB70H3": "met"
+  }
+ },
+ {
+  "course": "PSYC71H3",
+  "text": "<p>PSYB10H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3</p>",
+  "cases": {
+   "PSYB10H3 STAB23H3 PSYB70H3": "met"
+  }
+ },
+ {
+  "course": "PSYC72H3",
+  "text": "<p>PSYB20H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3</p>",
+  "cases": {
+   "PSYB20H3 STAB23H3 PSYB70H3": "met"
+  }
+ },
+ {
+  "course": "PSYC73H3",
+  "text": "<p>PSYB32H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3</p>",
+  "cases": {
+   "PSYB32H3 STAB23H3 PSYB70H3": "met"
+  }
+ },
+ {
+  "course": "PSYC75H3",
+  "text": "<p>[PSYB51H3 or PSYB55H3 or PSYB57H3] and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3</p>",
+  "cases": {
+   "PSYB57H3 STAB23H3 PSYB70H3": "met"
+  }
+ },
+ {
+  "course": "PSYC90H3",
+  "text": "<p>[PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [2.0 additional PSY credits] and [enrolment in the Specialist/Specialist Co-op, or Major/Major Co-op Program in Psychology, Mental Health Studies, Neuroscience, or Psycholinguistics] and [a CGPA of 3.0 or higher] and permission of the proposed supervisor.</p>",
+  "cases": {
+   "PSYB06H3 PSYB70H3 PSYB10H3 PSYB20H3 PSYC02H3 PSYC70H3": "unknown"
+  }
+ },
+ {
+  "course": "PSYD13H3",
+  "text": "<p>PSYB10H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level from PSY courses] </p>",
+  "cases": {
+   "PSYB10H3 PSYB06H3 PSYB70H3 PSYC13H3": "met"
+  }
+ },
+ {
+  "course": "PSYD15H3",
+  "text": "<p>PSYB10H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level from PSY courses]</p>",
+  "cases": {
+   "PSYB10H3 PSYB06H3 PSYB70H3 PSYC13H3": "met"
+  }
+ },
+ {
+  "course": "PSYD16H3",
+  "text": "<p>PSYB10H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level in PSY courses]</p>",
+  "cases": {
+   "PSYB10H3 PSYB06H3 PSYB70H3 PSYC13H3": "met"
+  }
+ },
+ {
+  "course": "PSYD20H3",
+  "text": "<p>PSYB20H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level in PSY courses]</p>",
+  "cases": {
+   "PSYB20H3 PSYB06H3 PSYB70H3 PSYC21H3": "met"
+  }
+ },
+ {
+  "course": "PSYD30H3",
+  "text": "<p>PSYB30H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level from PSY courses]</p>",
+  "cases": {
+   "PSYB30H3 PSYB06H3 PSYB70H3 PSYC30H3": "met"
+  }
+ },
+ {
+  "course": "PSYD32H3",
+  "text": "<p>PSYB30H3 and PSYB32H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level in PSY courses]</p>",
+  "cases": {
+   "PSYB30H3 PSYB32H3 PSYB06H3 PSYB70H3 PSYC36H3": "met"
+  }
+ },
+ {
+  "course": "PSYD33H3",
+  "text": "<p>PSYB32H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level in PSY courses]</p>",
+  "cases": {
+   "PSYB32H3 PSYB06H3 PSYB70H3 PSYC36H3": "met"
+  }
+ },
+ {
+  "course": "PSYD37H3",
+  "text": "<p>[PSYB30H3 or PSYB32H3] and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level in PSY courses]</p>",
+  "cases": {
+   "PSYB30H3 PSYB06H3 PSYB70H3 PSYC36H3": "met"
+  }
+ },
+ {
+  "course": "PSYD39H3",
+  "text": "<p>[PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and PSYC36H3 </p>",
+  "cases": {
+   "STAB23H3 PSYB70H3 PSYC36H3": "met"
+  }
+ },
+ {
+  "course": "PSYD50H3",
+  "text": "<p>[PSYB55H3 or PSYB57H3] and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level in PSY courses]</p>",
+  "cases": {
+   "PSYB55H3 PSYB06H3 PSYB70H3 PSYC51H3": "met"
+  }
+ },
+ {
+  "course": "PSYD55H3",
+  "text": "<p>PSYB55H3 and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3 and [0.5 credit at the C-level from PSY or NRO courses]</p>",
+  "cases": {
+   "PSYB55H3 PSYB06H3 PSYB70H3 NROC61H3": "met"
+  }
+ },
+ {
+  "course": "PSYD59H3",
+  "text": "<p>[PSYB32H3 or PSYB38H3] and [PSYB55H3 or PSYB57H3] and [PSYB06H3 or (PSYB07H3) or (PSYC08H3) or STAB22H3* or STAB23H3*] and PSYB70H3</p>",
+  "cases": {
+   "PSYB32H3 PSYB57H3 STAB23H3 PSYB70H3": "met"
+  }
+ },
+ {
+  "course": "REN347H1",
+  "text": "REN240Y1, or another course in Renaissance Studies.",
+  "cases": {
+   "REN240Y1": "met"
+  }
+ },
+ {
+  "course": "REN392H1",
+  "text": "Completion of 9.0 credits and permission of Program Coordinator.",
+  "cases": {
+   "PSY201H1": "unmet"
+  }
+ },
+ {
+  "course": "REN392Y1",
+  "text": "Completion of 9.0 credits and permission of the Program Coordinator.",
+  "cases": {
+   "PSY201H1": "unmet"
+  }
+ },
+ {
+  "course": "REN442H1",
+  "text": "REN240Y1, or another course in Renaissance Studies",
+  "cases": {
+   "REN240Y1": "met"
+  }
+ },
+ {
+  "course": "RLG312H5",
+  "text": "RLG101H5 and 1.0 additional RLG credits",
+  "cases": {
+   "RLG101H5 RLG203H5 RLG205H5": "met",
+   "RLG101H5": "unmet"
+  }
+ },
+ {
+  "course": "RLG401H5",
+  "text": "RLG101H5 and 1.5 RLG credits",
+  "cases": {
+   "RLG101H5 RLG203H5 RLG205H5 RLG207H5 RLG209H5": "met",
+   "RLG101H5": "unmet"
+  }
+ },
+ {
+  "course": "RLG412H5",
+  "text": "RLG101H5 and 1.5 RLG credits.",
+  "cases": {
+   "RLG101H5 RLG203H5 RLG205H5 RLG207H5 RLG209H5": "met",
+   "RLG101H5": "unmet"
+  }
+ },
+ {
+  "course": "SDS379H1",
+  "text": "<p>A combined minimum of 1.0 credit from POL and/or SDS courses</p>",
+  "cases": {
+   "POL101H1 SDS255H1": "met"
+  }
+ },
+ {
+  "course": "SDS460Y1",
+  "text": "1.0 credits in SDS, 0.5 of which needs to be a 300+ level SDS course",
+  "cases": {
+   "SDS255H1 SDS345H1": "met",
+   "SDS255H1 SDS256H1": "unmet"
+  }
+ },
+ {
+  "course": "SDS490Y1",
+  "text": "SDS255H1/SDS256H1 and at least 1.0 SDS credit at the 300-level.",
+  "cases": {
+   "SDS255H1 SDS345H1 SDS377H1": "met",
+   "SDS255H1": "unmet"
+  }
+ },
+ {
+  "course": "SLA308H1",
+  "text": "SLA208Y1 or permission of instructor based on previous language knowledge by means of a placement test.",
+  "cases": {
+   "SLA208Y1": "met"
+  }
+ },
+ {
+  "course": "SOC304H5",
+  "text": "SOC100H5 and 1.0 SSC credit at the 200-level",
+  "cases": {
+   "SOC100H5": "unmet"
+  }
+ },
+ {
+  "course": "SOC305H1",
+  "text": "1.0 SOC credit at the 200+ level",
+  "cases": {
+   "SOC201H1 SOC202H1": "met"
+  }
+ },
+ {
+  "course": "SOC306H5",
+  "text": "<p>SOC100H5 or SOC109H5 and 1.0 SOC credit at the 200-level</p>",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC310H5",
+  "text": "<p>SOC109H5 and 1.0 SOC credit at the 200-level</p>",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC317H5",
+  "text": "SOC100H5 and 1.0 SOC credit at the 200 level.",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC323H5",
+  "text": "<p>(SOC100H5 or SOC109H5) and 1.0 SOC credit at the 200 level</p>",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC352H5",
+  "text": "SOC100H5 and 1.0 SOC/WGS credit at the 200 level",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC356H1",
+  "text": "1.0 SOC credit at the 200+ level ",
+  "cases": {
+   "SOC201H1 SOC202H1": "met"
+  }
+ },
+ {
+  "course": "SOC356H5",
+  "text": "SOC100H5 and 1.0 SOC credit at the 200 level",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC367H5",
+  "text": "<p>SOC100H5 and 1.0 SOC credit at the 200 level</p>",
+  "cases": {
+   "SOC100H5 SOC109H5 SOC205H5 SOC221H5": "met"
+  }
+ },
+ {
+  "course": "SOC373H5",
+  "text": "<p>SOC100H5 and 1.0 SSc credit at the 200 level</p>",
+  "cases": {
+   "SOC100H5 SOC109H5": "unmet"
+  }
+ },
+ {
+  "course": "SOC375H1",
+  "text": "<p>1.0 SOC credit at the 200+ level</p>",
+  "cases": {
+   "SOC201H1 SOC202H1": "met"
+  }
+ },
+ {
+  "course": "SOC405H5",
+  "text": "(SOC109H5 or SOC209H5) and (SOC205H5 or SOC231H5) and SOC221H5 and SOC222H5 and 0.5 SOC credit at the 300 level",
+  "cases": {
+   "SOC109H5 SOC205H5 SOC221H5 SOC222H5 SOC301H5 SOC302H5": "met"
+  }
+ },
+ {
+  "course": "SOC407H1",
+  "text": "<p>1.0 SOC credit at the 300+ level</p>",
+  "cases": {
+   "SOC305H1 SOC410H1": "met"
+  }
+ },
+ {
+  "course": "SOC409H1",
+  "text": "1.0 SOC credit at the 300+ level",
+  "cases": {
+   "SOC305H1 SOC410H1": "met"
+  }
+ },
+ {
+  "course": "SOC410H1",
+  "text": "<p>1.0 SOC credit at the 300+ level.</p>",
+  "cases": {
+   "SOC305H1 SOC410H1": "met"
+  }
+ },
+ {
+  "course": "SOC423H5",
+  "text": "(SOC109H5 or SOC209H5) and (SOC205H5 or SOC231H5) and SOC221H5 and SOC222H5 and 0.5 SOC credit at the 300 level.",
+  "cases": {
+   "SOC109H5 SOC205H5 SOC221H5 SOC222H5 SOC301H5 SOC302H5": "met"
+  }
+ },
+ {
+  "course": "SOC425H5",
+  "text": "(SOC205H5 or SOC231H5) and SOC221H5 and SOC222H5 and 1.0 SOC credit at the 300 level",
+  "cases": {
+   "SOC109H5 SOC205H5 SOC221H5 SOC222H5 SOC301H5 SOC302H5": "met"
+  }
+ },
+ {
+  "course": "SOC436H5",
+  "text": "<p>1.0 SOC credit at the 300-level</p>",
+  "cases": {
+   "SOC310H5 SOC320H5": "met",
+   "SOC100H5": "unmet"
+  }
+ },
+ {
+  "course": "SOC481H1",
+  "text": "1.0 SOC credit at the 300+ level (preferably selected from the Recommended Preparation list for this course)",
+  "cases": {
+   "SOC305H1 SOC410H1": "met"
+  }
+ },
+ {
+  "course": "SOC489H1",
+  "text": "1.0 SOC credit at the 300+ level ",
+  "cases": {
+   "SOC305H1 SOC410H1": "met"
+  }
+ },
+ {
+  "course": "SOC491H5",
+  "text": "(SOC205H5 or SOC231H5) and SOC221H5 and SOC222H5 and 0.5 SOC credit at the 300 level and 4th Year Standing and permission of instructor",
+  "cases": {
+   "SOC231H5 SOC221H5 SOC222H5": "unmet"
+  }
+ },
+ {
+  "course": "SOC493H5",
+  "text": "(SOC109H5 or SOC209H5) and (SOC205H5 or SOC231H5) and SOC221H5 and SOC222H5 and 0.5 SOC credit at the 300-level and 4th Year Standing and permission of instructor",
+  "cases": {
+   "SOC109H5 SOC231H5 SOC221H5 SOC222H5": "unmet"
+  }
+ },
+ {
+  "course": "SOCB29H3",
+  "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] or enrolment in the Social Data Science minor</p>",
+  "cases": {
+   "SOCA05H3": "met",
+   "": "unknown"
+  }
+ },
+ {
+  "course": "SOCB37H3",
+  "text": "<p>[SOCA05H3 or (SOCA03Y3) or [(SOCA01H3) and (SOCA02H3)]] or [any 4.0 credits and enrolment in the Minor in Culture, Creativity, and Cities]</p>",
+  "cases": {
+   "SOCB10H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCB44H3",
+  "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] or [any 4.0 credits and enrolment in the Minor in Culture, Creativity, and Cities, or the Major/Major Co-op in City Studies]</p>",
+  "cases": {
+   "SOCB10H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCB47H3",
+  "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] or [any 4.0 credits and enrolment in the Major/Major Co-op in Public Policy]</p>",
+  "cases": {
+   "SOCB10H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCB58H3",
+  "text": "<p>[SOCA05H3 or [(SOCA01H3 )and (SOCA02H3)] or (SOCA03Y3)] or [any 4.0 credits and enrolment in the Minor in Culture, Creativity, and Cities] or [IDSA01H3 and enrolment in the Specialist/Specialist Co-op/Major/Minor in International Development Studies (Arts)]</p>",
+  "cases": {
+   "SOCB10H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCB59H3",
+  "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] or [any 4.0 credits and enrolment in the Major Program in Public Law]</p>",
+  "cases": {
+   "SOCB10H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCC34H3",
+  "text": "<p>[SOCB05H3 and [1.0 credit from the following: SOCB30H3, SOCB42H3, SOCB43H3, SOCB47H3, IDSB01H3]] or [SOCB60H3 and an additional 8.0 credits and enrolment in the Minor in Critical Migration Studies] or [IDSA01H3 and an additional 8.0 credits, and enrolment in the Specialist/Specialist Co-op/Major Program in International Development Studies (Arts)]</p>",
+  "cases": {
+   "SOCB60H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCC52H3",
+  "text": "[[SOCB05H3 or SOCB35H3] and [0.5 credit from the following: SOCB30H3, SOCB42H3, SOCB43H3, SOCB47H3]] or [SOCB60H3 and an additional 8.0 credits and enrolment in the Minor Program in Critical Migration Studies]",
+  "cases": {
+   "SOCB60H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCC55H3",
+  "text": "[[SOCB05H3 or SOCB35H3] and [0.5 credit from the following: SOCB30H3, SOCB42H3, SOCB43H3, SOCB47H3]] or [SOCB60H3 and an additional 8.0 credits and enrolment in the Minor in Critical Migration Studies]",
+  "cases": {
+   "SOCB60H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCC58H3",
+  "text": "<p>[SOCB05H3 and [1.0 credit from the following: SOCB42H3, SOCB43H3, SOCB47H3]] or [IDSA01H3 and an additional 8.0 credits and enrolment in the Specialist/Specialist Co-op/Major/Minor Program in International Development Studies (Arts)]</p>",
+  "cases": {
+   "IDSA01H3": "unmet"
+  }
+ },
+ {
+  "course": "SPA102H1",
+  "text": "<p>SPA101H1 or Spanish placement test</p>",
+  "cases": {
+   "SPA101H1": "met"
+  }
+ },
+ {
+  "course": "SPA201H1",
+  "text": "<p>SPA102H1, SPA100Y1, or Spanish placement test</p>",
+  "cases": {
+   "SPA100Y1": "met"
+  }
+ },
+ {
+  "course": "SPA202H1",
+  "text": "<p>SPA201H1 or Spanish placement test</p>",
+  "cases": {
+   "SPA201H1": "met"
+  }
+ },
+ {
+  "course": "SPA221H5",
+  "text": "<p>SPA100Y5 or SPA100Y1 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Spanish Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "SPA100Y5": "met"
+  }
+ },
+ {
+  "course": "SPA222H5",
+  "text": "<p>SPA221H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Spanish Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "SPA221H5": "met"
+  }
+ },
+ {
+  "course": "SPA301H1",
+  "text": "<p>SPA202H1/ SPA220Y1, or Spanish placement test</p>",
+  "cases": {
+   "SPA202H1": "met"
+  }
+ },
+ {
+  "course": "SPA302H1",
+  "text": "<p>SPA301H1 or Spanish placement test</p>",
+  "cases": {
+   "SPA301H1": "met"
+  }
+ },
+ {
+  "course": "SPA305H1",
+  "text": "<p>SPA205H1 or Spanish placement test</p>",
+  "cases": {
+   "SPA205H1": "met"
+  }
+ },
+ {
+  "course": "SPA319H5",
+  "text": "<p>SPA219H5 or as determined by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Spanish Language Assessment Questionnaire</a>.</p>",
+  "cases": {
+   "SPA219H5": "met"
+  }
+ },
+ {
+  "course": "SPA321H5",
+  "text": "<p>SPA220Y5 or SPA222H5 or as determined by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Spanish Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "SPA222H5": "met"
+  }
+ },
+ {
+  "course": "SPA322H1",
+  "text": "<p>SPA202H1/ SPA205H1/ SPA120Y1/ SPA220Y1/ SPA219Y1 or Spanish placement test</p>",
+  "cases": {
+   "SPA202H1": "met"
+  }
+ },
+ {
+  "course": "SPA322H5",
+  "text": "<p>SPA321H5 or as indicated by the <a href=\"https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires\">Spanish Language Assessment Questionnaire</a></p>",
+  "cases": {
+   "SPA321H5": "met"
+  }
+ },
+ {
+  "course": "SPA323H1",
+  "text": "<p>SPA120Y1/ SPA202H1/ SPA205H1/ SPA220Y1 or Spanish placement test.</p>",
+  "cases": {
+   "SPA202H1": "met"
+  }
+ },
+ {
+  "course": "SPA350H1",
+  "text": "<p>SPA202H1/ SPA205H1/ SPA120Y1/ SPA220Y1/ SPA219Y1 or Spanish placement test, SPA258H1 </p>",
+  "cases": {
+   "SPA202H1 SPA258H1": "met"
+  }
+ },
+ {
+  "course": "SPA354H1",
+  "text": "<p>SPA202H1 / SPA205H1 / SPA120Y1 / SPA220Y1 / SPA219Y1 or Spanish placement test, SPA258H1</p>",
+  "cases": {
+   "SPA202H1 SPA258H1": "met"
+  }
+ },
+ {
+  "course": "SPA377H1",
+  "text": "<p>SPA202H1 / SPA205H1 / SPA120Y1 / SPA220Y1 / SPA219Y1 or Spanish placement test.</p>",
+  "cases": {
+   "SPA202H1": "met"
+  }
+ },
+ {
+  "course": "SPA420H1",
+  "text": "<p>SPA302H1 / SPA305H1 / SPA219Y1 / SPA320Y1, or Spanish placement test. Native speakers of Spanish who completed high school in a Spanish-speaking country begin their Spanish studies with this course.</p>",
+  "cases": {
+   "SPA302H1": "met"
+  }
+ },
+ {
+  "course": "SPA454H1",
+  "text": "<p>SPA302H1 / SPA305H1 / SPA219Y1 / SPA320Y1 or Spanish placement test, SPA258H1.</p>",
+  "cases": {
+   "SPA302H1 SPA258H1": "met"
+  }
+ },
+ {
+  "course": "SPA454H1",
+  "text": "<p>SPA352H1, 0.5 credit at 300-level in SPA courses.</p>",
+  "cases": {
+   "SPA352H1 SPA382H1": "met"
+  }
+ },
+ {
+  "course": "STA255H1",
+  "text": "<p>STA220H1/ STA221H1/ STA288H1/ ECO220Y1 (note: ECO220Y1 may be taken as a co-requisite)/ STAB22H3/ STA220H5/ ECO220Y5; MAT133Y1 (70%)/ (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1 / (MATA32H3 (70%), MATA33H3 (70%))/ (MATA29H3 (70%), MATA35H3 (70%))/ (MATA30H3, MATA36H3)/ (MATA31H3, MATA37H3)/ MAT133Y5 (70%)/ (MAT132H5 (70%), MAT134H5 (70%))/ (MAT135H5,MAT136H5)/ MAT137Y5/ MAT157Y5/ (MAT137H5, MAT139H5)/ (MAT157H5, MAT159H5)</p>",
+  "cases": {
+   "ECO220Y1 MAT137Y1": "met"
+  }
+ },
+ {
+  "course": "STA347H1",
+  "text": "<p>STA247H1(70%)/ STA255H1(70%)/ STA237H1(70%)/ STA257H1/ ECO227Y1/ STAB52H3/ STA256H5; MAT223H1/ MAT224H1/ MAT240H1/ MATA22H3/ MATA23H3/ MAT223H5/ MAT240H5/ MATB24H3/ MAT224H5; (MAT235H1, MAT236H1)/ MAT235Y1/ MAT237Y1/ MAT257Y1/ (MATB41H3, MATB42H3)/ (MAT232H5, MAT236H5)/ (MAT233H5, MAT236H5) (Note: STA257H1, MAT223H1/ MAT240H1, MAT237Y1/ MAT257Y1 are very strongly recommended)</p>",
+  "cases": {
+   "STA257H1 MAT223H1 MAT237Y1": "met"
+  }
+ },
+ {
+  "course": "URB437Y1",
+  "text": "URB235H1, URB236H1. Priority is given to students enrolled in the Urban Studies Minor, Major, or Specialist Programs. However, consideration may be given to students with suitable course background as determined by the Program Director.",
+  "cases": {
+   "URB235H1 URB236H1": "met"
+  }
+ },
+ {
+  "course": "URD312Y5",
+  "text": "URD212Y5 or appropriate language level as indicated by the Urdu Language Assessment Questionnaire ((https://www.utm.utoronto.ca/language-studies/language-course-assessment-questionnaires).",
+  "cases": {
+   "URD212Y5": "met"
+  }
+ },
+ {
+  "course": "VCC400H5",
+  "text": "(VCC101H5 or VCC201H5) and completion of 13.0 credits. Open only to VCC specialists.",
+  "cases": {
+   "VCC101H5": "unmet"
+  }
+ },
+ {
+  "course": "VCC410H5",
+  "text": "VCC101H5 and a minimum of 1.0 credit in VCC at the 300//400 level.",
+  "cases": {
+   "VCC101H5 VCC306H5 VCC308H5": "met",
+   "VCC101H5": "unmet"
+  }
+ },
+ {
+  "course": "VCC415H5",
+  "text": "VCC101H5 and a minimum of 1.0 credit in VCC at 300/400 level",
+  "cases": {
+   "VCC101H5 VCC306H5 VCC308H5": "met",
+   "VCC101H5": "unmet"
+  }
+ },
+ {
+  "course": "VIC150H1",
+  "text": "<p>VIC151H1, VIC152H1, VIC153H1, 0.5 credit in any 100-level course in MAT or ENG or HIS or PSY or SOC.</p>",
+  "cases": {
+   "VIC151H1 VIC152H1 VIC153H1 MAT135H1": "met"
+  }
+ },
+ {
+  "course": "VIC151H1",
+  "text": "<p>VIC150H1, VIC152H1, VIC153H1, 0.5 credit in any 100-level course in MAT or ENG or HIS or PSY or SOC.</p>",
+  "cases": {
+   "VIC150H1 VIC152H1 VIC153H1 HIS103Y1": "met"
+  }
+ },
+ {
+  "course": "VIC152H1",
+  "text": "<p>VIC150H1, VIC151H1, VIC153H1, 0.5 credit in any 100-level course in MAT or ENG or HIS or PSY or SOC.</p>",
+  "cases": {
+   "VIC150H1 VIC151H1 VIC153H1 PSY100H1": "met"
+  }
+ },
+ {
+  "course": "VIC153H1",
+  "text": "<p>VIC150H1, VIC151H1, VIC152H1, 0.5 credit in any 100-level course in MAT or ENG or HIS or PSY or SOC</p>",
+  "cases": {
+   "VIC150H1 VIC151H1 VIC152H1 SOC100H1": "met"
+  }
+ },
+ {
+  "course": "VIC162H1",
+  "text": "VIC163H1, VIC164H1, VIC165H1, and 1.0 credit in any 100-level course in ENG or FAH or PHL",
+  "cases": {
+   "VIC163H1 VIC164H1 VIC165H1 ENG100H1 PHL100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC163H1",
+  "text": "VIC162H1, VIC164H1, VIC165H1, and 1.0 credit in any 100-level course in ENG or FAH or PHL",
+  "cases": {
+   "VIC162H1 VIC164H1 VIC165H1 FAH102H1 ENG140Y1": "met"
+  }
+ },
+ {
+  "course": "VIC164H1",
+  "text": "VIC162H1, VIC163H1, VIC165H1, and 1.0 credit in any 100-level course in ENG or FAH or PHL",
+  "cases": {
+   "VIC162H1 VIC163H1 VIC165H1 PHL100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC165H1",
+  "text": "VIC162H1, VIC163H1, VIC164H1, and 1.0 credit in any 100-level course in ENG or FAH or PHL",
+  "cases": {
+   "VIC162H1 VIC163H1 VIC164H1 PHL100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC166H1",
+  "text": "VIC167H1, VIC168H1, VIC169H1, and 1.0 credit in any 100-level course in ANT or PHL or RLG",
+  "cases": {
+   "VIC167H1 VIC168H1 VIC169H1 ANT100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC167H1",
+  "text": "VIC166H1, VIC168H1, VIC169H1, and 1.0 credit in any 100-level course in ANT or PHL or RLG",
+  "cases": {
+   "VIC166H1 VIC168H1 VIC169H1 RLG100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC168H1",
+  "text": "VIC166H1, VIC167H1, VIC169H1, and 1.0 credit in any 100-level course in ANT or PHL or RLG",
+  "cases": {
+   "VIC166H1 VIC167H1 VIC169H1 PHL100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC169H1",
+  "text": "VIC166H1, VIC167H1, VIC168H1, and 1.0 credit in any 100-level course in ANT or PHL or RLG",
+  "cases": {
+   "VIC166H1 VIC167H1 VIC168H1 PHL100Y1": "met"
+  }
+ },
+ {
+  "course": "VIC180H1",
+  "text": "<p>1.0 credit in any 100-level course in ECO, HIS or POL</p>",
+  "cases": {
+   "ECO101H1 ECO102H1": "met"
+  }
+ },
+ {
+  "course": "VIC181H1",
+  "text": "VIC183H1, VIC184H1, VIC185H1, and 1.0 credit in any 100-level course in ECO, HIS or POL",
+  "cases": {
+   "VIC183H1 VIC184H1 VIC185H1 HIS103Y1": "met"
+  }
+ },
+ {
+  "course": "VIC183H1",
+  "text": "VIC181H1, VIC184H1, VIC185H1, and 1.0 credit in any 100-level course in ECO, HIS or POL",
+  "cases": {
+   "VIC181H1 VIC184H1 VIC185H1 ECO101H1 ECO102H1": "met"
+  }
+ },
+ {
+  "course": "VIC184H1",
+  "text": "VIC181H1, VIC183H1, VIC185H1, and 1.0 credit in any 100-level course in ECO, HIS or POL",
+  "cases": {
+   "VIC181H1 VIC183H1 VIC185H1 ECO101H1 ECO102H1": "met"
+  }
+ },
+ {
+  "course": "VIC185H1",
+  "text": "VIC181H1, VIC183H1, VIC184H1, and 1.0 credit in any 100-level course in ECO, HIS or POL",
+  "cases": {
+   "VIC181H1 VIC183H1 VIC184H1 ECO101H1 ECO102H1": "met"
+  }
+ },
+ {
+  "course": "VIC190Y1",
+  "text": "VIC191Y1 and 1.0 credit in any 100-level course in ARC or CIN or DRM or ENG or MUS or VIS",
+  "cases": {
+   "VIC191Y1 CIN105Y1": "met",
+   "VIC191Y1": "unmet"
+  }
+ },
+ {
+  "course": "VIC191Y1",
+  "text": "VIC190Y1 and 1.0 credit in any 100-level course in ARC or CIN or DRM or ENG or MUS or VIS",
+  "cases": {
+   "VIC190Y1 ENG100H1 VIS120H1": "met",
+   "VIC190Y1": "unmet"
+  }
+ },
+ {
+  "course": "VPHC54H3",
+  "text": "2.0  credits at the B-level in VPA, VPH, and/or VPS courses.",
+  "cases": {
+   "VPAB10H3 VPHB39H3 VPSB56H3 VPSB58H3": "met",
+   "HISA04H3": "unmet"
+  }
+ },
+ {
+  "course": "VPHC75H3",
+  "text": "<p>VPHB39H3 and [an additional 1.0 credit at the B-level in Art History, Studio Art or Arts Management courses]</p>",
+  "cases": {
+   "VPHB39H3": "unmet"
+  }
+ },
+ {
+  "course": "VPSC80H3",
+  "text": "<p>VPHA46H3 and VPSB56H3 and [an additional 1.5 credits at the B- or C-level in VPS courses]</p>",
+  "cases": {
+   "VPHA46H3 VPSB56H3": "unmet"
+  }
+ },
+ {
+  "course": "VPSC95H3",
+  "text": "<p>VPHA46H3 and [2.0 credits at the B- or C-level in VPS courses]</p>",
+  "cases": {
+   "VPHA46H3": "unmet"
+  }
+ },
+ {
+  "course": "VPSD56H3",
+  "text": "<p>VPSC56H3, and 1.0 credits at VPSC-level</p>",
+  "cases": {
+   "VPSC56H3": "unmet"
+  }
+ },
+ {
+  "course": "WGS410H5",
+  "text": "<p>WGS200H5 or WGS200Y5 and 2.0 WGS 300+ level credits</p>",
+  "cases": {
+   "WGS200H5 WGS350H5 WGS351H5 WGS352H5 WGS353H5": "met",
+   "WGS200H5": "unmet"
+  }
+ },
+ {
+  "course": "WGS411Y5",
+  "text": "<p>WGS200H5 or WGS200Y5 and 2.0 WGS 300+ level credits.</p>",
+  "cases": {
+   "WGS200Y5": "unmet"
+  }
+ },
+ {
+  "course": "WGS419H5",
+  "text": "<p>WGS200H5 or WGS200Y5 and 1.0 WGS 300+ level credits.</p>",
+  "cases": {
+   "WGS200H5 WGS350H5 WGS351H5": "met",
+   "WGS200H5": "unmet"
+  }
+ },
+ {
+  "course": "WGS470H5",
+  "text": "<p>WGS200H5 or WGS200Y5 and 1.5 WGS 300+ level credits.</p>",
+  "cases": {
+   "WGS200H5 WGS350H5 WGS351H5 WGS352H5": "met",
+   "WGS200H5": "unmet"
+  }
+ },
+ {
+  "course": "WRI430H5",
+  "text": "<p>A minimum of 1.5 WRI credits and (WRI291H5 or WRI378H5)</p>",
+  "cases": {
+   "WRI291H5": "unmet"
+  }
+ },
+ {
+  "course": "WRI470H5",
+  "text": "<p>2.0 WRI credits </p>",
+  "cases": {
+   "WRI173H5 WRI203H5 WRI291H5 WRI292H5": "met"
+  }
+ },
+ {
+  "course": "WRI490H5",
+  "text": "<p>2.0 WRI credits.</p>",
+  "cases": {
+   "WRI173H5 WRI203H5 WRI291H5 WRI292H5": "met"
+  }
+ },
+ {
+  "course": "WRR405Y1",
+  "text": "<p>1.0 credit from WRR103H1/WRR104H1, WRR201H1, WRR203H1, WRR303H1, WRR305H1, WRR413H1, WRR414H1</p>",
+  "cases": {
+   "WRR201H1 WRR303H1": "met"
+  }
+ },
+ {
+  "course": "WSTC25H3",
+  "text": "[1.0 credit at the A-level] and [1.0 credit at the B-level in WST courses, or other Humanities and Social Sciences courses]",
+  "cases": {
+   "WSTA01H3 WSTA03H3 WSTB05H3 WSTB11H3": "met"
+  }
+ },
+ {
+  "course": "WSTC40H3",
+  "text": "1.5 credits, including [WSTA01H3 or WSTA03H3] and [0.5 credit at the B- or C-level in WST courses]",
+  "cases": {
+   "WSTA01H3 WSTB05H3 HISA04H3": "met",
+   "WSTA01H3 HISA04H3 HISA05H3": "unmet"
+  }
+ },
+ {
+  "course": "WSTD10H3",
+  "text": "<p>2.5 credits in WST courses, including: [WSTB05H3 and 0.5 credit at the C-level]</p>",
+  "cases": {
+   "WSTB05H3 WSTB11H3 WSTC10H3 WSTC13H3 WSTC25H3": "met",
+   "WSTB05H3": "unmet"
+  }
+ },
+ {
+  "course": "WSTD11H3",
+  "text": "WSTB11H3 and 1.0 credit at the C-level from the courses in requirement 5 or 6 of the Major program in Women's and Gender Studies",
+  "cases": {
+   "WSTB11H3": "unmet"
+  }
+ }
+]
