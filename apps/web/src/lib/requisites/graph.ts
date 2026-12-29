@@ -243,7 +243,10 @@ function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string, tak
     if (exclusion.order) return false;
     const { rule } = exclusion;
     if (rule.type === "course") {
-      return isWrittenAs(rule.code, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+      // The other calendar entry may expressly allow both credits in this order.
+      return isWrittenAs(rule.code, code) &&
+        !exclusionsOf(graph, code).some(({ prior }) => prior === earlier) &&
+        !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
     }
     return isGroupNode(rule) && completesGroup(graph, exclusion, earlier, code, taken);
   });
@@ -286,9 +289,13 @@ export function isRuledOutForSection(
   const through = new Set(counted);
 
   for (const [other, section] of planned) {
-    if (endsBefore(section, sectionCode)) continue;
-    earlier.delete(other);
+    const before = endsBefore(section, sectionCode);
     const later = endsBefore(sectionCode, section);
+    const overlap = !before && !later;
+    if (!before && exclusionsOf(graph, code).some((x) => x.prior === other || (overlap && x.concurrent?.includes(other)))) return true;
+    if (!later && exclusionsOf(graph, other).some((x) => x.prior === code || (overlap && x.concurrent?.includes(code)))) return true;
+    if (before) continue;
+    earlier.delete(other);
     if (later) {
       through.delete(other);
       if (rulesOutLater(graph, code, other, counted)) return true;

@@ -1,4 +1,5 @@
 import type { ReqNode } from "./ast";
+import { CODE, CODE_LIST } from "./codes";
 import { accepts, matchCoursePool, type CreditPool, type CreditWeights } from "./credits";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
@@ -21,6 +22,10 @@ export interface Exclusion {
   pool?: CreditPool;
   /** Set when only this order counts. Taking it later is fine. */
   order?: "before" | "before or with";
+  /** The wording stays visible. Only planned sections establish overlap. */
+  concurrent?: string[];
+  /** To receive credit for both, this course must precede the host. */
+  prior?: string;
   /** What the calendar adds to the code without limiting it, such as its title. */
   note?: string;
 }
@@ -44,6 +49,12 @@ const NOT_AFTER =
 const TAKEN_FIRST =
   /^\s*\(?\s*(?:if\s+)?taken\s+(?:previously|concurrently)(?:\s+or\s+(?:previously|concurrently))?\s*\)?/i;
 
+const THESE_COURSES = new RegExp(`^These courses cannot be taken previously or concurrently with (${CODE})$`, "i");
+const PRIOR = new RegExp(`must (?:successfully )?complete (${CODE}) prior to enrolling in (${CODE})`, "i");
+const SAME_SESSION = new RegExp(`^(${CODE_LIST}) \\(taken in the same session\\)$`, "i");
+const NOT_CONCURRENT = new RegExp(`^(?:may|can) ?not be taken concurrently with (${CODE_LIST})$`, "i");
+const NOT_TOGETHER = new RegExp(`^students are not allowed to take (${CODE}) and (${CODE}) concurrently$`, "i");
+
 // "or equivalent" keeps its "or", so that it reads well on its own.
 const JOIN = /^\s*(?:[,/&+]\s*)?(?:(?:and\/or|and|or(?!\s+(?:equivalent|higher)\b))\b\s*)?/i;
 const JOIN_AT_END = /\s*(?:(?:[,/&+]|\s(?:and\/or|and|or)\b)\s*)+$/i;
@@ -62,10 +73,17 @@ export function parseExclusions(html: string | null | undefined, course: Exclusi
       // "FSL200+ level courses"
       .replace(/\b([A-Z]{3})(?=\d00\+)/g, "$1 ")
       .replace(FORMERLY, "/ $1");
-    return [
-      ...splitSentences(rules).flatMap(splitParts).flatMap((part) => readPart(part, course)),
-      ...(note ? [wording(note[2]!)] : []),
-    ];
+    const parts = splitSentences(rules).flatMap(splitParts);
+    const parsed = parts.flatMap((part, index) => {
+      const limit = parts[index + 1]?.match(THESE_COURSES);
+      const entries = readPart(part, course);
+      if (limit && isWrittenAs(limit[1]!, course.code)) {
+        for (const entry of entries) if (entry.rule.type !== "text") entry.order = "before or with";
+      }
+      return entries;
+    });
+    if (note) parsed.push(wording(note[2]!));
+    return parsed;
   });
 
   const seen = new Set<string>();
@@ -96,6 +114,16 @@ function splitParts(sentence: string): string[] {
 function readPart(part: string, course: ExclusionContext): Exclusion[] {
   const text = separateFullYear(part.replace(LEAD_IN, ""));
   if (!/[a-z0-9]/i.test(text) || NO_REQUIREMENT.test(text)) return [];
+
+  const prior = text.match(PRIOR);
+  if (prior && isWrittenAs(prior[2]!, course.code)) return [{ ...wording(text), prior: prior[1]! }];
+
+  const concurrent = text.match(SAME_SESSION) ?? text.match(NOT_CONCURRENT);
+  if (concurrent) return [{ ...wording(text), concurrent: concurrent[1]!.match(new RegExp(CODE, "g"))! }];
+  const pair = text.match(NOT_TOGETHER)?.slice(1);
+  if (pair && course.code && pair.includes(course.code)) {
+    return [{ ...wording(text), concurrent: pair.filter((code) => code !== course.code) }];
+  }
 
   const notAfter = text.match(NOT_AFTER);
   const isAboutThisCourse = !notAfter?.[1] || /^this/i.test(notAfter[1]) || isWrittenAs(notAfter[1], course.code);
