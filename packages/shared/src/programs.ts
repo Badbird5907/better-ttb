@@ -322,22 +322,31 @@ function decodeEntities(value: string): string {
   );
 }
 
+const COURSE_LINK_RE = new RegExp(
+  `<a\\b[^>]*href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})[^'"]*['"][^>]*>([\\s\\S]*?)<\\/a>`,
+  "gi",
+);
+
+/** The code a course link prints. A mistyped link target must not replace it. */
+function linkedCourse(target: string, label: string): string {
+  const printed = label.replace(/<[^>]+>/g, "").trim().toUpperCase();
+  return COURSE_CODE_ANCHORED.test(printed) ? printed : target.toUpperCase();
+}
+
+/** A capital styled apart from the rest of its word: "<strong>E</strong>thics". */
+const SPLIT_WORD_RE =
+  /(^|[^\p{L}\p{N}])(\p{Lu})(?:<\/?(?:b|em|i|span|strong|u)\b[^>]*>)+(?=\p{Ll})/gu;
+
 /**
  * Converts a fragment of requirement HTML to plain text: course anchors become
  * their bare code, remaining tags are dropped, entities are decoded and the
  * zero-width space used as the calendar's "or" marker is removed.
  */
 function htmlToText(html: string): string {
-  const withCodes = html.replace(
-    new RegExp(
-      `<a\\b[^>]*href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})[^'"]*['"][^>]*>[\\s\\S]*?<\\/a>`,
-      "gi",
-    ),
-    (_, code: string) => " " + code.toUpperCase() + " ",
-  );
-
   return decodeEntities(
-    withCodes
+    html
+      .replace(COURSE_LINK_RE, (_, target: string, label: string) => ` ${linkedCourse(target, label)} `)
+      .replace(SPLIT_WORD_RE, "$1$2")
       .replace(/<br\s*\/?>/gi, " ")
       .replace(/<\/(p|li|ol|ul|div|tr)\s*>/gi, " ")
       .replace(/<[^>]+>/g, " "),
@@ -348,34 +357,68 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-/** Course codes referenced by a fragment: anchor hrefs plus a bare-text scan. */
-function extractCourseCodes(html: string): string[] {
-  const codes: string[] = [];
-  const seen = new Set<string>();
+/**
+ * Joins a spaced code ("POL 200Y1", "CHM397H 0") and gives slash shorthand its
+ * subject ("ITA360H1/ 363H1/371H1"). Nothing here is inferred.
+ */
+function spellOutCourses(text: string): string {
+  return text
+    .replace(/\b([A-Z]{3,4}) (\d{2,3}[HY]\d?)\b/g, "$1$2")
+    .replace(/\b([A-Z]{3,4}\d{2,3}[HY]) (\d)(?=\s*(?:[,;)\]]|$))/g, "$1$2")
+    .replace(
+      /\b([A-Z]{3})\d{3}[HY]\d(?:\s*\/\s*\d{3}[HY]\d\b)+/g,
+      (list, subject: string) => list.replace(/(\/\s*)(?=\d)/g, `$1${subject}`),
+    );
+}
 
-  const push = (code: string): void => {
-    if (!seen.has(code)) {
-      seen.add(code);
-      codes.push(code);
-    }
-  };
+const SHORT_CODE_RE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
 
-  const anchorRe = new RegExp(
-    `href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})`,
-    "gi",
+/**
+ * Completes codes printed without their campus digit ("CDN307H"). The other
+ * codes in the text settle which campus is meant. UTSC numbers its own courses
+ * differently, so beside those "MAT240H" is either other campus's course.
+ */
+export function completeCampusDigits(text: string): string {
+  const campuses = new Set(
+    (text.match(COURSE_CODE_GLOBAL) ?? []).map((code) => code.slice(-1)).filter((digit) => digit !== "0"),
   );
-  for (const match of html.matchAll(anchorRe)) {
-    const code = match[1];
-    if (code !== undefined) push(code.toUpperCase());
-  }
+  if (campuses.size === 0) return text;
+  const [campus] = campuses;
+  return text.replace(SHORT_CODE_RE, (code, at: number) => {
+    // "These do not count: ENG100H" and "PHY136H will not be accepted" are prose.
+    if (/\bnot\b[^.;]*$/i.test(text.slice(0, at)) || /^\s+(?:will|is|are|cannot)\b/i.test(text.slice(at + code.length))) {
+      return code;
+    }
+    if (/^[A-Z]{4}/.test(code)) return `${code}3`;
+    return campuses.size === 1 && campus !== "3" ? code + campus : `(${code}1 / ${code}5)`;
+  });
+}
 
+/** Makes a course and the number it used to have one choice instead of two requirements. */
+function joinFormerCodes(text: string): string {
+  const code = `(${COURSE_CODE_SOURCE})`;
+  return text
+    // "JPE251H5 and JPE252H5 (formerly JPE250Y5)": one full course became two halves.
+    .replace(
+      new RegExp(`${code} and ${code} ?\\( ?formerly ([A-Z]{3,4}\\d{2,3}Y\\d) ?\\)`, "g"),
+      (all, first: string, second: string, former: string) =>
+        courseCreditWeight(first) === 0.5 && courseCreditWeight(second) === 0.5
+          ? `((${first}, ${second}) / ${former})`
+          : all,
+    )
+    .replace(new RegExp(`${code} ?\\( ?formerly ${code} ?\\)`, "g"), "($1 / $2)")
+    .replace(new RegExp(`^${code} ?\\( ?${code} ?\\)\\.?$`), "$1 / $2");
+}
+
+/** Course codes referenced by a fragment: linked codes plus a bare-text scan. */
+function extractCourseCodes(html: string): string[] {
+  const linked = [...html.matchAll(COURSE_LINK_RE)].map((match) =>
+    linkedCourse(match[1]!, match[2]!),
+  );
   // ~200 references across the catalogue are plain text rather than links
   // (mostly UTM/UTSC codes), so union in a text scan.
-  for (const match of htmlToText(html).matchAll(COURSE_CODE_GLOBAL)) {
-    push(match[0]);
-  }
-
-  return codes;
+  const printed = spellOutCourses(htmlToText(html)).match(COURSE_CODE_GLOBAL) ?? [];
+  return [...new Set([...linked, ...printed])];
 }
 
 /** Finds the index just past the matching close tag for `name` opened at `from`. */
@@ -1636,9 +1679,7 @@ export function parseCompletionRequirements(
             .trim();
           bulletCount += 1;
 
-          for (const code of courses) {
-            if (!target.courses.includes(code)) target.courses.push(code);
-          }
+          target.courses = [...new Set([...target.courses, ...courses])];
 
           // The lead-in alone may have looked advisory ("Completion of either"
           // has no courses); re-judge now that the bullets are attached.
@@ -1647,6 +1688,7 @@ export function parseCompletionRequirements(
             target.courses.length > 0,
           );
           target.req = target.advisory ? null : reparseClause(target.text);
+          if (target.req) target.courses = withCompletedCodes(target.courses, target.text);
           target.credits =
             target.req === null
               ? null
@@ -1699,7 +1741,7 @@ export function parseCompletionRequirements(
         text,
         req,
         credits: req && !manual ? creditsForClause(req, text) : null,
-        courses,
+        courses: req && !manual ? withCompletedCodes(courses, text) : courses,
         advisory,
       });
     }
@@ -2008,8 +2050,26 @@ function parseLevelChoice(text: string): ProgramReq | null {
   return { kind: "chooseCredits", credits: Number(head[1]), from, minimums };
 }
 
+/** Rewrites the ways a clause can print its courses into plain full codes. */
+function normalizeCourseCodes(text: string): string {
+  return joinFormerCodes(completeCampusDigits(spellOutCourses(text)))
+    // "ISP100H5 (0.5 credit)" restates what the course is worth.
+    .replace(
+      new RegExp(`^(${COURSE_CODE_SOURCE}) \\((\\d\\.\\d) credits?\\)\\.?$`, "i"),
+      (all, code: string, credits: string) =>
+        courseCreditWeight(code) === Number(credits) ? code : all,
+    )
+    // The bracket says which courses the label before it stands for.
+    .replace(PROGRAM_ONLY_RE, "$1 credits from $2");
+}
+
+/** Adds the codes that only become readable once `normalizeCourseCodes` has completed them. */
+function withCompletedCodes(courses: string[], text: string): string[] {
+  return [...new Set([...courses, ...(normalizeCourseCodes(text).match(COURSE_CODE_GLOBAL) ?? [])])];
+}
+
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = normalizeCreditUnits(text.trim())
+  const trimmed = normalizeCreditUnits(normalizeCourseCodes(text.trim()))
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     // A permission-only alternative does not create another credit target.
     .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "")
