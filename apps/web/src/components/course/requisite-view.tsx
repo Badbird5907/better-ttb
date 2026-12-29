@@ -1,19 +1,17 @@
 import * as React from "react";
 
 import {
-  groupLabel,
   isCourseNode,
   isCreditsNode,
-  isGroupNode,
   isTextNode,
   type ReqNode,
-  type RequisiteContext,
+  type RequisiteKind,
 } from "@/lib/requisites/ast";
 import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
 import { preferredOffering } from "@/lib/requisites/use-graph";
-import { parseRequisite } from "@/lib/requisites/parse";
+import type { EligibilityStatus } from "@/lib/requisites/eligibility-types";
 import { courseStatus, evaluateReq } from "@/lib/requisites/satisfies";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
 import { badgeVariants } from "@/components/ui/badge";
@@ -24,42 +22,42 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
+import { StatusBadge } from "./eligibility-summary";
+import {
+  appliesTo, audienceLabel, groupHeading, courseEvidence, ruleStatus,
+  type CourseCheck, type RuleCheck,
+} from "./rule-view";
+
 interface RequisiteViewProps {
   title: string;
   html: string | null;
-  /** The course the text belongs to, and which of its requisites this is. */
-  courseCode?: RequisiteContext["courseCode"];
-  kind?: RequisiteContext["kind"];
-  prerequisitesText?: RequisiteContext["prerequisitesText"];
-  corequisitesText?: RequisiteContext["corequisitesText"];
-  graph: RequisiteGraph | null;
+  kind: RequisiteKind;
+  check: CourseCheck | null;
   onOpenCourse?: ((code: string) => void) | undefined;
 }
 
-export function RequisiteView({
-  title,
-  html,
-  courseCode,
-  kind,
-  prerequisitesText,
-  corequisitesText,
-  graph,
-  onOpenCourse,
-}: RequisiteViewProps) {
-  const parsed = React.useMemo(
-    () => parseRequisite(html, {
-      courseCode, kind, corequisitesText, prerequisitesText,
-      catalogue: graph ? { has: (code) => graph.nodes.get(code)?.inCatalog === true } : undefined,
-    }),
-    [html, courseCode, kind, corequisitesText, prerequisitesText, graph],
-  );
-  const hasNothing = parsed.root === null && parsed.notes.length === 0;
-
+export function RequisiteView({ title, html, kind, check, onOpenCourse }: RequisiteViewProps) {
+  const parsed = check?.requirements[kind];
+  const status = check && kind !== "recprep" ? check.result[kind].status : undefined;
   return (
-    <RequisiteSection title={title} html={html} isEmpty={hasNothing && parsed.confidence === "full"}>
-      {parsed.confidence !== "none" && (
+    <RequisiteSection
+      title={title}
+      html={html}
+      status={status}
+      notes={parsed?.notes}
+      isEmpty={!html && !parsed?.root && !parsed?.notes.length}
+      available={check?.requirements.sourceAvailable ?? false}
+    >
+      {check && parsed && parsed.confidence !== "none" && (parsed.root || parsed.notes.length > 0) && (
         <div className="space-y-2">
-          {parsed.root && <ReqNodeView node={parsed.root} graph={graph} onOpenCourse={onOpenCourse} />}
+          {parsed.root && (
+            <ReqNodeView
+              node={parsed.root}
+              graph={check.graph}
+              rule={{ ...check, kind }}
+              onOpenCourse={onOpenCourse}
+            />
+          )}
           <RequisiteNotes notes={parsed.notes} />
         </div>
       )}
@@ -72,35 +70,39 @@ export function RequisiteSection({
   title,
   html,
   isEmpty,
+  available = true,
+  notes = [],
+  status,
   children,
 }: {
   title: string;
   html: string | null;
   isEmpty: boolean;
+  available?: boolean;
+  notes?: string[] | undefined;
+  status?: EligibilityStatus | undefined;
   children: React.ReactNode;
 }) {
   const [showOriginal, setShowOriginal] = React.useState(false);
   const sanitized = React.useMemo(() => sanitizeHtml(html), [html]);
 
-  if (isEmpty || sanitized.length === 0) {
-    return (
-      <section className="rounded-md border p-3">
-        <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-        <p className="text-sm text-muted-foreground">None listed</p>
-      </section>
-    );
-  }
+  const hasOriginal = sanitized.length > 0;
+  const raw = stripHtml(sanitized);
+  // Timetable notes can supply a whole rule even when the calendar field is empty.
+  const extra = notes.filter((note) => !raw.includes(note));
 
   return (
-    <section className="rounded-md border p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <section className="ph-no-capture ph-mask min-w-0 space-y-2 rounded-md border p-3 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
-        {children && (
+        {status && <StatusBadge status={status} />}
+        {children && !isEmpty && hasOriginal && (
           <Button
             type="button"
             variant="ghost"
             size="xs"
-            className="text-muted-foreground"
+            className="ml-auto text-muted-foreground"
+            aria-label={`${showOriginal ? "Show parsed" : "Show original"} ${title.toLowerCase()}`}
             onClick={() => setShowOriginal((current) => !current)}
           >
             {showOriginal ? "Show parsed" : "Show original"}
@@ -108,19 +110,28 @@ export function RequisiteSection({
         )}
       </div>
 
-      {children && !showOriginal ? (
+      {isEmpty ? (
+        !available || !status ? (
+          <p className="text-sm text-muted-foreground">{available ? "None listed" : "Unavailable"}</p>
+        ) : null
+      ) : children && !showOriginal ? (
         children
       ) : (
-        <div
-          className="text-sm leading-6 text-muted-foreground [&_a]:text-primary"
-          dangerouslySetInnerHTML={{ __html: sanitized }}
-        />
+        <>
+          {hasOriginal && (
+            <div
+              className="text-sm leading-6 text-muted-foreground [&_a]:text-primary"
+              dangerouslySetInnerHTML={{ __html: sanitized }}
+            />
+          )}
+          <RequisiteNotes notes={extra} />
+        </>
       )}
     </section>
   );
 }
 
-function RequisiteNotes({ notes }: { notes: string[] }) {
+export function RequisiteNotes({ notes }: { notes: string[] }) {
   if (notes.length === 0) {
     return null;
   }
@@ -149,118 +160,112 @@ const SATISFIED_GROUP_CLASSES =
 export function ReqNodeView({
   node,
   graph,
+  rule,
   onOpenCourse,
 }: {
   node: ReqNode;
   graph: RequisiteGraph | null;
+  rule?: RuleCheck | undefined;
   onOpenCourse: ((code: string) => void) | undefined;
 }) {
+  // Exclusions share the renderer but only compare against completed courses.
   const courses = useCompletedCoursesStore((state) => state.courses);
+  if (!appliesTo(node, rule?.context.faculty)) return null;
+  const status = rule ? ruleStatus(node, rule) : undefined;
+  const audience = audienceLabel(node);
+  const links = { graph, onOpenCourse };
+  const nested = node.concurrentWith;
 
   if (isCourseNode(node)) {
     return (
-      <CourseChip
-        code={node.code}
-        minGrade={node.minGrade}
-        graph={graph}
-        onOpenCourse={onOpenCourse}
-      />
+      <>
+        {audience && <strong className="text-xs">{audience}</strong>}
+        <CourseChip
+          code={node.code}
+          minGrade={node.minGrade}
+          rule={rule}
+          status={status}
+          {...links}
+        />
+      </>
     );
   }
 
-  const weights = graph ? creditWeights(graph) : undefined;
-
-  if (isCreditsNode(node)) {
-    const status = evaluateReq(node, courses, weights);
-    const met = status === "met";
+  const met = status
+    ? status === "met"
+    : evaluateReq(node, courses, graph ? creditWeights(graph) : undefined) === "met";
+  if (isCreditsNode(node) || isTextNode(node)) {
     return (
-      <span
-        className={cn(
-          "text-sm font-medium",
-          met && SATISFIED_GROUP_CLASSES,
+      <div className="inline-flex flex-wrap items-center gap-1.5 text-sm">
+        {audience && <strong>{audience}</strong>}
+        <span className={cn(
+          node.type === "text" ? "italic text-muted-foreground" : "font-medium",
           met && "rounded-md px-1.5",
+          met && SATISFIED_GROUP_CLASSES,
+        )}>
+          {met && !status && <span className="sr-only">Satisfied </span>}
+          {node.type === "text" ? node.text : node.raw}
+        </span>
+        {status && <StatusBadge status={status} />}
+        {nested && rule && (
+          <div className="basis-full">
+            <ReqNodeView node={nested} rule={{ ...rule, kind: "coreq" }} {...links} />
+          </div>
         )}
-      >
-        {met && <span className="sr-only">Satisfied: </span>}
-        {status === "unknown" && <span className="text-muted-foreground">Check: </span>}
-        {node.raw}
-      </span>
+      </div>
     );
   }
 
-  if (isTextNode(node)) {
-    return <span className="text-sm italic text-muted-foreground">{node.text}</span>;
-  }
-
-  // Group node (and / or / nOf).
-  const status = evaluateReq(node, courses, weights);
-  const allLeaves = node.children.every(
+  const children = node.children.filter((child) => appliesTo(child, rule?.context.faculty));
+  if (!children.length) return null;
+  const allLeaves = children.every(
     (child) => isCourseNode(child) || isCreditsNode(child) || isTextNode(child),
   );
 
   return (
     <div className="space-y-1">
-      <GroupBadge label={groupLabel(node)} satisfied={status === "met"} />
-      {allLeaves ? (
-        <div className="flex flex-wrap items-center gap-1.5 pl-1">
-          {node.children.map((child, index) => (
-            <ReqNodeView
-              key={index}
-              node={child}
-              graph={graph}
-              onOpenCourse={onOpenCourse}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="ml-1 space-y-1.5 border-l border-border/70 pl-3">
-          {node.children.map((child, index) => (
-            <div key={index}>
-              <ReqNodeView node={child} graph={graph} onOpenCourse={onOpenCourse} />
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {audience && <strong className="text-xs">{audience}</strong>}
+        <span className={cn(
+          "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+          met ? SATISFIED_GROUP_CLASSES : "bg-muted text-muted-foreground",
+        )}>
+          {groupHeading(node)}
+        </span>
+        {status && <StatusBadge status={status} />}
+      </div>
+      <div className={allLeaves
+        ? "flex flex-wrap items-center gap-1.5 pl-1"
+        : "ml-1 space-y-1.5 border-l border-border/70 pl-3"}
+      >
+        {children.map((child, index) => (
+          <ReqNodeView key={index} node={child} rule={rule} {...links} />
+        ))}
+      </div>
     </div>
-  );
-}
-
-function GroupBadge({
-  label,
-  satisfied = false,
-}: {
-  label: string;
-  satisfied?: boolean;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-        satisfied
-          ? SATISFIED_GROUP_CLASSES
-          : "bg-muted text-muted-foreground",
-      )}
-    >
-      {label}
-    </span>
   );
 }
 
 export function CourseChip({
   code,
   minGrade,
+  rule,
+  status,
   graph,
   onOpenCourse,
 }: {
   code: string;
   minGrade?: number | undefined;
+  rule?: RuleCheck | undefined;
+  status?: EligibilityStatus | undefined;
   graph: RequisiteGraph | null;
   onOpenCourse: ((code: string) => void) | undefined;
 }) {
   const courses = useCompletedCoursesStore((state) => state.courses);
   const node = graph?.nodes.get(code);
   const inCatalog = node?.inCatalog ?? false;
-  const status = courseStatus(code, minGrade, courses);
+  const met = (status ?? courseStatus(code, minGrade, courses)) === "met";
+  const evidence = rule && status && courseEvidence(code, rule.context, status);
   const courseName = React.useMemo(() => {
     if (!node || node.offerings.length === 0) {
       return null;
@@ -274,6 +279,7 @@ export function CourseChip({
       {minGrade !== undefined && (
         <span className="font-normal opacity-80">{` ≥${minGrade}%`}</span>
       )}
+      {evidence && <span className="font-sans font-normal">{evidence}</span>}
     </>
   );
 
@@ -285,8 +291,8 @@ export function CourseChip({
             type="button"
             className={cn(
               badgeVariants({ variant: "secondary" }),
-              "cursor-pointer font-mono text-xs hover:bg-secondary/70 focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              status === "met" && SATISFIED_COURSE_CLASSES,
+              "cursor-pointer flex-wrap whitespace-normal font-mono text-xs hover:bg-secondary/70 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              met && SATISFIED_COURSE_CLASSES,
             )}
             onClick={() => onOpenCourse(code)}
           >
@@ -307,8 +313,8 @@ export function CourseChip({
         <span
           className={cn(
             badgeVariants({ variant: "outline" }),
-            "cursor-default border-dashed font-mono text-xs",
-            status === "met"
+            "cursor-default flex-wrap whitespace-normal border-dashed font-mono text-xs",
+            met
               ? SATISFIED_COURSE_CLASSES
               : "text-muted-foreground opacity-70",
           )}
@@ -317,7 +323,7 @@ export function CourseChip({
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs">
-        Not in this plan’s catalog
+        {inCatalog ? (courseName ?? code) : "Not in this plan’s catalog"}
       </TooltipContent>
     </Tooltip>
   );

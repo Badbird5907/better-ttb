@@ -150,7 +150,7 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
       const status = evaluateReq(node, projected, weights);
       // An incomplete transcript can hide an excess, but cannot undo a known excess.
       if (amount?.max !== undefined && !historyComplete) {
-        const earned = creditProgress(node.raw, Object.keys(projected), weights)?.earned;
+        const earned = creditProgress(node, Object.keys(projected), weights, undefined, projected)?.earned;
         if (earned != null && earned > amount.max) return result("missing", [node.raw]);
         return result("review", [`Confirm your completed credits to check the limit of ${amount.max} credits`]);
       }

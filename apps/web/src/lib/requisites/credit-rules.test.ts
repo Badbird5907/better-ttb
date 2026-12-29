@@ -1,6 +1,7 @@
 import { parseCompletionRequirements, type Course, type DegreeProgram } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
 
+import { checkCourse } from "@/components/course/rule-view";
 import { computeUnlockedCourses, summarizeRows } from "@/components/degree/path-utils";
 import { buildBreadthIndex } from "@/lib/degree/breadth";
 import { planningTerms, suggestCourses } from "@/lib/degree/suggestions";
@@ -510,14 +511,18 @@ describe("published credit values", () => {
   const graph = buildRequisiteGraph(courses);
 
   it("reach the path view's requirements and unlocked courses", () => {
+    const context = (codes: string) => ({
+      completed: completed(codes), historyComplete: true, permissions: new Set<string>(), planned: [],
+    });
     const unlocked = (codes: string) =>
-      computeUnlockedCourses(graph, "HIS101Y1", completed(codes)).find(({ code }) => code === "HIS238H1")?.status;
-    expect(unlocked("HIS101Y1 INT300H1")).toBe("blocked");
-    expect(unlocked("HIS101Y1 HIS102Y1")).toBe("ready");
+      computeUnlockedCourses(graph, "HIS101Y1", context(codes)).find(({ code }) => code === "HIS238H1")?.status;
+    expect(unlocked("HIS101Y1 INT300H1")).toBe("missing");
+    expect(unlocked("HIS101Y1 HIS102Y1")).toBe("met");
 
     const root = graph.nodes.get("HIS238H1")!.requisites.prereq!.root!;
     const rows = (isGroupNode(root) ? root.children : []).map((node, index) => ({ id: String(index), node }));
-    expect(summarizeRows(rows, completed("HIS101Y1 INT300H1"), weights).satisfied).toBe(1);
+    const check = checkCourse(courses[3]!, graph, context("HIS101Y1 INT300H1"));
+    expect(summarizeRows(rows, { ...check, kind: "prereq" }).satisfied).toBe(1);
   });
 
   it("hold back a suggestion until the credits are there", () => {

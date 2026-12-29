@@ -42,14 +42,14 @@ describe("corequisites in the course path", () => {
         "MAT130H1/ MAT135H1/ MAT136H1/ (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1, (CSC108H1/ equivalent programming experience)/ CSC110Y1/ CSC148H1 *Note: the corequisite may be completed either concurrently or in advance.",
     });
     expect(text).toContain(
-      "Take together: One of MAT130H1 MAT135H1 MAT136H1 All of MAT148H1 MAT149H1 MAT137Y1 All of MAT158H1 MAT159H1 MAT157Y1 One of CSC108H1 equivalent programming experience unverified CSC110Y1 CSC148H1",
+      "Complete beforehand or take together One of MAT130H1 MAT135H1 MAT136H1 All of MAT148H1 MAT149H1 MAT137Y1 All of MAT158H1 MAT159H1 MAT157Y1 One of CSC108H1 equivalent programming experience unverified CSC110Y1 CSC148H1",
     );
     expect(text).toContain("the corequisite may be completed either concurrently or in advance");
   });
 
   it("lists corequisites that are all needed without a choice", () => {
     const text = readView("DRM403Y1", { coreq: "DRM400H1, DRM413H1" });
-    expect(text).toContain("Take together: DRM400H1 DRM413H1");
+    expect(text).toContain("Complete beforehand or take together DRM400H1 DRM413H1");
     expect(text).not.toContain("One of");
   });
 
@@ -60,21 +60,21 @@ describe("corequisites in the course path", () => {
   ])("does not ask to take the recommended corequisites of %s", (code, coreq) => {
     const text = readView(code, { coreq });
     expect(text).toContain(coreq);
-    expect(text).not.toContain("Take together");
+    expect(text).not.toContain("Complete beforehand or take together");
   });
 
   it("names MAT157H5's corequisite beside the term it is recommended in", () => {
     const text = readView("MAT157H5", {
       coreq: "MAT102H5 (strongly recommended in the Fall term for students taking MAT157H5 in their first year).",
     });
-    expect(text).toContain("Take together: MAT102H5");
+    expect(text).toContain("Complete beforehand or take together MAT102H5");
     expect(text).toContain("strongly recommended in the Fall term");
   });
 
   it("shows PHL233H1's choice of subjects as one amount", () => {
     const coreq = "1.0 credit in Mathematics, Physics, Chemistry, Engineering, or Computer Science";
     const text = readView("PHL233H1", { coreq });
-    expect(text).toContain(`Take together: ${coreq}`);
+    expect(text).toContain(`Complete beforehand or take together ${coreq}`);
     expect(text).not.toContain("One of");
   });
 });
@@ -85,10 +85,10 @@ describe("the header of the course path", () => {
       prereq:
         "Prerequisite for CLA students: (CLA231H5 or CLA233H5) and for RLG students: any pertinent RLG course at the 200+ level.",
     });
-    expect(text).not.toContain("No prerequisites");
-    expect(text).toContain("Prerequisites need review");
+    expect(text).not.toContain("Prerequisites None listed");
+    expect(text).toContain("Prerequisites Needs review");
     expect(text).toContain("CLA231H5");
-    expect(readView("CSC108H1", {})).toContain("No prerequisites");
+    expect(readView("CSC108H1", {})).toContain("Prerequisites None listed");
   });
 });
 
