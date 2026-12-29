@@ -31,7 +31,7 @@ export type Statement =
   /** Something everyone needs that the app cannot check. */
   | { kind: "condition"; text: string }
   /** Another way in that the app cannot check. */
-  | { kind: "alternative"; text: string }
+  | { kind: "alternative"; text: string; courses?: string }
   /** `code` is not needed after any of `after`, or not accepted at all. */
   | { kind: "dropped"; code: string; after: string[]; text: string }
   | { kind: "note"; text: string };
@@ -118,12 +118,34 @@ const RECOMMENDED_PREPARATION = new RegExp(
 
 /** Advice may be the entire recommended preparation, but never a mandatory rule. */
 function standaloneAdvice(line: string, kind: RequisiteKind | undefined): Statement[] | null {
+  if (kind === "recprep") {
+    const note: Statement = { kind: "note", text: line };
+    const conditional = line.match(new RegExp(
+      `^(If (?:using|students use) ${CODE} to (?:meet|satisfy) (?:the )?(?:pre|co)requisites?), (?:enrolling and )?completing (${CODE}) as well is (?:strongly )?recommended\\.?$`, "i",
+    ));
+    if (conditional) return [{ kind: "onlyFor", audience: conditional[1]!, text: conditional[2]! }, note];
+    const course = line.match(new RegExp(`^(${CODE_LIST}) (?:- |The )[A-Z][a-zA-Z &:-]+\\.?$`)) ??
+      line.match(new RegExp(`^(${CODE}) (?:is a recommended complement to|provides useful background for work in) ${CODE}\\b`)) ??
+      line.match(new RegExp(`^Students are encouraged to take (${CODE_LIST}) concurrently or prior to undertaking this course\\.?$`, "i"));
+    if (course) return [{ kind: "rule", text: course[1]! }, note];
+    const helpful = line.match(/^(.+? credits? .+)[,;] (.+ would be (?:particularly useful|ideal))\.?$/i);
+    if (helpful && startsRule(helpful[1]!)) return [{ kind: "rule", text: helpful[1]! }, note];
+  }
   const advice = line.replace(/^open to all students, but the completion of /i, "The completion of ");
-  const courses = advice.match(RECOMMENDED_BEFORE)?.[1] ?? advice.match(RECOMMENDED_PREPARATION)?.[1] ??
+  const courses = advice.replace(/ \([A-Z][a-zA-Z ]+: [a-zA-Z ]+\)(?= before taking this course)/, "").match(RECOMMENDED_BEFORE)?.[1] ?? advice.match(RECOMMENDED_PREPARATION)?.[1] ??
     advice.match(/^the completion of ([^.;]+) (?:is|are) recommended but not required\.?$/i)?.[1];
   if (!courses || !HAS_COURSE.test(courses) || !startsRule(courses)) return null;
   const note: Statement = { kind: "note", text: advice };
   return kind === "prereq" || kind === "coreq" ? [note] : [{ kind: "rule", text: courses }, note];
+}
+
+/** A campus-specific exception still requires the courses printed in the note. */
+function campusAlternative(sentence: string): Statement | null {
+  const route = sentence.match(/^(UTM|UTSC|UTSG) students who have completed (.+) will be permitted to enrol\b/i);
+  if (!route) return null;
+  const courses = route[2]!.replace(new RegExp(` \\(exclusion to ${CODE}\\)`, "gi"), "");
+  if (!new RegExp(`^${CODE}(?: (?:and|&) ${CODE})+$`).test(courses)) return null;
+  return { kind: "alternative", courses, text: `Only for ${route[1]} students` };
 }
 
 export function readStatements(lines: readonly string[], source?: RequisiteKind): Statement[] {
@@ -152,7 +174,9 @@ export function readStatements(lines: readonly string[], source?: RequisiteKind)
     if (note) {
       statements.push({ kind: "note", text: note[2]!.replace(/\.\s*$/, "") });
       for (const sentence of splitSentences(note[2]!)) {
-        if (ANOTHER_WAY_IN.test(sentence)) statements.push({ kind: "alternative", text: sentence });
+        const campus = campusAlternative(sentence.replace(NOTE, "").trim());
+        if (campus) statements.push(campus);
+        else if (ANOTHER_WAY_IN.test(sentence)) statements.push({ kind: "alternative", text: sentence });
         else statements.push(...courseNotes(sentence.replace(NOTE, "").trim()));
       }
     }
@@ -387,6 +411,18 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
   const heading = raw.replace(HEADING, "").trim();
   const text = kind === "recprep" ? withoutRecommendedWord(heading) : heading;
 
+  if (/^priority enrol+ment will be given to\b/i.test(text) || /\bneed to email\b.*in order to enrol\b/i.test(text)) {
+    return [{ kind: "note", text }];
+  }
+  const standing = text.match(/^(Available to students in their \w+ year of study) \(who have completed (.+ credits)\)/i);
+  if (standing) return [{ kind: "rule", text: standing[2]! }, { kind: "condition", text: standing[1]! }];
+  const purpose = text.match(/^(.+ credits? .+ level),? to be eligible for \d00-level [\w ]+\.?$/i);
+  if (purpose) return [{ kind: "rule", text: purpose[1]! }, { kind: "note", text }];
+  const native = text.match(new RegExp(`^(.+?), (${CODE_LIST}) for (non-native speakers of [a-z ]+); (.+)$`, "i"));
+  if (native) return [
+    { kind: "condition", text: native[1]! }, { kind: "onlyFor", audience: native[3]!, text: native[2]! },
+    { kind: "condition", text: native[4]! },
+  ];
   if (NO_REQUIREMENT.test(text)) {
     // "Open to all students, but the completion of EDS100H5 is recommended"
     const rest = text.replace(NO_REQUIREMENT, "").trim().replace(/^but\s+([a-z])/i, (_but, first: string) => first.toUpperCase());
@@ -436,7 +472,7 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
 /** "Students must be in the final year of the Major in Ethics, Society, and Law." */
 function isPlainSentence(text: string, kind: RequisiteKind): boolean {
   if (kind === "recprep" && HAS_COURSE.test(text)) return talksAboutCourses(text);
-  return TALKS_ABOUT.test(text) && !HAS_COURSE.test(text) && !/;|\d\s*credits?\b/i.test(text);
+  return TALKS_ABOUT.test(text) && !HAS_COURSE.test(text) && !/;|\d\s*(?:full )?credits?\b/i.test(text);
 }
 
 function coursesDropped(text: string): Statement | null {
@@ -484,6 +520,7 @@ function withoutRecommendations(text: string): { rest: string; advice: string[] 
 function withoutRecommendedWord(text: string): string {
   const adverb = "(?:(?:strongly|highly)\\s+)?";
   return text
+    .replace(/^(?:Preferably|Usually) /i, "")
     .replace(new RegExp(`\\(\\s*${adverb}recommended\\s*\\)`, "gi"), "")
     .replace(
       new RegExp(`^${adverb}recommended(?:\\s+(?:courses|preparation|(?:pre|co)-?requisites?))?(?:\\s*:|\\s+(?:is|are))\\s*`, "i"),

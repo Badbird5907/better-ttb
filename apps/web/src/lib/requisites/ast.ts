@@ -4,8 +4,12 @@ import { formatCredits } from "@/lib/credits";
 export interface CreditsNode {
   type: "credits";
   raw: string;
+  /** The host campus for subject and distribution minima. */
+  campus?: string;
   /** Set for "3.0 credits in PHL, including ...". What stands beside it is part of the total. */
   includes?: true;
+  /** A following list explicitly identifies courses in this field. */
+  includedCodes?: string[];
   /** Rules beside it whose courses do not clearly count here again. */
   besides?: ReqNode[];
 }
@@ -50,6 +54,10 @@ export interface RequisiteContext {
   courseCode?: string | undefined;
   /** Some courses put an explicit prerequisite exemption in the corequisite field. */
   corequisitesText?: string | null | undefined;
+  /** To compare an additional corequisite or recommendation with the prerequisite. */
+  prerequisitesText?: string | null | undefined;
+  /** Only offered codes can disambiguate a printed abbreviation. */
+  catalogue?: { has(code: string): boolean } | undefined;
   /** "Recommended" only states a rule in recommended preparation. */
   kind?: RequisiteKind | undefined;
 }

@@ -65,13 +65,13 @@ function matchesCategory(course: Course, categories: readonly string[]): boolean
   if (categories.includes("SSc")) {
     const distribution = course.cmCourseInfo?.distributionRequirements ?? [];
     if (course.code.endsWith("5") && distribution.length) {
-      if (distribution.includes("Social Science")) return true;
+      if (distribution.includes("Social Science") || (categories.includes("Hum") && distribution.includes("Humanities"))) return true;
       if (distribution.some((name) => ["Humanities", "Science", "None"].includes(name))) return false;
     }
     for (const { org, breadthTypes } of course.breadths ?? []) {
       if (!org || typeof org !== "object" || !("code" in org) || org.code !== "ERIN" || !Array.isArray(breadthTypes)) continue;
       const codes = breadthTypes.map((type) => type?.code);
-      if (codes.includes("SSc")) return true;
+      if (codes.some((code) => categories.includes(code))) return true;
       if (codes.includes("Hum") || codes.includes("Sci")) return false;
     }
     return undefined;
@@ -166,14 +166,15 @@ export function buildRequisiteGraph(
     const node = ensureNode(code);
     node.offerings = offerings;
     node.inCatalog = true;
+    const context = { courseCode: code, catalogue: offeringsByCode, prerequisitesText: info?.prerequisitesText };
     node.requisites = {
       prereq: parseRequisite(info?.prerequisitesText, {
-        courseCode: code,
+        ...context,
         kind: "prereq",
         corequisitesText: info?.corequisitesText,
       }),
-      coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
-      recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
+      coreq: parseRequisite(info?.corequisitesText, { ...context, kind: "coreq" }),
+      recprep: parseRequisite(info?.recommendedPreparation, { ...context, kind: "recprep" }),
     };
     node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name, resolveStem });
     for (const { studyCap } of node.exclusions) {

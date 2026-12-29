@@ -320,6 +320,7 @@ export function CourseDetailBody({
           title="Corequisites"
           html={info?.corequisitesText ?? null}
           courseCode={course.code}
+          prerequisitesText={info?.prerequisitesText}
           kind="coreq"
           graph={graph}
           onOpenCourse={onOpenCourse}
@@ -335,6 +336,7 @@ export function CourseDetailBody({
           title="Recommended preparation"
           html={info?.recommendedPreparation ?? null}
           courseCode={course.code}
+          prerequisitesText={info?.prerequisitesText}
           kind="recprep"
           graph={graph}
           onOpenCourse={onOpenCourse}

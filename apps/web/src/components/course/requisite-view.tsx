@@ -30,6 +30,7 @@ interface RequisiteViewProps {
   /** The course the text belongs to, and which of its requisites this is. */
   courseCode?: RequisiteContext["courseCode"];
   kind?: RequisiteContext["kind"];
+  prerequisitesText?: RequisiteContext["prerequisitesText"];
   corequisitesText?: RequisiteContext["corequisitesText"];
   graph: RequisiteGraph | null;
   onOpenCourse?: ((code: string) => void) | undefined;
@@ -40,13 +41,17 @@ export function RequisiteView({
   html,
   courseCode,
   kind,
+  prerequisitesText,
   corequisitesText,
   graph,
   onOpenCourse,
 }: RequisiteViewProps) {
   const parsed = React.useMemo(
-    () => parseRequisite(html, { courseCode, kind, corequisitesText }),
-    [html, courseCode, kind, corequisitesText],
+    () => parseRequisite(html, {
+      courseCode, kind, corequisitesText, prerequisitesText,
+      catalogue: graph ? { has: (code) => graph.nodes.get(code)?.inCatalog === true } : undefined,
+    }),
+    [html, courseCode, kind, corequisitesText, prerequisitesText, graph],
   );
   const hasNothing = parsed.root === null && parsed.notes.length === 0;
 
@@ -166,7 +171,8 @@ export function ReqNodeView({
   const weights = graph ? creditWeights(graph) : undefined;
 
   if (isCreditsNode(node)) {
-    const met = evaluateReq(node, courses, weights) === "met";
+    const status = evaluateReq(node, courses, weights);
+    const met = status === "met";
     return (
       <span
         className={cn(
@@ -176,6 +182,7 @@ export function ReqNodeView({
         )}
       >
         {met && <span className="sr-only">Satisfied: </span>}
+        {status === "unknown" && <span className="text-muted-foreground">Check: </span>}
         {node.raw}
       </span>
     );

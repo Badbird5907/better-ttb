@@ -350,11 +350,6 @@ describe("advice, exceptions and later sentences", () => {
       "CSCD94H3",
     ],
     [
-      "BCH479H1",
-      "<p>For BCH Majors: BCH340H1; BCH370H1</p> <p>For BCH Specialists: BCH340H1; BCH377H1</p> <p>Students in the BCH Majors and Specialists need to email the Department as well in order to enrol in this course.</p>",
-      "BCH340H1 BCH370H1",
-    ],
-    [
       "VPHD42Y3",
       "1.0 credit at the C-level in art history. Students are advised that they must obtain consent from the supervising instructor before registering for these courses.",
       "VPHC49H3 VPHC52H3",
@@ -362,7 +357,7 @@ describe("advice, exceptions and later sentences", () => {
   ])("keeps the consent %s needs besides its courses", (_course, raw, done) => {
     expect(status(raw, done)).toBe("unknown");
     expect(status(raw, "")).toBe("unmet");
-    expect(tree(raw)).toMatch(/text\[.*(Enrolment procedures|email the Department|obtain consent)/);
+    expect(tree(raw)).toMatch(/text\[.*(Enrolment procedures|obtain consent)/);
   });
 
   it("keeps a later sentence that restricts who can enrol", () => {

@@ -14,10 +14,10 @@ import {
   type RequisiteContext,
 } from "./ast";
 import { CODE } from "./codes";
-import { canEvaluateCredits, INCLUDING, rulesBeside, rulesUsingCredits } from "./credits";
-import { EQUIVALENT, withoutUnaskedCourses } from "./patterns";
+import { canEvaluateCredits, INCLUDING, isAdditional, rulesBeside, rulesUsingCredits } from "./credits";
+import { EQUIVALENT, REQUIREMENT_CODE, withoutUnaskedCourses } from "./patterns";
 import { prerequisiteExemptions, readStatements, type Statement } from "./statements";
-import { completeCampusDigits, htmlToLines, regroupBrackets } from "./text";
+import { completeCampusDigits, htmlToLines, regroupBrackets, resolveAbbreviations } from "./text";
 import { tokenize, type Token } from "./tokens";
 
 const cache = new Map<string, ParsedRequisite>();
@@ -26,14 +26,21 @@ export function parseRequisite(
   html: string | null | undefined,
   context: RequisiteContext = {},
 ): ParsedRequisite {
-  const key = [html ?? "\u0000__nullish__", context.kind, context.courseCode, context.corequisitesText].join("\u0000");
+  // Cache the resolved wording, never the first catalogue's guess for a short code.
+  const resolved = html && resolveAbbreviations(html, context);
+  const additional = context.kind !== "prereq" && /\badditional\b/i.test(html ?? "");
+  const prior = additional && context.prerequisitesText ? resolveAbbreviations(context.prerequisitesText, context) : null;
+  const key = [
+    resolved ?? "\u0000__nullish__", context.kind, context.courseCode, context.corequisitesText, prior, !!context.catalogue,
+  ].join("\u0000");
   const cached = cache.get(key);
 
   if (cached) {
     return cached;
   }
 
-  const result = computeParsedRequisite(html, context);
+  const prerequisite = prior ? parseRequisite(prior, { ...context, kind: "prereq" }).root : null;
+  const result = computeParsedRequisite(resolved, context, prerequisite);
   cache.set(key, result);
   return result;
 }
@@ -41,8 +48,10 @@ export function parseRequisite(
 function computeParsedRequisite(
   html: string | null | undefined,
   context: RequisiteContext,
+  prerequisite: ReqNode | null,
 ): ParsedRequisite {
-  const lines = completeCampusDigits(htmlToLines(html, true).join("\n")).split("\n").filter(Boolean);
+  const plain = htmlToLines(html, true).join("\n");
+  const lines = (context.catalogue ? plain : completeCampusDigits(plain)).split("\n").filter(Boolean);
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
@@ -57,7 +66,9 @@ function computeParsedRequisite(
     const ruleCodes = scanCourseCodes(withoutUnaskedCourses(asked.join(" "))).filter((code) => !dropped.includes(code));
     const requirement = combineStatements(statements);
     const own = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
-    const root = own && withRulesBeside(own);
+    const campuses = new Set(courseCodes.filter((code) => /[135]$/.test(code)).map((code) => code.slice(-1)));
+    const campus = context.courseCode?.at(-1) ?? (campuses.size === 1 ? campuses.values().next().value : undefined);
+    const root = own && withRulesBeside(own, campus, [], prerequisite);
     // Notes that name courses but no rule may still hide one.
     const onlyNotes = statements.every((statement) => statement.kind === "note");
     const confidence =
@@ -86,7 +97,7 @@ export function extractCourseCodes(html: string | null | undefined): string[] {
 }
 
 function scanCourseCodes(text: string): string[] {
-  return [...new Set(text.match(new RegExp(CODE, "g")))];
+  return [...new Set(text.match(new RegExp(REQUIREMENT_CODE, "g")))];
 }
 
 // ---------------------------------------------------------------------------
@@ -96,6 +107,7 @@ function scanCourseCodes(text: string): string[] {
 /** The wording that names courses to take, including typical preparation subject to approval. */
 function askedFor(statement: Statement, kind: RequisiteContext["kind"]): string {
   if (statement.kind === "none") return "";
+  if (statement.kind === "alternative" && statement.courses) return statement.courses;
   if (statement.kind !== "note") return statement.text;
   // Link the usual courses without treating examples as mandatory.
   if (/^typically,? this will require\b.*\bcourses such as\b/i.test(statement.text)) return statement.text;
@@ -153,7 +165,8 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
     ]);
   }
 
-  root = joinNodes("or", [...(root ? [root] : []), ...of("alternative").map(text)]);
+  root = joinNodes("or", [...(root ? [root] : []), ...of("alternative").map((route): ReqNode =>
+    route.courses ? { type: "and", children: [parseRule(route.courses), text(route)] } : text(route))]);
   root = joinNodes("and", [
     ...(root ? [root] : []),
     ...of("onlyFor").map((statement) => onlyFor(statement.audience, statement.text)),
@@ -241,21 +254,36 @@ function withoutCourse(root: ReqNode | null, code: string): ReqNode | null {
  * Tells each credit amount which rules it has to share courses with. In
  * "LIN101H1, and 1.0 credit in LIN" the LIN101H1 may not count twice.
  */
-function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqNode {
+function withRulesBeside(
+  node: ReqNode,
+  campus: string | undefined,
+  siblings: readonly ReqNode[],
+  prerequisite: ReqNode | null,
+): ReqNode {
   if (node.type === "credits") {
+    if (campus) node = { ...node, campus };
+    if (node.includes && siblings.length === 1 && siblings[0]?.type === "nOf" && siblings[0].credits) {
+      node = { ...node, includedCodes: collectCourseCodes(siblings[0]) };
+    }
     const besides = rulesUsingCredits(node, siblings);
+    if (!besides.length && prerequisite && isAdditional(node)) besides.push(prerequisite);
     return besides.length > 0 ? { ...node, besides } : node;
   }
   if (node.type === "nOf" && node.additional) {
     const besides = rulesBeside(siblings);
+    if (!besides.length && prerequisite) besides.push(prerequisite);
     return besides.length > 0 ? { ...node, besides } : node;
   }
   if (!isGroupNode(node)) return node;
 
-  const children = node.children.map((child) =>
+  // Sibling references are also evaluated when setting courses aside.
+  const others = node.children.map((child) => child.type === "credits" && campus ? { ...child, campus } : child);
+  const children = others.map((child) =>
     withRulesBeside(
       child,
-      node.type === "and" ? [...siblings, ...node.children.filter((other) => other !== child)] : siblings,
+      campus,
+      node.type === "and" ? [...siblings, ...others.filter((other) => other !== child)] : siblings,
+      prerequisite,
     ),
   );
   return { ...node, children };
@@ -639,6 +667,18 @@ function isProse(option: ReqNode[]): boolean {
 // Post-processing
 // ---------------------------------------------------------------------------
 
+/** One from a short list and one from a larger list containing it need two distinct picks. */
+function separateSelections(children: ReqNode[]): ReqNode | null {
+  if (children.length !== 2 || !children.every((node) =>
+    node.type === "nOf" && node.n === 1 && !node.credits && node.children.length > 1 &&
+    node.children.every((child) => child.type === "course" && child.minGrade === undefined)
+  )) return null;
+  const [short, long] = children.slice().sort((a, b) => collectCourseCodes(a).length - collectCourseCodes(b).length);
+  const codes = new Set(collectCourseCodes(long!));
+  if (long?.type !== "nOf" || !short || !collectCourseCodes(short).every((code) => codes.has(code))) return null;
+  return { type: "and", children: [short, { ...long, n: 2 }] };
+}
+
 function normalizeRoot(root: ReqNode): ReqNode | null {
   const node = normalize(root);
   return isTextNode(node) && node.text.trim() === "" ? null : node;
@@ -672,6 +712,8 @@ function normalize(node: ReqNode): ReqNode {
 
   if (node.type === "and") {
     if (node.label !== undefined) return { ...node, children };
+    const selections = separateSelections(children);
+    if (selections) return selections;
     const pair = withPairAverage(children);
     if (pair) return pair;
   }

@@ -209,7 +209,7 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   // a condition in prose and anything after prose also apply on their own.
   // "Plus" always adds to the option it follows.
   const adds = readable && /^(?:plus|\+)/i.test(join[1]!);
-  const applyAlone = !readable || left?.kind === "text" || matchCredits(following) !== null || opensWithTotal(tokens);
+  const applyAlone = (left?.kind === "rparen" && /^one of [([]/i.test(following)) || !readable || left?.kind === "text" || matchCredits(following) !== null || opensWithTotal(tokens);
   if (!adds && (separator || applyAlone)) {
     if (separator) tokens.pop();
     tokens.push({ kind: "op", value: ";" });
@@ -248,6 +248,15 @@ function consumeAlternative(following: string, separator: ";" | "," | null, toke
   return length;
 }
 
+/** A comma inside a program name or a list of examples is not an AND. */
+function continuesName(before: string, next: string): boolean {
+  if (/^(?:e\.g\.|such as\b)/i.test(next) || /\b(?:such as|e\.g\.)(?: |$)/i.test(before)) return true;
+  if (/\b(?:application|approval|permission|consent)\b/i.test(next.split(",")[0]!)) return false;
+  if (!/^(?:(?:or|and) (?:the )?)?[A-Z][a-z]/.test(next)) return false;
+  return /\b(?:enrol+ment|registration|restricted to students|major|specialist|centre for|department of)\b/i.test(before) ||
+    /\barea of focus\b/i.test(next);
+}
+
 /**
  * Where a stretch of prose ends. Ordinary prose stops at the next separator or
  * readable rule. An alternative also names courses without requiring them
@@ -276,7 +285,8 @@ function proseEnd(text: string, alternative: boolean): number {
       // "enrolled in one of the following programs: A; B; C" and "registered in
       // ASMAJ0365, ASSPE0365" are each one condition.
       const next = text.slice(i + 1).trimStart();
-      const continuesList = /:\s/.test(text.slice(0, i)) || PROGRAM_CODE.test(next);
+      const before = text.slice(0, i);
+      const continuesList = /:\s/.test(before) || PROGRAM_CODE.test(next) || (ch === "," && continuesName(before, next));
       if (!continuesList || startsRule(next)) return i;
     } else if (ch === "/") {
       if (startsRequirement(text.slice(i + 1).trimStart())) return i;
@@ -340,7 +350,19 @@ function applySubjects(tokens: Token[]): Token[] {
 
   tokens.forEach((total, index) => {
     // The brackets open after the comma that stands for "including".
-    if (total.kind !== "credits" || !total.includes || tokens[index + 2]?.kind !== "lparen") return;
+    if (total.kind !== "credits" || !total.includes) return;
+    // In "A or B-level ... including 1.0 in X or 1.0 in Y", both
+    // alternatives must be at the stated level.
+    const levels = total.raw.match(/\bat the ([A-D](?:-? or [A-D])?-level)\b/);
+    if (levels && tokens[index + 2]?.kind === "credits") {
+      for (let i = index + 2; i < tokens.length; i += 2) {
+        const token = tokens[i];
+        if (token?.kind !== "credits" || /level/i.test(token.raw)) break;
+        result[i] = { ...token, raw: `${token.raw} at the ${levels[1]}` };
+        if (tokens[i + 1]?.kind !== "or") break;
+      }
+    }
+    if (tokens[index + 2]?.kind !== "lparen") return;
     for (let i = index + 2, depth = 0; i < tokens.length; i += 1) {
       const token = result[i]!;
       if (token.kind === "lparen") depth += 1;
@@ -399,6 +421,7 @@ function creditProseEnd(text: string, start: number): number {
     } else if (depth > 0) {
       continue;
     } else if (ch === ";" || ch === ",") {
+      if (ch === "," && continuesName(text.slice(0, i), text.slice(i + 1).trimStart())) continue;
       return i;
     } else if (ch === "/") {
       // "BR= 1/ BR= 2" and "Major/Major Co-op" are one condition.

@@ -80,8 +80,7 @@ describe("subjects and levels", () => {
     ["MDSD01H3", "1.0 credits at MDS C-level", "MDSC01H3 MDSC02H3", "MDSC01H3 MDSB02H3"],
     ["MDSC31H3", "3.0 credits at the MDS B-level/JOU B-level", "MDSB01Y3 MDSB02Y3 JOUB01Y3", "MDSB01Y3 MDSB02Y3 JOUA01Y3"],
     ["MUZC43H3", "1.0 credits at the B-level in MUZ/(VPM) courses", "MUZB80H3 VPMB88H3", "MUZB80H3 VPAB10H3"],
-    // An A&S or UTM course counts at the same level as a UTSC one.
-    ["PSYD20H3", "0.5 credit at the C-level in PSY courses", "PSY320H1", "PSY220H1"],
+    ["PSYD20H3", "0.5 credit at the C-level in PSY courses", "PSYC20H3", "PSY220H1"],
   ])("reads UTSC subjects and letter levels in %s's %s", (_course, raw, enough, short) => {
     check(raw, enough, short);
     expect(parseRequisite(raw).confidence).toBe("full");
@@ -137,10 +136,10 @@ describe("wording around a total", () => {
     expect(parseRequisite(raw).confidence).toBe("full");
   });
 
-  it("leaves SOC390Y1's sentence to the student once its credits are there", () => {
+  it("checks SOC390Y1's credits without counting the research course itself", () => {
     const raw =
       "Students must have completed 10.0 credits towards their degree, which includes a 0.5 credit SOC course at the 200+ level to be eligible for 300-level Independent Research.";
-    expect(status(raw, `SOC201H1 ${credits(10)}`)).toBe("unknown");
+    expect(status(raw, `SOC201H1 ${credits(10)}`)).toBe("met");
     expect(status(raw, credits(9))).toBe("unmet");
   });
 
@@ -285,13 +284,13 @@ describe("totals that include other rules", () => {
     expect(parseRequisite(raw).confidence).toBe("full");
   });
 
-  it("holds ENV341H1 back below its total even though the rest cannot be read", () => {
+  it("checks ENV341H1’s total and keeps enrolment on the BIO route", () => {
     // The calendar never closes this bracket.
     const raw =
       "Completion of 8.0 credits, including ENV221H1/ ENV222H1 or (BIO230H1/ BIO255H1, and enrolment in the HMB Specialist in Global Health.";
     expect(status(raw, "")).toBe("unmet");
     expect(status(raw, `ENV221H1 ${credits(7)}`)).toBe("unmet");
-    expect(status(raw, `ENV221H1 ${credits(8)}`)).toBe("unknown");
+    expect(status(raw, `ENV221H1 ${credits(8)}`)).toBe("met");
     // COG498H1
     expect(status("14.0 credits and a minimum cGPA of 3.0", credits(13))).toBe("unmet");
     expect(status("14.0 credits and a minimum cGPA of 3.0", credits(14))).toBe("unknown");

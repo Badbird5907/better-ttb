@@ -1,5 +1,6 @@
 import { courseCreditWeight, courseSubject } from "@better-ttb/shared";
 
+import type { RequisiteContext } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
 import { EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
 
@@ -54,7 +55,7 @@ function repairTypos(line: string): string {
       .replace(new RegExp(`\\b(in|of|and|or)(?=${CODE})`, "g"), "$1 ")
       .replace(/([)\]])(and|or)(?=[\s([A-Z])/g, "$1 $2 ")
       // CHM361H5(UTM) and FOR425H1 (APSC), which say again where a course is from
-      .replace(new RegExp(`(${CODE})\\s?\\((?:UTM|UTSC|UTSG|APSC)\\)`, "g"), "$1")
+      .replace(new RegExp(`(${CODE})\\s?(?:\\((?:UTM|UTSC|UTSG|APSC)\\)|\\[(?:UTM|UTSC|UTSG|APSC)\\])`, "g"), "$1")
       // "1.0 VCCcredit" and "300//400 level"
       .replace(/\b([A-Z]{3})(?=credits?\b)/g, "$1 ")
       .replace(/\/\/(?=\d)/g, "/")
@@ -67,12 +68,29 @@ function repairTypos(line: string): string {
   );
 }
 
+/** Resolve a short code only when the campus catalogue settles both suffixes. */
+export function resolveAbbreviations(text: string, { courseCode, catalogue }: RequisiteContext): string {
+  if (!catalogue) return text;
+  return text.replace(/\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]?\b(?!-)/g, (short, at: number) => {
+    if (mentionedOnly(text, short, at)) return short;
+    const campus = courseCode?.at(-1);
+    const campuses = campus ? [campus] : ["1", "3", "5"];
+    const stems = /[HY]$/.test(short) ? [short] : [short + "H", short + "Y"];
+    const matches = campuses.flatMap((digit) => stems.map((stem) => stem + digit)).filter((code) => catalogue.has(code));
+    return matches.length === 1 ? matches[0]! : short;
+  });
+}
+
 const SHORT_CODE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
 // "PHY136H will not be accepted", "MAT223H and MAT224H are recommended"
 const SENTENCE_ABOUT = new RegExp(
   `^(?:(?:\\s*[,/]\\s*|\\s+)(?:(?:and|or)\\s+)?(?:${CODE_LIST}|${SHORT_CODE.source}))*\\s+(?:will|is|are|cannot|recommended)\\b`,
   "i",
 );
+
+function mentionedOnly(text: string, code: string, at: number): boolean {
+  return /\bnot\b[^.;\n]*$|\bas\s+$/i.test(text.slice(0, at)) || SENTENCE_ABOUT.test(text.slice(at + code.length));
+}
 
 /**
  * Completes codes printed without their campus digit ("PSY325H"). The other
@@ -86,8 +104,7 @@ export function completeCampusDigits(text: string): string {
 
   return text.replace(SHORT_CODE, (code, at: number) => {
     // "Not ENG100H" and "in the same term as ECE361H" ask for nothing.
-    const isMentioned = /\bnot\b[^.;\n]*$|\bas\s+$/i.test(text.slice(0, at)) || SENTENCE_ABOUT.test(text.slice(at + code.length));
-    if (isMentioned) return code;
+    if (mentionedOnly(text, code, at)) return code;
     if (/^[A-Z]{3}[A-D]/.test(code)) return `${code}3`;
 
     const sameSubject = codes.filter((other) => courseSubject(other) === courseSubject(code));
@@ -110,6 +127,24 @@ const FINAL_CHOICE = new RegExp(
 const CONCURRENT_GROUP = new RegExp(`\\[(${CODE_LIST} as co-?requisites? with permission)\\]`, "gi");
 const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken )?concurrently)\\.?$`, "gi");
 
+/** Expand omitted units and shared qualifiers before splitting alternatives. */
+function expandCreditUnits(text: string): string {
+  return text
+    .replace(/\bcredtis\b/gi, "credits")
+    .replace(/\b(\d+\.\d+) including\b/gi, "$1 credits including")
+    .replace(/\b([A-Z]{3}) (\d00-level) or \1 (\d00-level) course\b/g, "$1 $2 or $3 course")
+    .replace(/\b(\d00-level course in [A-Z]{3}) or equivalent\b/g, "one $1 or equivalent")
+    .replace(/^Coursework in ([A-Z]{3}) at the (\d00 level or higher)\b/i, "one $2 $1 course")
+    .replace(/\bincluding (first[ -]year [a-z]+ and\/or [a-z]+)\.?$/i, "including one $1 course")
+    .replace(/(\d+(?:\.\d+)? full credits? in [a-z ]+), one of which must be at the ([A-D]-level)/gi,
+      "$1, including 1.0 credit at the $2")
+    // "0.5 credit in X and 0.5 credit in Y, one of which..." applies to either half.
+    .replace(/((0\.5 credit) in [a-z ]+ and \2 in [a-z ]+), one of which must be at the ([A-D]-level)/gi,
+      "$1; $2 at the $3")
+    .replace(/selected from first-year course offerings in the sciences \((\d\.\d credit) must be a ([A-Z, or]+) course\)/g,
+      "in first-year sciences, including $1 in $2");
+}
+
 /**
  * Rewrites bracket shorthand into the plain list form the parser reads:
  * alternatives in brackets, renamed courses, and a slash or bracket that the
@@ -117,7 +152,9 @@ const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken
  */
 export function regroupBrackets(text: string): string {
   return (
-    separateFullYear(groupNumberedOptions(repairOptions(text))).replace(FINAL_CHOICE, "$1, $2")
+    separateFullYear(groupNumberedOptions(repairOptions(expandCreditUnits(text)))).replace(FINAL_CHOICE, "$1, $2")
+      // An equivalent is a substitute for the preceding course.
+      .replace(new RegExp(`(${CODE}) equivalent(?= and )`, "g"), "$1/ equivalent")
       .replace(CONCURRENT_GROUP, (_group, body: string) => `[${protectProse(body)}]`)
       .replace(CONCURRENT_LIST, (_list, join: string, body: string) => join + protectProse(body))
       // "LIN104H5 (formerly LIN208H5)": either code counts
@@ -135,6 +172,8 @@ export function regroupBrackets(text: string): string {
       .replace(/\b([A-Z]{3}([A-D]\d{2}[HY]3)),\s*\(([A-Z]{3}\2)\)/g, "$1/ $3")
   );
 }
+
+const COURSE_PAIR_WITH_ENROLMENT = new RegExp(`^${CODE} */ *${CODE}, and enrolment in `, "i");
 
 /** Recover a single stray bracket only where the surrounding options show the grouping. */
 function repairOptions(text: string): string {
@@ -171,6 +210,12 @@ function repairOptions(text: string): string {
     if (at === 0 && /^\[enrolment\b/i.test(text) && next > 0) {
       return `${text.slice(0, next)}]${text.slice(next)}`;
     }
+    // A final credit minimum or enrolment route missing just its closing mark.
+    const tail = text.slice(at + 1);
+    if ((/ and $/i.test(text.slice(0, at)) && /^at least \d\.\d credits? at the /i.test(tail)) ||
+        (/ or $/i.test(text.slice(0, at)) && COURSE_PAIR_WITH_ENROLMENT.test(tail))) {
+      return text + (text[at] === "[" ? "]" : ")");
+    }
     // An outer pair, or the final option in "(...) or (...".
     if ((at === 0 && /^\(\(.*\) and \(/i.test(text)) || /[)\]] or $/i.test(text.slice(0, at))) {
       return text + (text[at] === "[" ? "]" : ")");
@@ -204,7 +249,13 @@ const HALVES_OR_FULL = new RegExp(
  * MAT137Y1, which cover the same material.
  */
 export function separateFullYear(text: string): string {
-  return text.replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
+  return text
+    // UTSC also prints the replacement full course in parentheses.
+    .replace(/\[([A-Z]{4}\d\dH3 and [A-Z]{4}\d\dH3)\/\(([A-Z]{4}\d\dY3)\)\]/g,
+      (whole, halves: string, full: string) => isOneSubjectSequence(halves, full) ? `[(${halves})/ ${full}]` : whole)
+    // Full-year options beside a pair and a placement route.
+    .replace(/(Y1\/\s*)([A-Z]{4}\d\dH3 and [A-Z]{4}\d\dH3)(?=\/\s*a placement\b)/g, "$1($2)")
+    .replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
     isOneSubjectSequence(halves, full) ? `(${halves})/ ${full}` : whole,
   );
 }

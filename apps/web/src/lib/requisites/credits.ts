@@ -31,12 +31,23 @@ export interface CreditAmount {
   credits: number;
   /** Minimum for each course used to reach the amount. */
   minGrade?: number;
+  minAverage?: number;
+  /** Average over all matching courses, with no printed credit threshold. */
+  overallAverage?: boolean;
+  /** "With a B+ grade" does not say whether every course needs the mark. */
+  gradeOrAverage?: boolean;
   /** Count courses individually, regardless of their credit weight. */
   countCourses?: boolean;
   /** Arts & Science breadth or UTM distribution, as published for a course. */
   categories?: string[];
+  sciences?: boolean;
+  /** UTSC uses letter levels, even for pools with no subject. */
+  letterLevel?: boolean;
   /** A field such as Engineering has no single subject prefix. */
   openSubjects?: boolean;
+  fields?: { names: string[]; codes: string[] };
+  /** An open-ended list can prove a match but cannot rule out other courses. */
+  examples?: string[];
   /** Set for "no more than 9.0 credits". */
   max?: number;
   pool: CreditPool;
@@ -64,7 +75,7 @@ const HEAD = new RegExp(
 // "7.5 courses (in any field)" counts full courses. "1.0 at the 300-level" and
 // "1.0 in FAH/VCC" leave the unit out.
 const UNIT =
-  /^\s*(?:(?:credits?(?:\s+equivalents?)?|FCEs?)\b|courses(?=\s+\(in\s+any\s+field\))|(?=at\s+the\s+[1-4]00\b|in\s+[a-z]{3}\/[a-z]{3}\b))/i;
+  /^\s*(?:(?:credits?(?:\s+equivalents?)?|FCEs?)\b|courses(?=\s+(?:completed|\(in\s+any\s+field\)))|full courses?\b|(?=at\s+the\s+[1-4]00\b|in\s+[a-z]{3}\/[a-z]{3}\b))/i;
 /** After "including", "0.5 at the 200-level" and "0.5 of which" need no unit. */
 const NESTED_UNIT = /^\s*(?:(?:credits?|FCEs?)\b|of\s+which\b|(?=(?:in|at)\s))/i;
 
@@ -96,31 +107,49 @@ const SUBJECT_ITEM = `(?:${SUBJECT}|\\(${SUBJECT}\\))`;
 const SUBJECT_LIST = `${SUBJECT_ITEM}(?:\\s*(?:/|,\\s*(?:and/or\\b|or\\b)?|and/or\\b|or\\b)\\s*${SUBJECT_ITEM})*`;
 const SUBJECTS = new RegExp(`^(?:\\(${SUBJECT_LIST}\\)|\\[${SUBJECT_LIST}\\]|${SUBJECT_LIST})`);
 
-// Only subject names with a clear calendar prefix. A parenthesized list of
-// codes, when present, defines the field more precisely than its name.
-const FIELDS: Record<string, string[]> = {
-  anthropology: ["ANT"],
-  "art history": ["VPH", "FAH"],
-  "arts management": ["VPA"],
-  "biological sciences": ["BIO"],
-  biology: ["BIO"],
-  chemistry: ["CHM"],
-  "computer science": ["CSC"],
-  engineering: [],
-  "environmental science": ["EES"],
-  linguistics: ["LIN"],
-  mathematics: ["MAT"],
-  philosophy: ["PHL"],
-  physics: ["PHY"],
-  psycholinguistics: ["PLI"],
-  psychology: ["PSY"],
-  "studio art": ["VPS"],
-  "women's studies": ["WGS", "WST"],
+// A field name is positive evidence for a prefix, never an exhaustive
+// definition. Some departments also accept courses outside their own codes.
+const COMMON_FIELDS: Record<string, string> = {
+  anthropology: "ANT", "biological sciences": "BIO", biology: "BIO", chemistry: "CHM",
+  "computer science": "CSC", economics: "ECO", geography: "GGR", history: "HIS",
+  linguistics: "LIN", math: "MAT", mathematics: "MAT", philosophy: "PHL", physics: "PHY",
+  "political science": "POL", psychology: "PSY", sociology: "SOC", statistics: "STA",
 };
+const CAMPUS_FIELDS: Record<string, Record<string, string>> = {
+  "1": {
+    "art history": "FAH", "canadian studies": "CDN", "caribbean studies": "CAR",
+    "diaspora and transnational studies": "DTS", "education and society": "EDS",
+    "environmental studies": "ENV", "history and/or philosophy of science": "HPS",
+    "jewish studies": "CJS", "near and middle eastern civilization": "NMC",
+    "school of the environment": "ENV", "women's studies": "WGS",
+  },
+  "5": { "art history": "FAH", classics: "CLA", "women's studies": "WGS" },
+  "3": {
+    "art history": "VPH", "arts management": "VPA", "city studies": "CIT",
+    "classical studies": "CLA", "economics for management studies": "MGE",
+    "environmental science": "EES", "global asia studies": "GAS", "health studies": "HLT",
+    "human geography": "GGR", music: "MUZ", psycholinguistics: "PLI", "studio art": "VPS",
+    "women's studies": "WST",
+  },
+};
+// A subfield or qualification can limit a pool without proving membership.
+const OPEN_FIELDS = [
+  "AMP", "engineering", "management", "asian history", "environmental studies", "creative writing",
+  "physiology", "socio-cultural anthropology", "africa and asia area HIS", "performance",
+  "department of arts, culture and media", "anthropology group [A-Z]: [a-z ]+, [a-z ]+, and [a-z ]+",
+  "another field that [^.;)\\]]+", "other humanities and social sciences",
+];
 const FIELD_CODE = new RegExp(`^${SUBJECT}`);
-const FIELD = new RegExp(`^(?:${Object.keys(FIELDS).join("|")})\\b`, "i");
-const FIELD_JOIN = /^\s*(?:,\s*(?:or\s+)?|or\s+|\/\s*)/i;
+const names = [...Object.keys(COMMON_FIELDS), ...Object.values(CAMPUS_FIELDS).flatMap(Object.keys), ...OPEN_FIELDS];
+const FIELD = new RegExp(`^(?:${names.sort((a, b) => b.length - a.length).join("|")})\\b`, "i");
+const FIELD_JOIN = /^\s*(?:,\s*(?:(?:and\/or|or)\s+)?|(?:and\/or|or)\s+|\/\s*)/i;
 const FIELD_CODES = /^(?:[A-Z][a-z]+ )+\(([A-Z]{3}(?:(?: and | or |\s*\/\s*)[A-Z]{3})+)(?: courses)?\)/;
+
+function fieldSubjects(name: string, campus?: string): string[] {
+  if (COMMON_FIELDS[name]) return [COMMON_FIELDS[name]];
+  const tables = campus ? [CAMPUS_FIELDS[campus]] : Object.values(CAMPUS_FIELDS);
+  return tables.flatMap((table) => table?.[name] ?? []);
+}
 
 /** "Anthropology or Psychology or Biology", or a mix of names and codes. */
 function readFields(text: string, amount: CreditAmount): number {
@@ -132,30 +161,28 @@ function readFields(text: string, amount: CreditAmount): number {
   }
 
   let end = 0;
-  let named = false;
-  let open = false;
-  const subjects: string[] = [];
+  const fields: string[] = [];
+  const codes: string[] = [];
   for (let at = 0; ; ) {
     const rest = text.slice(at);
     const name = rest.match(FIELD)?.[0];
     const item = name ?? rest.match(FIELD_CODE)?.[0];
     if (!item) break;
-    const codes = name ? FIELDS[name.toLowerCase()]! : [item];
-    subjects.push(...codes);
-    if (name) named = true;
-    if (!codes.length) open = true;
+    if (name) fields.push(name.toLowerCase());
+    else codes.push(item);
     end = at + item.length;
     const join = text.slice(end).match(FIELD_JOIN);
     if (!join) break;
     at = end + join[0].length;
   }
-  if (!named || !subjects.length) return 0;
+  if (!fields.length) return 0;
   // Do not narrow a longer list to the first field we recognize.
   const rest = text.slice(end);
   if (/^,\s*(?:and\/or\s+)?[A-Z][a-z]/.test(rest)) return 0;
-  if (!AMOUNT_END.test(rest) && !/^ (?:courses?|at|with)\b/.test(rest)) return 0;
-  amount.pool.subjects = subjects;
-  if (open) amount.openSubjects = true;
+  if (!AMOUNT_END.test(rest) && !/^ (?:courses?|credits?|half|at|with|\()/i.test(rest)) return 0;
+  amount.fields = { names: fields, codes };
+  amount.pool.subjects = [...codes, ...fields.flatMap((field) => fieldSubjects(field))];
+  amount.openSubjects = true;
   return end;
 }
 
@@ -201,12 +228,46 @@ function matchCourseFromRange(text: string): CreditAmount | null {
   };
 }
 
-const WORD_COUNT = /^(?:at least )?(one|two|three|four|any|an?)\s+/i;
-const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4 };
-const COURSE_UNIT = /^\s*(?:courses?|credits?)\b/i;
+const WORD_COUNT = /^(?:at least )?(one|two|three|four|six|any|an?)\s+(?:prior )?/i;
+const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, six: 6 };
+const COURSE_UNIT = /^\s*(?:half[ -])?(?:courses?|credits?)\b/i;
+
+// A course described by content cannot be identified by a code prefix.
+// Examples printed after the description are sufficient, never mandatory.
+const DESCRIBED_COURSE = new RegExp(
+  `^(?:undergraduate [a-z]+ course|course with [a-z ]+ content including ${CODE_LIST}` +
+    `|any (\\d00)-level or higher [a-z ]+ course or [a-z ]+ course \\(e\\.g\\.,? ${CODE_LIST}\\))`,
+  "i",
+);
 
 /** "Two HPS courses", "one other B-level course in Mathematics", "one half course". */
 function matchCourseCount(text: string): CreditAmount | null {
+  const described = text.match(DESCRIBED_COURSE);
+  if (described && AMOUNT_END.test(text.slice(described[0].length))) {
+    const length = described[0].length;
+    return {
+      credits: 1, countCourses: true, additional: false, complete: true, openSubjects: true,
+      examples: described[0].match(new RegExp(CODE, "g")) ?? [],
+      pool: { subjects: [], ...(described[1] ? { minLevel: Number(described[1]) } : {}) }, length, unitEnd: length,
+    };
+  }
+  const decade = text.match(/^([A-Z]{3}) (\d)0-series ([A-D])-level courses\b/);
+  if (decade) {
+    const prefix = decade[1]! + decade[3]! + decade[2]!;
+    const length = decade[0].length;
+    return {
+      credits: 1, countCourses: true, additional: false, complete: true,
+      pool: { between: [prefix + "0H3", prefix + "9H3"] }, length, unitEnd: length,
+    };
+  }
+  const subfield = text.match(/^(?:[Aa]ny|[Oo]ne) (\d00)\+ ([A-Z]{3}) [A-Z][a-z]+(?:\/[A-Z][a-zA-Z ]+)+ course\b/);
+  if (subfield) {
+    const length = subfield[0].length;
+    return {
+      credits: 1, countCourses: true, additional: false, complete: false,
+      pool: { subjects: [subfield[2]!], minLevel: Number(subfield[1]) }, length, unitEnd: length,
+    };
+  }
   const series = text.match(/^([A-Z]{3})([1-4]00)-series\b/);
   if (series) {
     const length = series[0].length;
@@ -231,23 +292,46 @@ function matchCourseCount(text: string): CreditAmount | null {
     length: head[0].length,
     unitEnd: 0,
   };
-  const size = text.slice(amount.length).match(/^half /i);
-  if (size) amount.length += size[0].length;
+
   if (!readUnit(text, amount, COURSE_UNIT)) return null;
   const prefix = text.slice(0, amount.length);
   // "lecture" limits a course by format. A matching code cannot prove it.
   if (!amount.complete && !/\blecture course\b/i.test(prefix)) return null;
-  if (size) amount.credits *= 0.5;
+  if (/half[ -]courses?$/i.test(prefix)) amount.credits *= 0.5;
   else if (/courses?$/i.test(prefix) && !/\bfull\b/i.test(prefix)) amount.countCourses = true;
   finishAmount(text, amount);
-  return amount.pool.subjects && AMOUNT_END.test(text.slice(amount.length)) ? amount : null;
+  const limited = amount.pool.subjects || amount.pool.levels || amount.pool.minLevel;
+  return limited && AMOUNT_END.test(text.slice(amount.length)) ? amount : null;
 }
+
+const OVERALL_AVERAGE = new RegExp(
+  `^(?:[Aa] )?minimum overall average of (B\\+|\\d{2,3}%) in (${SUBJECT_LIST}) courses\\b`,
+);
 
 /** Reads the amount of credit at the start of `text`. */
 export function matchCredits(text: string, nested = false): CreditAmount | null {
   const fromRange = matchCourseFromRange(text);
   if (fromRange) return fromRange;
 
+  const overall = text.match(OVERALL_AVERAGE);
+  if (overall && AMOUNT_END.test(text.slice(overall[0].length))) {
+    const length = overall[0].length;
+    return {
+      credits: 0, overallAverage: true, minAverage: overall[1] === "B+" ? 77 : Number.parseInt(overall[1]!, 10),
+      pool: { subjects: overall[2]!.match(/[A-Z]{3,4}/g)! }, additional: false, complete: true, length, unitEnd: length,
+    };
+  }
+  const prefix = text.match(/^(?:minimum |at least )?(\d{2,3})% (over|in) (?=\d+\.\d+ credits?\b|\d+\.\d+ [A-Z]{3} credits?\b)/i);
+  if (prefix) {
+    const amount = matchCredits(text.slice(prefix[0].length), nested);
+    if (!amount) return null;
+    if (prefix[2]?.toLowerCase() === "over") amount.minAverage = Number(prefix[1]);
+    else if (amount.credits === 0.5) amount.minGrade = Number(prefix[1]);
+    else return null;
+    amount.length += prefix[0].length;
+    amount.unitEnd += prefix[0].length;
+    return amount;
+  }
   const head = text.match(HEAD);
   if (!head) return matchCourseCount(text);
 
@@ -264,11 +348,12 @@ export function matchCredits(text: string, nested = false): CreditAmount | null 
     length: head[0].length,
   };
   if (!number || !readUnit(text, amount, nested ? NESTED_UNIT : UNIT)) return null;
+  if (/courses$/i.test(text.slice(0, amount.length)) && /^ completed/i.test(text.slice(amount.length))) amount.countCourses = true;
   finishAmount(text, amount);
   return amount;
 }
 
-const COURSE_GRADE = /^ with (?:a )?(?:minimum (?:grade|mark) of |(?:grade|mark) of at least )(\d{2,3})%( in each(?: course)?)?(?=$|[.;,)\]]| and | or )/i;
+const COURSE_GRADE = /^ with (?:a )?(?:minimum )?(?:grade|mark) of (?:at least )?(\d{2,3})%(?: or higher)?( in each(?: course)?)?(?=$|[.;,)\]]| and | or )/i;
 
 function finishAmount(text: string, amount: CreditAmount): void {
   amount.unitEnd = amount.length;
@@ -276,11 +361,18 @@ function finishAmount(text: string, amount: CreditAmount): void {
   for (let read = readQualifier(text, amount); read > 0; read = readQualifier(text, amount)) {
     amount.length += read;
   }
+  if (/[A-D]\s*-?\s*[Ll]evel\b/.test(text.slice(0, amount.length))) amount.letterLevel = true;
   // A mark on a larger amount could be an average unless it says "each".
   const grade = text.slice(amount.length).match(COURSE_GRADE);
   if (grade && (grade[2] || amount.credits === 0.5)) {
     amount.minGrade = Number(grade[1]);
     amount.length += grade[0].length;
+  }
+  const average = text.slice(amount.length).match(/^ with (?:a combined average of at least (\d{2,3})%|(?:at least )?a B\+ (average|grade))(?=$|[.;,)\]]| and )/i);
+  if (average) {
+    amount.minAverage = average[1] ? Number(average[1]) : 77;
+    if (average[2]?.toLowerCase() === "grade") amount.gradeOrAverage = true;
+    amount.length += average[0].length;
   }
   const rest = text.slice(amount.length);
   if (AND_SUBJECT.test(rest)) {
@@ -291,7 +383,8 @@ function finishAmount(text: string, amount: CreditAmount): void {
   }
 }
 
-const BREADTH = /^(?:combination of courses carrying a )?(?:breadth requirement(?: \(BR\))?(?: category of)? |BR\s*=\s*)[1-5](?:(?:\s*\/\s*| or )(?:BR\s*=\s*)?[1-5])*\b/i;
+const BREADTH = /^(?:combination of courses carrying a )?(?:breadth requirement(?: \(BR\))?(?: category of)? |(?:Humanities\/)?BR\s*=?\s*)[1-5](?:(?:\s*\/\s*| (?:and\/or|or) )(?:BR\s*=?\s*)?[1-5])*\b/i;
+const DISTRIBUTION = /^(?:social sciences? (?:and|or) humanities|humanities (?:and|or) social sciences?)\b/i;
 
 /** "1.0 SSc credit", "300 level (SSc)", "in BR=1/ BR=2". */
 function readCategories(text: string, amount: CreditAmount): number {
@@ -301,24 +394,31 @@ function readCategories(text: string, amount: CreditAmount): number {
     amount.categories = ["SSc"];
     return distribution[0].length;
   }
-  const breadth = text.match(BREADTH);
+  const both = text.match(DISTRIBUTION);
+  if (both) {
+    amount.categories = ["Hum", "SSc"];
+    return both[0].length;
+  }
+  const breadth = text.match(/^\((?:SOC SCI\/)?BR\s*=\s*[1-5]\)/i) ?? text.match(BREADTH);
   if (!breadth) return 0;
   amount.categories = breadth[0].match(/[1-5]/g)!.map((number) => `BR=${number}`);
-  return breadth[0].length;
+  const repeated = text.slice(breadth[0].length).match(/^ or a combination of BR [1-5](?:, (?:and )?BR [1-5])+/i);
+  return breadth[0].length + (repeated?.[0].length ?? 0);
 }
 
 /** Moves past the unit, reading what stands before it: "2.0 other 300-level HIS credits". */
 function readUnit(text: string, amount: CreditAmount, unit: RegExp): boolean {
   for (let unknown = 0; ; ) {
     const rest = text.slice(amount.length);
-    const end = rest.match(unit);
+    const end = rest.match(unit) ?? (unit === UNIT && amount.pool.subjects && /^\d+\.\d+ /.test(text) &&
+      rest.match(/^\s+course\b/i));
     if (end) {
       amount.length += end[0].length;
       return true;
     }
 
     const space = rest.match(/^\s*/)![0].length;
-    const category = readCategories(rest.slice(space), amount);
+    const category = readCategories(rest.slice(space), amount) || readFields(rest.slice(space), amount);
     if (category) {
       amount.length += space + category;
       continue;
@@ -342,7 +442,26 @@ function readUnit(text: string, amount: CreditAmount, unit: RegExp): boolean {
 /** Length of the next part after the unit: a level, subjects, exceptions or filler. */
 function readQualifier(text: string, amount: CreditAmount): number {
   const rest = text.slice(amount.length);
-  const anyField = rest.match(ANY_FIELD);
+  // A qualification can leave the field open but not erase a printed level.
+  const qualification = rest.match(/^ (?:in advanced laboratory or research courses in Psychology|Linguistics(?:\/Literature\/Second Language Learning)?)(?= at the [1-4]00)/i);
+  if (qualification) {
+    amount.complete = false;
+    return qualification[0].length;
+  }
+  if (amount.pool.subjects && /^, or other /i.test(rest)) {
+    const other = rest.slice(", or other ".length).match(DISTRIBUTION);
+    if (other) {
+      amount.openSubjects = true;
+      return ", or other ".length + other[0].length;
+    }
+  }
+  const sciences = rest.match(/^ sciences\b/i);
+  if (sciences && amount.pool.levels?.[0] === 100) {
+    amount.sciences = true;
+    amount.categories = ["BR=4", "BR=5"];
+    return sciences[0].length;
+  }
+  const anyField = rest.match(ANY_FIELD) ?? rest.match(/^ \(this can include courses listed in [^()]+\)/i);
   if (anyField) return anyField[0].length;
 
   const excluded = rest.match(EXCLUDED);
@@ -353,8 +472,15 @@ function readQualifier(text: string, amount: CreditAmount): number {
 
   const link = rest.match(LINK)![0];
   const next = rest.slice(link.length);
-  const fields = readCategories(next, amount) || readFields(next, amount);
-  const read = fields ? link.length + fields : readPool(next, amount.pool, link.length);
+  if (amount.pool.subjects && /^\(Science, Technology, and Society courses\)/i.test(next)) {
+    // The final subject is qualified. Keep its subfield for review.
+    amount.pool.subjects = amount.pool.subjects.slice(0, -1);
+    amount.openSubjects = true;
+    return link.length + next.indexOf(")") + 1;
+  }
+  const intro = next.match(/^following:\s*/i)?.[0] ?? "";
+  const fields = readCategories(next, amount) || readFields(next.slice(intro.length), amount);
+  const read = fields ? link.length + intro.length + fields : readPool(next, amount.pool, link.length);
   const length = read || (FILLER.test(next) ? link.length + next.match(FILLER)![0].length : 0);
   if (length > 0 && ADDITIONAL.test(link)) amount.additional = true;
   return length;
@@ -370,6 +496,11 @@ function readPool(text: string, pool: CreditPool, offset: number): number {
     return offset + combined[0].length;
   }
 
+  const year = text.match(/^first[ -]year\b/i);
+  if (year && !hasLevel) {
+    pool.levels = [100];
+    return offset + year[0].length;
+  }
   const level = text.match(NUMBER_LEVELS) ?? text.match(LETTER_LEVELS);
   if (level) {
     if (hasLevel) return 0;
@@ -597,6 +728,11 @@ function readRule(raw: string): CreditRule | null {
   }
 }
 
+/** An additional course can still contribute to the overall total above a nested minimum. */
+export function hasIncludedMinimum(node: CreditsNode): boolean {
+  return (creditRule(node.raw)?.amounts.length ?? 0) > 1;
+}
+
 export function canEvaluateCredits(node: CreditsNode): boolean {
   const rule = creditRule(node.raw);
   if (!rule?.complete || rule.amounts.some((amount) => amount.openSubjects || amount.categories)) return false;
@@ -622,7 +758,7 @@ export function withSubjectsOf(total: string, raw: string): string {
  */
 export function rulesUsingCredits(node: CreditsNode, siblings: readonly ReqNode[]): ReqNode[] {
   const amounts = creditRule(node.raw)?.amounts;
-  if (!amounts || node.includes) return [];
+  if (!amounts || node.includes || amounts[0]?.overallAverage) return [];
   if (amounts[0]!.additional) return rulesBeside(siblings);
 
   const limited = amounts.filter((amount) => !countsEveryCourse(amount));
@@ -642,22 +778,29 @@ function countsEveryCourse({ pool, additional }: CreditAmount): boolean {
   return !additional && !pool.subjects && !pool.levels && pool.minLevel === undefined && !pool.between;
 }
 
-/** What `codes` are worth to the most limited part of an amount, such as the VCC credit in "13.0 credits including 1.0 VCC credit". */
-export function creditsTowards(raw: string, codes: readonly string[], weights?: CreditWeights): number {
-  const amounts = creditRule(raw)?.amounts ?? [];
-  return creditsFor(codes.filter((code) => amounts.every(({ pool }) => accepts(pool, code))), weights);
+/** Prefer to set aside a course which does not contribute to this minimum. */
+export function creditsTowards(node: CreditsNode, codes: readonly string[], weights?: CreditWeights): number {
+  const amounts = creditRule(node.raw)?.amounts ?? [];
+  const checks = amounts.map((amount) => eligibility(amount, node, weights));
+  return creditsFor(codes.filter((code) => checks.every((match) => match(code))), weights);
 }
 
 /** Whether there are enough credits for both rules without counting a course twice. */
 export function coversBoth(
-  first: string,
-  second: string,
-  completed: Iterable<string>,
+  first: CreditsNode,
+  second: CreditsNode,
+  completed: Grades,
   weights?: CreditWeights,
-): boolean {
-  const amounts = [first, second].flatMap((raw) => creditRule(raw)?.amounts[0] ?? []);
-  const codes = [...completed].filter((code) => amounts.some(({ pool }) => accepts(pool, code)));
-  return creditsFor(codes, weights) >= amounts.reduce((sum, { credits }) => sum + credits, 0);
+): CreditProgress["status"] {
+  const amounts = [first, second].map((node) => creditRule(node.raw)?.amounts[0]);
+  const needed = amounts.reduce((sum, amount) => sum + (amount?.credits ?? 0), 0);
+  const checks = amounts.flatMap((amount, i) =>
+    amount ? [eligibility(amount, i === 0 ? first : second, weights, completed)] : [],
+  );
+  const codes = Object.keys(completed);
+  if (creditsFor(codes.filter((code) => checks.some((match) => match(code))), weights) >= needed) return "met";
+  const possible = codes.filter((code) => checks.some((match) => match(code) !== false));
+  return creditsFor(possible, weights) >= needed ? "unknown" : "unmet";
 }
 
 export function accepts({ subjects, levels, minLevel, between, excludes }: CreditPool, code: string): boolean {
@@ -691,43 +834,108 @@ export interface CreditProgress {
   earned: number | null;
 }
 
+type Grades = Readonly<Record<string, number | null>>;
+
+/** True counts towards both bounds. Undefined only counts towards the upper bound. */
+function eligibility(amount: CreditAmount, node: CreditsNode, weights?: CreditWeights, grades?: Grades) {
+  const { fields, pool, categories, minGrade } = amount;
+  const { subjects, ...limits } = pool;
+  const campus = amount.letterLevel ? "3" : (subjects || categories) && node.campus;
+  const direct = fields ? {
+    ...pool, subjects: [...fields.codes, ...fields.names.flatMap((field) => fieldSubjects(field, campus))],
+  } : pool;
+
+  return (code: string): boolean | undefined => {
+    const listed = amount.examples?.includes(code) || (fields && node.includedCodes?.includes(code));
+    const matches = accepts(direct, code) || (listed && accepts(limits, code));
+    if (!matches && !(amount.openSubjects && accepts(limits, code))) return false;
+    const mark = grades?.[code];
+    if (minGrade !== undefined && mark != null && mark < minGrade) return false;
+    // A transfer may count, but neither a matching prefix nor the other
+    // campus's distribution can establish an equivalence.
+    if (!listed && campus && !code.endsWith(campus)) return undefined;
+    if (categories) {
+      const category = inCategory(code, amount, categories, weights);
+      if (category !== true) return category;
+    }
+    return matches && (minGrade === undefined || mark != null) ? true : undefined;
+  };
+}
+
+function inCategory(code: string, amount: CreditAmount, categories: string[], weights?: CreditWeights) {
+  if (amount.sciences && /^(BIO|CHM|MAT|PHY)/.test(code)) return true;
+  if (categories.includes("Hum")) {
+    if (code.endsWith("3")) return undefined;
+    if (code.endsWith("1")) return weights?.matchesCategory?.(code, ["BR=1", "BR=2", "BR=3"]);
+  }
+  return weights?.matchesCategory?.(code, categories);
+}
+
+/** Can a student reach a weighted average over the required amount? */
+function averageStatus(
+  amount: CreditAmount,
+  minimum: number,
+  certain: string[],
+  possible: string[],
+  grades: Grades,
+  weights?: CreditWeights,
+): CreditProgress["status"] {
+  if (amount.overallAverage && (possible.length !== certain.length || !certain.length)) return "unknown";
+  const credits = amount.overallAverage ? creditsFor(certain, weights) : amount.credits;
+  if (!credits) return "unknown";
+  // Even counting the best marks first and allowing partial course
+  // weights, the minimum must be reachable. Missing marks may be 100.
+  let remaining = credits;
+  let points = 0;
+  const best = (code: string) => grades[code] ?? 100;
+  for (const code of possible.slice().sort((a, b) => best(b) - best(a))) {
+    const weight = Math.min(remaining, creditsFor([code], weights));
+    remaining -= weight;
+    points += weight * best(code);
+  }
+  if (points < minimum * credits) return "unmet";
+  // A mixed average is conclusive when there is only one set of courses
+  // to use. "A B+ grade" might require the mark in every course.
+  const enough = certain.filter((code) => (grades[code] ?? -1) >= minimum);
+  if (creditsFor(enough, weights) >= credits) return "met";
+  if (amount.gradeOrAverage || possible.length !== certain.length || creditsFor(possible, weights) !== credits ||
+      possible.some((code) => grades[code] == null)) return "unknown";
+  return "met";
+}
+
 /** Courses in `used` only count towards plain totals. */
 export function creditProgress(
-  raw: string,
+  source: string | CreditsNode,
   completed: Iterable<string>,
   weights?: CreditWeights,
   used: ReadonlySet<string> = new Set(),
-  grades: Readonly<Record<string, number | null>> = {},
+  grades: Grades = {},
 ): CreditProgress | null {
-  const rule = creditRule(raw);
+  const node: CreditsNode = typeof source === "string" ? { type: "credits", raw: source } : source;
+  const rule = creditRule(node.raw);
   if (!rule) return null;
 
-  // Keep a lower and an upper bound. A missing mark or a field without
-  // a known prefix must neither satisfy a minimum nor rule it out.
+  // Each included minimum inherits the constraints of the pool above it.
   let certain = [...completed];
   let possible = certain;
   let met = rule.complete;
   let earned = 0;
   for (const amount of rule.amounts) {
-    const { credits, max = Infinity, pool, minGrade, categories } = amount;
-    const { subjects, ...otherLimits } = pool;
-    const possiblePool = amount.openSubjects ? otherLimits : pool;
-    const category = (code: string) => categories ? weights?.matchesCategory?.(code, categories) : true;
-    possible = possible.filter((code) =>
-      accepts(possiblePool, code) && category(code) !== false &&
-      (minGrade === undefined || grades[code] == null || grades[code] >= minGrade),
-    );
-    certain = certain.filter((code) =>
-      accepts(pool, code) && category(code) === true && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
-    );
-    const tally = (codes: string[]) => {
-      const available = countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
-      return amount.countCourses ? available.length : creditsFor(available, weights);
-    };
-    earned = tally(certain);
-    const potential = tally(possible);
+    const { credits, max = Infinity, minAverage } = amount;
+    const matches = eligibility(amount, node, weights, grades);
+    possible = possible.filter((code) => matches(code) !== false);
+    certain = certain.filter((code) => matches(code) === true);
+    const available = (codes: string[]) => countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
+    const tally = (codes: string[]) => amount.countCourses ? codes.length : creditsFor(codes, weights);
+    earned = tally(available(certain));
+    const potential = tally(available(possible));
     if (potential < credits || earned > max) return { status: "unmet", earned: displayedCredits(rule, earned) };
     if (earned < credits || potential > max) met = false;
+    if (minAverage !== undefined) {
+      const status = averageStatus(amount, minAverage, available(certain), available(possible), grades, weights);
+      if (status === "unmet") return { status, earned: null };
+      if (status === "unknown") met = false;
+    }
   }
   return { status: met ? "met" : "unknown", earned: displayedCredits(rule, earned) };
 }
@@ -735,5 +943,5 @@ export function creditProgress(
 /** A single credit tally would misrepresent a count, a grade test or nested minimums. */
 function displayedCredits(rule: CreditRule, earned: number): number | null {
   const first = rule.amounts[0]!;
-  return rule.amounts.length === 1 && !first.countCourses && !first.minGrade ? earned : null;
+  return rule.amounts.length === 1 && !first.countCourses && !first.minGrade && !first.minAverage ? earned : null;
 }

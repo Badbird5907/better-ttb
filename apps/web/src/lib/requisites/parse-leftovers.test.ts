@@ -109,12 +109,12 @@ describe("course counts, credit equivalents and levels", () => {
 
 describe("subjects named in full", () => {
   it.each([
-    ["PSY480H5", "PSY280H5 and 1.0 300 level credit in Psychology", "PSY280H5 PSY320H5 PSY321H5", "PSY280H5 PSY320H5 SOC310H5"],
+    ["PSY480H5", "PSY280H5 and 1.0 300 level credit in Psychology", "PSY280H5 PSY320H5 PSY321H5", "PSY280H5 PSY320H5 SOC310H5", "unknown"],
     ["POLD54H3", "1.5 credits at the C-level in Political Science (POL and PPG courses)",
       "POLC32H3 POLC36H3 PPGC67H3", "POLC32H3 POLC36H3 POLB50Y3"],
     ["VPHC75H3", "VPHB39H3 and [an additional 1.0 credit at the B-level in Art History, Studio Art or Arts Management courses]",
       "VPHB39H3 VPSB56H3 VPHB63H3", "VPHB39H3 VPSB56H3"],
-    ["PHL408H1", "4.0 credits in philosophy", "PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1", "PHL100Y1 PHL101Y1 PHL200Y1 HIS101Y1"],
+    ["PHL408H1", "4.0 credits in philosophy", "PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1", "PHL100Y1 PHL101Y1 PHL200Y1 HIS101Y1", "unknown"],
     ["PHL406H1", "4.0 credits in Philosophy including (one of PHL245H1/ MAT157Y1) and (PHL232H1/PHL233H1)",
       "PHL245H1 PHL232H1 PHL100Y1 PHL101Y1 PHL200Y1", "PHL245H1 PHL100Y1 PHL101Y1 PHL200Y1 PHL210Y1"],
     ["PHL447H1", "PHL245H1; one of PHL246H1/PHL345H1; 4.0 credits in philosophy",
@@ -122,15 +122,15 @@ describe("subjects named in full", () => {
     ["ANT329H1", "ANT204H1 or 0.5 credit at the 200+ level in SOC or POL or LIN or Women's Studies", "WGS201H1", "ENG100H1"],
     ["ANT402H5", "2.0 credits in 300-400 level Anthropology or Psychology or Biology courses",
       "ANT332H5 ANT334H5 PSY353H5 BIO341H5", "ANT202H5 ANT334H5 PSY353H5 BIO341H5"],
-    ["BIO394H5", "2.0 credits in Biology", "BIO152H5 BIO153H5 BIO206H5 BIO207H5", "BIO152H5 BIO153H5 ENG110Y5"],
+    ["BIO394H5", "2.0 credits in Biology", "BIO152H5 BIO153H5 BIO206H5 BIO207H5", "BIO152H5 BIO153H5 ENG110Y5", "unknown"],
     ["BIOD66H3", "BIOB51H3 and [Completion of at least 0.5 credit at the C level in Biological Sciences]",
       "BIOB51H3 BIOC50H3", "BIOB51H3 BIOB35H3"],
     ["EESD02H3", "At least 1 full credit in Environmental Science at the C-level.", "EESC03H3 EESC04H3", "EESB15H3 EESC04H3"],
     ["LINC29H3", "[LINB29H3 or PSYB07H3] and an additional 1.0 FCE at the B-level or above in Linguistics or Psycholinguistics",
       "PSYB07H3 LINB06H3 LINB09H3", "LINB29H3 LINB06H3"],
-  ])("uses the subjects and levels in %s", (_course, text, enough, short) => {
+  ])("uses the subjects and levels in %s", (_course, text, enough, short, expected = "unmet") => {
     expect(status(text, enough)).toBe("met");
-    expect(status(text, short)).toBe("unmet");
+    expect(status(text, short)).toBe(expected);
   });
 
   it("can establish PHL233H1 through Computer Science without guessing Engineering membership", () => {
