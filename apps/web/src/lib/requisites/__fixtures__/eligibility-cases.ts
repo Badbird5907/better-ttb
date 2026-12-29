@@ -42,8 +42,16 @@ function profile(
 
 const engineering = { faculty: "APSC" };
 const arts = { faculty: "ARTSC" };
-const fallStats = { planned: [{ courseCode: "STA247H1", sectionCode: "F" }] } as const;
+const fallStats = { planned: [{ courseCode: "STA237H1", sectionCode: "F" }] } as const;
 const prerequisites = { APM346H1: null, STA347H1: null };
+
+// The published timetable offers STA237 in fall and STA255 in winter. A
+// stale STA247 pin must not be mistaken for an available companion.
+export const companionOfferings = [
+  offering("STA237H1", "F", ""),
+  offering("STA255H1", "S", ""),
+  offering("STA457H1", "S", ""),
+];
 
 export const eligibilityCases = [
   profile(web, "engineering", { ESC180H1: 75 }, "met", engineering),
@@ -58,7 +66,10 @@ export const eligibilityCases = [
   profile(algorithms, "passed companion", { CSC240H1: 75, STA247H1: null }, "met"),
   profile(algorithms, "concurrent companion", { CSC240H1: 75 }, "on-track", fallStats),
   profile(algorithms, "late companion", { CSC240H1: 75 }, "missing", {
-    planned: [{ courseCode: "STA247H1", sectionCode: "S" }],
+    planned: [{ courseCode: "STA255H1", sectionCode: "S" }],
+  }),
+  profile(algorithms, "unavailable companion", { CSC240H1: 75 }, "missing", {
+    planned: [{ courseCode: "STA247H1", sectionCode: "F" }],
   }),
   profile(algorithms, "prior statistics required", { CSC236H1: 85 }, "missing", fallStats),
   profile(algorithms, "prior statistics passed", { CSC236H1: 85, STA247H1: null }, "met"),

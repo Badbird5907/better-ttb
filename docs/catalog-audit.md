@@ -17,7 +17,9 @@ the same time slot are retained together.
 - Missing times are marked TBA unless the source specifies asynchronous delivery.
   The audit found 612 untimed sections that had been treated as asynchronous.
   The UI identifies 326 alternating-week sections. Nine meetings with manual
-  dates remain visible and are omitted from calendar export.
+  dates remain visible and are omitted from calendar export. The CHM136H1
+  make-up lab has a date but no confirmed time. Export omits the cancelled
+  Friday meeting and flags the make-up date for the student.
 - Search uses explicit Engineering elective tags, excludes zero-credit options
   and respects fractional weights. A conflicting breadth classification, such
   as VIC159H1, needs a manual choice.
@@ -32,7 +34,7 @@ The source was unavailable for 34 offerings. Those checks need review.
 
 | Requirement | Full parse | Partial parse | Unsupported | None listed | Missing source |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Prerequisite | 2,330 | 572 | 209 | 1,140 | 34 |
+| Prerequisite | 2,328 | 574 | 215 | 1,134 | 34 |
 | Corequisite | 191 | 17 | 2 | 4,041 | 34 |
 | Recommended preparation | 655 | 71 | 81 | 3,444 | 34 |
 
@@ -41,8 +43,8 @@ A student's faculty, completed courses, marks and planned terms can still
 change the result. For example, ESC180H1 alone satisfies the Engineering
 route to CSC309H1. A student in Arts & Science needs the ordinary route,
 and a student who hasn't selected a faculty sees a request to check it.
-The audit checked 21 example histories against fixed wording and repeated
-them on seven matching offerings, for 27 checks of the actual snapshot.
+The audit checked 22 example histories against fixed wording and repeated
+them on seven matching offerings, for 28 checks of the actual snapshot.
 
 ECE334H1 accepts either required pair. DTS402H1 retains its 14-credit minimum
 alongside the named alternatives. CRI365H1 requires two of three half courses.
@@ -110,7 +112,8 @@ matched all 458 program identities and official aliases.
   calendar. The Music Technology core weights do not add up to the stated
   1.5 credits, so the unweighted core course makes up the rest.
 - Of the 623 original Engineering checklist entries, 599 retained their saved
-  keys and wording. The other 24 changed and need fresh confirmation. In Arts
+  keys and wording. Eight became advisory and 16 no longer matched an
+  active rule. Check the current wording before confirming replacements. In Arts
   & Science, if manual checks leave a shortfall against a published total, the
   planner asks for a separate confirmation after all other rules are met.
 - The [archived calendars](https://artsci.calendar.utoronto.ca/archived-calendars)

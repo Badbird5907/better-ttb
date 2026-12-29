@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Course } from "@better-ttb/shared";
 
-import { eligibilityCases } from "./__fixtures__/eligibility-cases";
+import { companionOfferings, eligibilityCases } from "./__fixtures__/eligibility-cases";
 import { isGroupNode, type ParsedRequisite, type ReqNode, type RequisiteKind } from "./ast";
 import { CODE } from "./codes";
 import { courseRequirements } from "./conditions";
@@ -94,9 +94,7 @@ function review(parsed: ParsedRequisite, raw: string | null | undefined) {
 function checkEligibilityCases() {
   const graph = buildRequisiteGraph([
     ...new Set(eligibilityCases.map(({ course }) => course)),
-    ...eligibilityCases.flatMap(({ context }) => context.planned.map(
-      ({ courseCode: code, sectionCode }) => ({ code, sectionCode } as Course),
-    )),
+    ...companionOfferings,
   ]);
   return Object.fromEntries(eligibilityCases.map(({ course, name, context, expected }) => {
     const actual = evaluateEligibility(course, graph, context).status;
