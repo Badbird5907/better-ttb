@@ -209,6 +209,9 @@ function readPool(text: string, pool: CreditPool, offset: number): number {
 
   const subjects = text.match(SUBJECTS);
   if (!subjects || pool.subjects) return 0;
+  // In "CSES Core Group" or "DVS program courses" the capitals name a
+  // collection. Leave its membership open and still check the credit total.
+  if (/^\s+(?:core\s+)?(?:group|program|major|minor|specialist)\b/i.test(text.slice(subjects[0].length))) return 0;
   pool.subjects = subjects[0].match(/[A-Z]{3,4}/g)!;
   return offset + subjects[0].length;
 }

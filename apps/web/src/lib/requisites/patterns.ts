@@ -109,6 +109,8 @@ export function startsRequirement(text: string): boolean {
 
 /** Length of a leading "Completion of" and the like when a readable rule follows it. */
 export function leadInLength(text: string): number {
+  const have = text.match(/^have\s+/i);
+  if (have && matchCredits(text.slice(have[0].length))) return have[0].length;
   const match = text.match(LEAD_IN);
   return match && startsRequirement(text.slice(match[0].length)) ? match[0].length : 0;
 }
