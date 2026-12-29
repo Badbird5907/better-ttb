@@ -34,10 +34,12 @@ export interface Exclusion {
 export interface ExclusionContext {
   code?: string | undefined;
   name?: string | undefined;
+  /** A numeric stem such as JGA305 needs a unique timetable match. */
+  resolveStem?: (stem: string) => string | undefined;
 }
 
-// "VIS306H" leaves out the campus digit, and "VPHA46" the "H3".
-const WRITTEN_CODE = "(?:[A-Z]{3,4}\\d{2,3}[HY]\\d?|[A-Z]{3}[A-D]\\d{2})(?![A-Za-z0-9])";
+// "VIS306H" leaves out the campus digit, "VPHA46" and "JGA305" the whole suffix.
+const WRITTEN_CODE = "(?:[A-Z]{3,4}\\d{2,4}[HY]\\d?|[A-Z]{3}(?:[A-D]\\d{2}|\\d{3}))(?![A-Za-z0-9])";
 const COURSE = new RegExp(`^${WRITTEN_CODE}`);
 const ONLY_A_COURSE = new RegExp(`^${WRITTEN_CODE}$`);
 
@@ -150,7 +152,7 @@ interface Item {
 
 /** Reads "A, B/ C (Topic: ...) offered in Fall 2024, native speakers". */
 function readList(text: string, course: ExclusionContext): Exclusion[] {
-  const items = findItems(text);
+  const items = findItems(text, course);
   const result: Exclusion[] = [];
   let open: Item[] = [];
 
@@ -207,7 +209,7 @@ function readList(text: string, course: ExclusionContext): Exclusion[] {
 }
 
 /** Finds the courses, and the brackets that hold only courses. */
-function findItems(text: string): Item[] {
+function findItems(text: string, course: ExclusionContext): Item[] {
   const items: Item[] = [];
   let i = 0;
 
@@ -218,7 +220,7 @@ function findItems(text: string): Item[] {
       : /[A-Za-z0-9]/.test(text[i - 1] ?? "")
         ? 0
         : (text.slice(i).match(COURSE)?.[0].length ?? 0);
-    const rule = length > 0 ? readGroup(text.slice(i, i + length)) : null;
+    const rule = length > 0 ? readGroup(text.slice(i, i + length), course) : null;
     if (rule) {
       const join = text.slice(items.at(-1)?.end ?? i, i);
       items.push({ rule, start: i, end: i + length, join: join.trim().toLowerCase() });
@@ -241,7 +243,7 @@ function bracketLength(text: string): number {
 }
 
 /** Reads "(A, B)" and "(A and B)" as both, and "/" or "or" inside them as a choice. */
-function readGroup(text: string): ReqNode | null {
+function readGroup(text: string, course: ExclusionContext): ReqNode | null {
   const body = text.replace(/^[([]\s*/, "").replace(/\s*[)\]]$/, "");
   // "[1.0 credit from (STA218H5 or MGT218H5) or STA220H5]" is one list
   const amount = body.match(/^\d\.\d credits? from\b/)?.[0];
@@ -249,7 +251,14 @@ function readGroup(text: string): ReqNode | null {
 
   const needs = body.split(/\s*[,+]\s*|\s+and\s+/).map((need) => need.split(/\s*\/\s*|\s+or\s+/));
   if (!needs.flat().every((code) => ONLY_A_COURSE.test(code))) return null;
-  return group("and", needs.map((codes) => group("or", codes.map((code) => ({ type: "course", code })))));
+  const readCode = (code: string): ReqNode => {
+    if (course.resolveStem && /^[A-Z]{3}\d{3}$/.test(code)) {
+      const match = course.resolveStem(code);
+      return match ? { type: "course", code: match } : { type: "text", text: code };
+    }
+    return { type: "course", code };
+  };
+  return group("and", needs.map((codes) => group("or", codes.map(readCode))));
 }
 
 function group(type: "and" | "or", children: ReqNode[]): ReqNode {
@@ -335,6 +344,8 @@ export function isWrittenAs(written: string, code: string | undefined): boolean 
 }
 
 function waysToWrite(code: string): string[] {
+  // Graduate numbers count only as printed, even when they end in H or Y.
+  if (/\d{4}[HY]/.test(code)) return [code];
   return [code, code.slice(0, -1), code.slice(0, -2)];
 }
 

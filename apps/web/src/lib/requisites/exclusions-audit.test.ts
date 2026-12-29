@@ -83,3 +83,28 @@ describe("exclusion order and overlap", () => {
     expect(planned(other, "S", { [host]: "S" })).toBe(true);
   });
 });
+
+describe("printed course codes", () => {
+  it("resolves EESC22H3's JGA305 only with a unique offering", () => {
+    const entries = { EESC22H3: "(EESB21H3), JGA305", JGA305H1: "" };
+    const { blocked } = catalog(entries);
+    expect(blocked("EESC22H3", "JGA305H1")).toBe(true);
+    expect(blocked("EESC22H3", "JGA305H5")).toBe(false);
+    expect(blocked("EESC22H3", "EESB21H3")).toBe(true);
+    expect(catalog({ ...entries, JGA305H5: "" }).blocked("EESC22H3", "JGA305H1")).toBe(false);
+  });
+
+  it.each([
+    ["EESD03H3", "EES1120H3", "EES1120H"],
+    ["EESD21H3", "EES1132H", "EES1132H3"],
+    ["EESD31H3", "EES1131H", "EES1131H3"],
+    ["PHC401H1", "JFK1122H", "JFK1122H1"],
+    ["PHC431H1", "JFK1120H", "JFK1120H1"],
+    ["PHC470H1", "PHM1124H", "PHM1124H1"],
+  ])("requires an exact four-digit transcript entry for %s", (host, printed, different) => {
+    const { blocked } = catalog({ [host]: printed });
+    expect(blocked(host, printed)).toBe(true);
+    expect(blocked(host, different)).toBe(false);
+    expect(catalog({ [host]: printed + " (when offered as a joint course)" }).blocked(host, printed)).toBe(false);
+  });
+});

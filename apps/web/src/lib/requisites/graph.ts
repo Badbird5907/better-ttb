@@ -152,6 +152,11 @@ export function buildRequisiteGraph(
     return node;
   };
 
+  const resolveStem = (stem: string) => {
+    const matches = [...offeringsByCode.keys()].filter((key) => key.slice(0, -2) === stem);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+
   // First pass: create in-catalog nodes with parsed requisites.
   for (const [code, offerings] of offeringsByCode) {
     const preferred = pickPreferredOffering(offerings);
@@ -169,7 +174,7 @@ export function buildRequisiteGraph(
       coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
       recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };
-    node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name });
+    node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name, resolveStem });
   }
 
   // Second pass: build edges (so out-of-catalog placeholders can be created
