@@ -312,6 +312,7 @@ export function CourseDetailBody({
           html={info?.prerequisitesText ?? null}
           courseCode={course.code}
           kind="prereq"
+          corequisitesText={info?.corequisitesText}
           graph={graph}
           onOpenCourse={onOpenCourse}
         />

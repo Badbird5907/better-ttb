@@ -233,6 +233,9 @@ function readPool(text: string, pool: CreditPool, offset: number): number {
 
   const subjects = text.match(SUBJECTS);
   if (!subjects || pool.subjects) return 0;
+  // In "CSES Core Group" or "DVS program courses" the capitals name a
+  // collection. Leave its membership open and still check the credit total.
+  if (/^\s+(?:core\s+)?(?:group|program|major|minor|specialist)\b/i.test(text.slice(subjects[0].length))) return 0;
   pool.subjects = subjects[0].match(/[A-Z]{3,4}/g)!;
   return offset + subjects[0].length;
 }
@@ -272,13 +275,8 @@ function letterLevel(letter: string): number {
 export interface CreditList {
   credits: number;
   /** The entries of the list. "A/B, C, D" gives a choice between A and B. */
-  entries: ListedCourse[][];
+  entries: ReqNode[];
   length: number;
-}
-
-export interface ListedCourse {
-  code: string;
-  minGrade?: number;
 }
 
 // "from any of the following courses:", "in", or prose that ends in a colon
@@ -289,7 +287,9 @@ const LIST_INTRO = new RegExp(
 );
 const LIST_ITEM = `(?:${CODE}|\\(\\s*${CODE}\\s*\\))(?:\\s*\\(\\s*\\d{1,3}\\s*%\\s*\\))?`;
 const OPTION = `(?:${LIST_ITEM}|\\(\\s*${LIST_ITEM}(?:\\s*/\\s*${LIST_ITEM})+\\s*\\))`;
-const LIST_OPTION = new RegExp(`^${OPTION}`);
+// An option can itself be a choice with a pair: "[A or [(B) and (C)] or (D)]".
+const BUNDLE = `(?:${LIST_ITEM}|\\[\\s*${LIST_ITEM}(?:\\s+and\\s+${LIST_ITEM})+\\s*\\])`;
+const LIST_OPTION = new RegExp(`^(?:${OPTION}|\\[\\s*${BUNDLE}(?:\\s+or\\s+${BUNDLE})+\\s*\\])`);
 // "from A; B, C; or D"
 const CLOSED_BY_OR = new RegExp(`^(?:${OPTION}\\s*[;,/]\\s*)+or\\s+${OPTION}`);
 const LIST_JOIN = /^\s*(?:\/|[;,]?\s*(?:(?:and\/or|or|and)\b)?)\s*/;
@@ -300,53 +300,89 @@ const GRADED_COURSE = new RegExp(`(${CODE})\\s*\\)?(?:\\s*\\(\\s*(\\d+)\\s*%)?`,
 const BRACKETED_LIST_END = /^\s*(?:$|[.;,/)\]]|(?:and|or|plus)\b)/;
 
 /** Reads "1.0 credit from A, B or C". A list that mixes in other rules is left alone. */
-export function matchCreditList(text: string, amount: CreditAmount): CreditList | null {
+export function matchCreditList(text: string, amount: CreditAmount, afterSlash = false): CreditList | null {
   const intro = text.slice(amount.unitEnd).match(LIST_INTRO);
   if (!intro || amount.max !== undefined) return null;
 
   const { credits } = amount;
   const start = amount.unitEnd + intro[0].length;
   const open = text.slice(start).match(/^[([]\s*/)?.[0].length;
-  const list = (open && readList(text, start + open, credits, true)) || readList(text, start, credits, false);
-  if (!list) return null;
-
-  // Where every course is needed to make up the amount, a slash only separates them.
-  const most = (entries: ListedCourse[][]) =>
-    creditsFor(entries.map((entry) => entry.reduce((best, course) => (weightOf(course) > weightOf(best) ? course : best)).code));
-  const separate = list.entries.flat().map((course) => [course]);
-  if (most(separate) < credits) return null;
-  return { credits, entries: most(list.entries) < credits ? separate : list.entries, length: list.length };
+  // In "from (A/B)/ C" the brackets only enclose the first choice.
+  const first = open && text.slice(start).match(LIST_OPTION)?.[0];
+  const rest = first && text.slice(start + first.length).match(/^\s*[,/]\s*(.*)/)?.[1];
+  if (open && !(rest && LIST_OPTION.test(rest))) {
+    const enclosed = readList(text, start + open, credits, "bracketed");
+    if (enclosed) return enclosed;
+  }
+  return readList(text, start, credits, afterSlash ? "alternative" : "plain");
 }
 
-function weightOf({ code }: ListedCourse): number {
-  return courseCreditWeight(code) ?? 0;
+/** The most credit a single choice can supply, counting a pair together. */
+function optionWeight(node: ReqNode): number {
+  if (node.type === "course") return courseCreditWeight(node.code) ?? 0;
+  if (node.type === "or") return Math.max(...node.children.map(optionWeight));
+  return creditsFor(collectCourseCodes(node));
+}
+
+function listedOption(option: string): ReqNode {
+  const children = option.split(/\s+or\s+|\s*\/\s*/).map((part): ReqNode => {
+    const courses = [...part.matchAll(GRADED_COURSE)].map(([, code, grade]): ReqNode => ({
+      type: "course",
+      code: code!,
+      ...(grade ? { minGrade: Number(grade) } : {}),
+    }));
+    return courses.length === 1 ? courses[0]! : { type: "and", children: courses };
+  });
+  return children.length === 1 ? children[0]! : { type: "or", children };
 }
 
 function readList(
   text: string,
   start: number,
   credits: number,
-  bracketed: boolean,
-): Omit<CreditList, "credits"> | null {
-  const entries: ListedCourse[][] = [];
+  context: "bracketed" | "alternative" | "plain",
+): CreditList | null {
+  const bracketed = context === "bracketed";
+  const entries: ReqNode[] = [];
+  const separate: ReqNode[] = [];
   const seen = new Set<string>();
   const joins: string[] = [];
   const closedByOr = CLOSED_BY_OR.test(text.slice(start));
   let end = start;
+  let outerSlash = false;
 
   for (let at = start; ; ) {
     const option = text.slice(at).match(LIST_OPTION)?.[0];
     if (!option) break;
-    const courses = [...option.matchAll(GRADED_COURSE)]
-      .map(([, code, grade]): ListedCourse => (grade ? { code: code!, minGrade: Number(grade) } : { code: code! }))
-      .filter(({ code }) => !seen.has(code));
-    for (const { code } of courses) seen.add(code);
-    if (joins.at(-1)?.trim() === "/") entries.at(-1)!.push(...courses);
-    else entries.push(courses);
+    const entry = listedOption(option);
+    const codes = collectCourseCodes(entry);
+    if (codes.some((code) => seen.has(code))) {
+      // A repeated course in a plain list counts once. Overlapping groups need review.
+      if (entry.type !== "course") return null;
+    } else {
+      for (const code of codes) seen.add(code);
+      separate.push(entry);
+      if (joins.at(-1)?.trim() === "/") {
+        const previous = entries.pop()!;
+        entries.push({ type: "or", children: [previous, entry] });
+      } else entries.push(entry);
+    }
     end = at + option.length;
 
     const join = text.slice(end).match(LIST_JOIN)![0];
     if (!join.trim()) break;
+    // "A / 1.0 credit from B, C or D / E": the final "or" closes the
+    // comma list before the enclosing slash alternatives resume.
+    if (
+      context === "alternative" &&
+      join.trim() === "/" &&
+      /\bor\s*$/.test(joins.at(-1) ?? "") &&
+      joins.some((other) => other.includes(",")) &&
+      creditsFor(seen) >= credits
+    ) {
+      outerSlash = true;
+      break;
+    }
     // In "from A/B and C" the C stands alone. In "from A, B and C" it does not.
     if (/and\s*$/.test(join) && joins.length > 0 && !joins.some((other) => /,|and/.test(other))) break;
     // In "from A, B, C; D" the D stands alone if there is enough before it.
@@ -359,14 +395,17 @@ function readList(
   }
 
   const close = bracketed ? text.slice(end).match(/^\s*[)\]]/) : null;
-  if (seen.size === 0 || (bracketed && !close)) return null;
+  // A missing last bracket is harmless only at the very end of a course list.
+  if (creditsFor(seen) < credits || (bracketed && !close && !/^\s*\.?\s*$/.test(text.slice(end)))) return null;
   end += close?.[0].length ?? 0;
   end += text.slice(end).match(COMPLETED)?.[0].length ?? 0;
-  if (!(bracketed ? BRACKETED_LIST_END : LIST_END).test(text.slice(end))) return null;
+  if (!outerSlash && !(bracketed ? BRACKETED_LIST_END : LIST_END).test(text.slice(end))) return null;
 
-  // "from A/ B/ C" is a plain list written with slashes.
-  const separated = joins.every((join) => join.trim() === "/") ? entries.flat().map((course) => [course]) : entries;
-  return { entries: separated.filter((entry) => entry.length > 0), length: end };
+  // Slashes alone can separate a list. Keep explicit brackets intact even
+  // when every top-level entry is needed to reach the minimum.
+  const plain =
+    joins.every((join) => join.trim() === "/") || entries.reduce((sum, entry) => sum + optionWeight(entry), 0) < credits;
+  return { credits, entries: plain ? separate : entries, length: end };
 }
 
 // ---------------------------------------------------------------------------

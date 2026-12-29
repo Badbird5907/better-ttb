@@ -16,7 +16,7 @@ import {
 import { CODE } from "./codes";
 import { canEvaluateCredits, INCLUDING, rulesBeside, rulesUsingCredits } from "./credits";
 import { EQUIVALENT, withoutUnaskedCourses } from "./patterns";
-import { readStatements, type Statement } from "./statements";
+import { prerequisiteExemptions, readStatements, type Statement } from "./statements";
 import { completeCampusDigits, htmlToLines, regroupBrackets } from "./text";
 import { tokenize, type Token } from "./tokens";
 
@@ -26,7 +26,7 @@ export function parseRequisite(
   html: string | null | undefined,
   context: RequisiteContext = {},
 ): ParsedRequisite {
-  const key = [html ?? "\u0000__nullish__", context.kind, context.courseCode].join("\u0000");
+  const key = [html ?? "\u0000__nullish__", context.kind, context.courseCode, context.corequisitesText].join("\u0000");
   const cached = cache.get(key);
 
   if (cached) {
@@ -46,7 +46,11 @@ function computeParsedRequisite(
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
-    const statements = readStatements(lines, context.kind ?? "prereq");
+    const kind = context.kind ?? "prereq";
+    const statements = readStatements(lines, kind);
+    if (html && kind === "prereq" && context.corequisitesText) {
+      statements.push(...prerequisiteExemptions(context.corequisitesText));
+    }
     const hasMainRule = statements.some((statement) => statement.kind === "rule");
     const notes = statements.flatMap((statement) => noteText(statement, hasMainRule));
     const asked = statements.map((statement) => askedFor(statement, context.kind));
@@ -90,10 +94,12 @@ function scanCourseCodes(text: string): string[] {
 // Combining statements
 // ---------------------------------------------------------------------------
 
-/** The wording that names courses to take. Notes only do so in recommended preparation. */
+/** The wording that names courses to take, including typical preparation subject to approval. */
 function askedFor(statement: Statement, kind: RequisiteContext["kind"]): string {
   if (statement.kind === "none") return "";
   if (statement.kind !== "note") return statement.text;
+  // Link the usual courses without treating examples as mandatory.
+  if (/^typically,? this will require\b.*\bcourses such as\b/i.test(statement.text)) return statement.text;
   // "that MATA34H3 be taken simultaneously with MGEA02H3" recommends one course.
   return kind === "recprep" ? statement.text.replace(/\b(?:simultaneously|concurrently)\s+with\b.*/i, "") : "";
 }
@@ -116,6 +122,10 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
   let root = joinNodes("and", of("rule").map((statement) => parseRule(statement.text)));
   for (const { text: grades } of of("grades")) root = applyGrades(root, parseRule(grades));
   for (const { code, after } of of("dropped")) if (root) root = dropCourse(root, code, after);
+
+  for (const note of [...of("concurrent"), ...of("substitute")]) {
+    if (root) root = applyCourseNote(root, note);
+  }
 
   const branches = of("branch");
   const others = of("otherwise");
@@ -166,6 +176,22 @@ function studentsIn(audience: string): string {
     .replace(/^if\s+enrolled/i, "students enrolled")
     .replace(/\s+only$/i, "")
     .replace(/^Students\b/, "students");
+}
+
+/** Apply a condition to the named course without changing the other routes. */
+function applyCourseNote(root: ReqNode, note: Extract<Statement, { kind: "concurrent" | "substitute" }>): ReqNode {
+  const options = parseRule(note.text);
+  return mapCourses(root, (course) => {
+    if (course.code !== note.code) return course;
+    if (note.kind === "concurrent") {
+      // The transcript can prove prior completion but cannot rule out concurrent enrolment.
+      const concurrent: ReqNode = { type: "text", text: `Enrol concurrently in ${note.text}` };
+      return { type: "and", children: [course, { type: "or", children: [options, concurrent] }] };
+    }
+    const audience: ReqNode = { type: "text", text: `Only for ${note.audience}` };
+    const replacement: ReqNode = { type: "and", children: [audience, parseRule(note.minimum), options] };
+    return { type: "or", children: [course, replacement] };
+  });
 }
 
 /** Puts stated grades on the courses already listed, and adds any that are not. */
@@ -513,15 +539,12 @@ class Parser {
 
     if (token.kind === "creditList") {
       const { credits, entries, additional } = token;
-      const largest = Math.max(...entries.flat().map(({ code }) => courseCreditWeight(code) ?? 0));
+      const largest = Math.max(...entries.flatMap(collectCourseCodes).map((code) => courseCreditWeight(code) ?? 0));
       return {
         type: "nOf",
         n: Math.ceil(credits / largest),
         credits,
-        children: entries.map((entry): ReqNode => ({
-          type: "or",
-          children: entry.map(({ code, minGrade }) => courseNode(code, minGrade)),
-        })),
+        children: entries,
         ...(additional ? { additional: true } : {}),
       };
     }

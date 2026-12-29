@@ -1,3 +1,4 @@
+import { mapCourses } from "./ast";
 import { CODE } from "./codes";
 import {
   INCLUDING,
@@ -6,7 +7,6 @@ import {
   withSubjectsOf,
   type CreditAmount,
   type CreditList,
-  type ListedCourse,
 } from "./credits";
 import {
   ANY_OF_MARKER,
@@ -302,7 +302,8 @@ function proseEnd(text: string, alternative: boolean): number {
 // ---------------------------------------------------------------------------
 
 function consumeCredits(rest: string, amount: CreditAmount, tokens: Token[]): number {
-  const list = matchCreditList(rest, amount);
+  const previous = tokens.at(-1);
+  const list = matchCreditList(rest, amount, previous && isSlash(previous));
   if (list) {
     tokens.push({ kind: "creditList", credits: list.credits, entries: list.entries, additional: amount.additional });
     return list.length;
@@ -435,7 +436,9 @@ function joinsAnotherRule(credits: string, next: string): boolean {
 function setGrade(token: Token, minGrade: number): void {
   if (token.kind === "course") token.minGrade ??= minGrade;
   if (token.kind === "creditList") {
-    token.entries = token.entries.map((entry) => entry.map((course): ListedCourse => ({ minGrade, ...course })));
+    token.entries = token.entries.map((entry) =>
+      mapCourses(entry, (course) => ({ ...course, minGrade: course.minGrade ?? minGrade })),
+    );
   }
 }
 
