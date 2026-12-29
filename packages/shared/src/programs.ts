@@ -47,7 +47,7 @@ export type ProgramReq =
       limit?: { courses: string[]; credits: number };
     }
   /** "any 300+ level CSC course", "additional PHL courses to a total of 4.0". */
-  | ({ kind: "pool" } & PoolSpec)
+  | ({ kind: "pool"; maxCredits?: number } & PoolSpec)
   /**
    * "(8.0 credits, including at least 0.5 credit at the 400-level)": a minimum
    * over everything the program already counts. It claims no courses and adds no
@@ -3671,6 +3671,35 @@ function activityRequirement(text: string): ProgramReq | null {
   return { kind: "oneOf", items };
 }
 
+/** When two subject ranges divide the program total, the overall minimum
+ * checks those same courses. Only the lower end is compulsory in each pool,
+ * but credits up to the upper end also count toward the program. */
+function subjectRanges(clauses: ProgramClause[]): void {
+  const index = clauses.findIndex((clause) => /must be [A-Z]{3} and\/or [A-Z]{3} courses/.test(clause.text));
+  if (index < 0) return;
+  const summary = clauses[index]!;
+  const text = normalizeCreditUnits(summary.text);
+  const minimum = text.match(/^(?:\([^()]+\) )?At least ([\d.]+) credits? must be ([A-Z]{3}) and\/or ([A-Z]{3}) courses\.(?: [\d.]+ credits? may be taken from .*)?$/);
+  if (!minimum) return;
+  const subjects = [minimum[2]!, minimum[3]!];
+  const ranges = clauses.slice(index + 1).flatMap((row) => {
+    const range = normalizeCreditUnits(row.text).match(/^([\d.]+) to ([\d.]+) credits? (?:from any ([A-Z]{3}) courses|in language \(([A-Z]{3}) courses\))\.?$/);
+    if (!range || row.advisory || row.credits !== Number(range[1])) return [];
+    return [{ row, subject: range[3] ?? range[4]!, credits: Number(range[1]), maxCredits: Number(range[2]) }];
+  });
+  if (!subjects.every((subject) => ranges.some((range) => range.subject === subject))) return;
+  const rules: Coverage[] = [
+    { kind: "coverage", credits: Number(minimum[1]), subjects, description: summary.text },
+    ...levelMinimums(text),
+  ];
+  summary.req = combine("allOf", rules);
+  summary.credits = null;
+  summary.advisory = false;
+  for (const { row, subject, credits, maxCredits } of ranges) {
+    if (subjects.includes(subject)) row.req = { kind: "pool", subject, credits, maxCredits, description: row.text };
+  }
+}
+
 function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | null): void {
   const clauses = sections.flatMap((section) => section.clauses);
   const extra = scopedMinimums(sections);
@@ -4148,6 +4177,7 @@ export function parseCompletionRequirements(
   restoreWordedAmounts(clauses);
   resolveDistribution(clauses);
   checkProgramMinimums(sections, dropped);
+  subjectRanges(clauses);
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -6397,7 +6427,7 @@ function claimMatches(
   const state: ClaimState = {
     available, claimed: [], earned: 0, unfinished: 0, unclear: 0, assignments,
   };
-  const status = claimReq(req, state, completed, cap);
+  const status = claimReq(req, state, completed, req.kind === "pool" ? req.maxCredits ?? cap : cap);
   return { claimed: state.claimed, earned: state.earned, status };
 }
 
@@ -6512,6 +6542,7 @@ function claimReq(
       const credits = node.credits ?? (cap === null ? 0 : round2(cap - start));
       if (!namesSubject(node) || credits <= 0) return "unknown";
       const need = round2(credits - creditsOf(inside, completed));
+      const room = round2(need + (node.maxCredits ?? credits) - credits);
       const candidates = [...state.available]
         .filter((code) => poolAccepts(node, code))
         // Preserve higher-level courses for more restrictive requirements.
@@ -6523,9 +6554,9 @@ function claimReq(
           if (!node.singleCourse || state.earned === start) takeCourse(node, code, state, completed, codeLimit);
         },
         state,
-        Math.min(cap ?? Infinity, round2(start + need)),
+        Math.min(cap ?? Infinity, round2(start + room)),
       );
-      state.earned = Math.min(state.earned, round2(start + Math.max(0, need)));
+      state.earned = Math.min(state.earned, round2(start + Math.max(0, room)));
       if (round2(state.earned - start) >= need) return "met";
       return state.earned > start || inside.length > 0 ? "partial" : "unmet";
     }
@@ -7607,9 +7638,10 @@ export function evaluateProgram(
 
     // A single Y course may overshoot a 0.5-credit clause; the clause is
     // still only worth what it is worth.
+    const worth = entry.req.kind === "pool" ? entry.req.maxCredits ?? entry.cap : entry.cap;
     let clauseEarned = Math.max(
       0,
-      round2(Math.min(earned, entry.cap ?? Infinity) - creditsOf(repeated, completed)),
+      round2(Math.min(earned, worth ?? Infinity) - creditsOf(repeated, completed)),
     );
 
     const manual = manualOverrides.has(entry.overrideKey);

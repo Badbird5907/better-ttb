@@ -194,3 +194,20 @@ describe("integrative, inquiry-based and/or experiential activity", () => {
     });
   });
 });
+
+describe("overall subject minimums", () => {
+  it("checks five NMC or NML credits over the six credits of ASMAJ1019", () => {
+    const subject = program("ASMAJ1019");
+    const list = "NMC101H1 NMC103H1 NMC241H1 NMC278H1 NMC355H1 NMC386H1 NMC447H1 NMC477H1 NML110Y1 NML210Y1";
+    const full = run(subject, list);
+    expect(full).toMatchObject({ metClauses: 5, earnedCredits: 6, percent: 100 });
+    expect(full.clauses["0.0"]).toMatchObject({ status: "met", earnedCredits: 0, matchedCourses: [] });
+    expect(full.clauses["0.3"]!.earnedCredits).toBe(3.5);
+    expect(full.clauses["0.4"]!.earnedCredits).toBe(2);
+    const five = list.replace(" NML210Y1", "");
+    expect(run(subject, five).clauses["0.0"]!.status).toBe("met");
+    const short = five.replace("NMC103H1", "HIS200Y1");
+    expect(run(subject, short).clauses["0.0"]!.status).toBe("partial");
+    expect(run(subject, short, ["0.0"]).earnedCredits).toBe(4.5);
+  });
+});
