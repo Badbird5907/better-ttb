@@ -1,4 +1,4 @@
-import { FEEDBACK_INBOX, FEEDBACK_MAX_LENGTH, FEEDBACK_TYPES } from "@/lib/feedback";
+import { FEEDBACK_INBOX, FEEDBACK_MAX_LENGTH, FEEDBACK_TYPES, normalizeEmailDomain } from "@/lib/feedback";
 import { getSignedInUser } from "@/server/auth";
 import { bindings } from "@/server/env";
 
@@ -6,7 +6,7 @@ const MAX_BYTES = 32 * 1024;
 const CODE_MINUTES = 10;
 
 async function digest(id: string, email: string, code: string) {
-  const bytes = new TextEncoder().encode(JSON.stringify([id, email, code]));
+  const bytes = new TextEncoder().encode(JSON.stringify([id, normalizeEmailDomain(email), code]));
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 
@@ -45,7 +45,25 @@ function emailBody(text: string) {
 
 function validEmail(email: string) {
   return email.length <= 254 && email.indexOf("@") <= 64 &&
-    /^[a-z0-9_+'%-]+(?:\.[a-z0-9_+'%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(email);
+    /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(email);
+}
+
+// Group known aliases only for throttling. Proof and delivery use the actual address.
+function recipientKey(email: string) {
+  const address = email.toLowerCase();
+  const [local, domain] = address.split("@");
+  const untagged = local!.split("+")[0]!;
+  switch (domain) {
+    case "gmail.com":
+    case "googlemail.com":
+      return untagged.replaceAll(".", "") + "@gmail.com";
+    case "outlook.com":
+    case "hotmail.com":
+    case "live.com":
+      return untagged + "@" + domain;
+    default:
+      return address;
+  }
 }
 
 export async function submitFeedback(request: Request): Promise<Response> {
@@ -100,7 +118,7 @@ export async function submitFeedback(request: Request): Promise<Response> {
     const ip = request.headers.get("CF-Connecting-IP");
     const checks = await Promise.all([
       bindings.AUTH_RATE_LIMIT?.limit({ key: `feedback:ip:${ip ?? "local"}` }),
-      AUTH_EMAIL_RATE_LIMIT?.limit({ key: `feedback:${challenge ? "verify" : "send"}:${email.toLowerCase()}` }),
+      AUTH_EMAIL_RATE_LIMIT?.limit({ key: `feedback:${challenge ? "verify" : "send"}:${recipientKey(email)}` }),
     ]);
     if (checks.some((check) => check && !check.success)) {
       headers.set("Retry-After", "60");
@@ -112,7 +130,7 @@ export async function submitFeedback(request: Request): Promise<Response> {
     cookies.getSetCookie().forEach((cookie) => headers.append("Set-Cookie", cookie));
 
     // Only a verified recipient can receive user-written text through our sender.
-    if (!emailVerified || user?.email !== email) {
+    if (!emailVerified || !user || normalizeEmailDomain(user.email) !== normalizeEmailDomain(email)) {
       if (typeof challenge !== "string" || typeof code !== "string") {
         const issued = await issueCode(ACCOUNTS_DB, email);
         await EMAIL.send({

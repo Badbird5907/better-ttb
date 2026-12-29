@@ -47,6 +47,46 @@ async function verifyGuest() {
 }
 
 describe("feedback mail", () => {
+  it("ignores domain case only for a verified address", async () => {
+    vi.mocked(getSignedInUser).mockResolvedValue({
+      user: { id: "1", email: "Alice@Example.org", pictures: [] },
+      emailVerified: true,
+      cookies: new Headers(),
+    });
+    expect((await post({ email: "Alice@example.org" })).status).toBe(200);
+    expect((await post({ email: "alice@example.org" })).status).toBe(202);
+  });
+
+  it.each(["first!last@example.org", "first$last@example.org"])("allows %s for guests", async (email) => {
+    expect((await post({ email })).status).toBe(202);
+    expect(send.mock.calls[0]?.[0].to).toBe(email);
+  });
+
+  it("groups known aliases for both limits without sharing address verification", async () => {
+    const limit = vi.fn(async (_options: { key: string }) => ({ success: true }));
+    bindings.AUTH_EMAIL_RATE_LIMIT = { limit };
+    const email = "A.Lice+demo@googlemail.com";
+    const response = await post({ email });
+    const { challenge } = await response.json() as { challenge: string };
+    const mail = send.mock.calls[0]![0];
+    expect(mail.to).toBe(email);
+    const code = mail.subject.slice(0, 6);
+    expect((await post({ challenge, code, email: "alice@gmail.com" })).status).toBe(422);
+    expect((await post({ challenge, code, email })).status).toBe(200);
+    expect(send.mock.calls[1]?.[0].cc).toBe(email);
+    await post({ email: "alice+other@gmail.com" });
+    await post({ email: "alice+other@outlook.com" });
+    await post({ email: "alice+other@example.org" });
+    expect(limit.mock.calls.map(([options]) => options.key)).toEqual([
+      "feedback:send:alice@gmail.com",
+      "feedback:verify:alice@gmail.com",
+      "feedback:verify:alice@gmail.com",
+      "feedback:send:alice@gmail.com",
+      "feedback:send:alice@outlook.com",
+      "feedback:send:alice+other@example.org",
+    ]);
+  });
+
   it("uses a verified account email directly, keeps the destination fixed and sets CC and Reply-To", async () => {
     vi.mocked(getSignedInUser).mockResolvedValue({
       user: { id: "1", email: input.email, pictures: [] },
@@ -97,6 +137,8 @@ describe("feedback mail", () => {
 
   it.each([
     { type: "other" }, { email: "bad" }, { email: "a@example.org,other@example.org" },
+    { email: "a..b@example.org" }, { email: ".a@example.org" }, { email: "a.@example.org" },
+    { email: "a".repeat(65) + "@example.org" },
     { email: "a@example.org\r\nBcc: other@example.org" }, { code: "123456" },
     { message: "  " }, { message: "x".repeat(4001) }, { email: [input.email] },
   ])("rejects invalid fields before sending", async (fields) => {

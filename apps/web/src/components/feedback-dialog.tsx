@@ -6,7 +6,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { FEEDBACK_INBOX, FEEDBACK_MAX_LENGTH, FEEDBACK_TYPES, type FeedbackType } from "@/lib/feedback";
+import { FEEDBACK_INBOX, FEEDBACK_MAX_LENGTH, FEEDBACK_TYPES, normalizeEmailDomain, type FeedbackType } from "@/lib/feedback";
 
 export function FeedbackDialog({ initialEmail, onClose, returnFocusRef }: {
   initialEmail: string;
@@ -23,7 +23,7 @@ export function FeedbackDialog({ initialEmail, onClose, returnFocusRef }: {
   const [error, setError] = React.useState("");
   const address = email.trim();
   const bug = type === "bug";
-  const needsCode = !initialEmail || address !== initialEmail;
+  const needsCode = !initialEmail || normalizeEmailDomain(address) !== normalizeEmailDomain(initialEmail);
   // PR previews have neither an email binding nor access to the accounts DB.
   const preview = import.meta.env.VITE_WORKER_PREVIEW;
   const action = preview ? "Open email app" : challenge ? "Verify and send" :
@@ -70,7 +70,8 @@ export function FeedbackDialog({ initialEmail, onClose, returnFocusRef }: {
       }
     } catch {
       edit();
-      setError("We couldn’t confirm delivery. Check your inbox before trying again.");
+      setError("We couldn’t confirm delivery. Check your inbox before trying again." +
+        (challenge ? " If you retry, request a new code." : ""));
     } finally {
       setPending(false);
     }
