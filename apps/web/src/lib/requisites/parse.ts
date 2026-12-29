@@ -739,7 +739,8 @@ function withPairAverage(children: ReqNode[]): ReqNode | null {
   if (children.length !== 3 || first?.type !== "course" || second?.type !== "course" || note?.type !== "text") {
     return null;
   }
-  const match = note.text.match(/^average of both must be (\d{1,3})\s*%$/i);
+  const match = note.text.match(/^average of both must be (\d{1,3})\s*%$/i) ??
+    note.text.match(/^with at least an? (\d{1,3})\s*% average across both courses$/i);
   if (!match || first.code === second.code) return null;
   const minAverage = Number(match[1]);
   return { type: "and", children: [first, second], minAverage, label: `Minimum average of ${minAverage}%` };

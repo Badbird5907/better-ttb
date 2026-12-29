@@ -883,24 +883,29 @@ function averageStatus(
   if (amount.overallAverage && (possible.length !== certain.length || !certain.length)) return "unknown";
   const credits = amount.overallAverage ? creditsFor(certain, weights) : amount.credits;
   if (!credits) return "unknown";
-  // Even counting the best marks first and allowing partial course
-  // weights, the minimum must be reachable. Missing marks may be 100.
-  let remaining = credits;
-  let points = 0;
-  const best = (code: string) => grades[code] ?? 100;
-  for (const code of possible.slice().sort((a, b) => best(b) - best(a))) {
-    const weight = Math.min(remaining, creditsFor([code], weights));
-    remaining -= weight;
-    points += weight * best(code);
+  // Allow a fraction of the last course to bound every possible selection
+  // without assuming which credits the department will use.
+  function points(selection: "highest" | "lowest") {
+    const highest = selection === "highest";
+    const mark = (code: string) => grades[code] ?? (highest ? 100 : 0);
+    const sorted = possible.slice().sort((a, b) => highest ? mark(b) - mark(a) : mark(a) - mark(b));
+    let remaining = credits;
+    let total = 0;
+    for (const code of sorted) {
+      const weight = Math.min(remaining, creditsFor([code], weights));
+      total += weight * mark(code);
+      remaining -= weight;
+      if (remaining <= 0) break;
+    }
+    return total;
   }
-  if (points < minimum * credits) return "unmet";
-  // A mixed average is conclusive when there is only one set of courses
-  // to use. "A B+ grade" might require the mark in every course.
-  const enough = certain.filter((code) => (grades[code] ?? -1) >= minimum);
-  if (creditsFor(enough, weights) >= credits) return "met";
-  if (amount.gradeOrAverage || possible.length !== certain.length || creditsFor(possible, weights) !== credits ||
-      possible.some((code) => grades[code] == null)) return "unknown";
-  return "met";
+  if (points("highest") < minimum * credits) return "unmet";
+  // "A B+ grade" might require the mark in every course.
+  if (amount.gradeOrAverage) {
+    const enough = certain.filter((code) => (grades[code] ?? -1) >= minimum);
+    return creditsFor(enough, weights) >= credits ? "met" : "unknown";
+  }
+  return points("lowest") >= minimum * credits ? "met" : "unknown";
 }
 
 /** Courses in `used` only count towards plain totals. */

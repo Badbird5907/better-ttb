@@ -155,7 +155,14 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
         return result("review", [`Confirm your completed credits to check the limit of ${amount.max} credits`]);
       }
       if (status === "unmet") return gap(node.raw);
-      if (status === "unknown") return result(amount?.minGrade !== undefined ? "grade-pending" : "review", [node.raw]);
+      if (status === "unknown") {
+        // A mark alone cannot establish that a transfer counts.
+        if (amount?.minGrade !== undefined && Object.values(projected).includes(null)) {
+          const best = Object.fromEntries(Object.entries(projected).map(([code, grade]) => [code, grade ?? 100]));
+          if (evaluateReq(node, best, weights) === "met") return result("grade-pending", [node.raw]);
+        }
+        return result("review", [node.raw]);
+      }
       return result(evaluateReq(node, completed, weights) === "met" ? "met" : "on-track");
     }
 

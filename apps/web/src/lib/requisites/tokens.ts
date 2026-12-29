@@ -251,7 +251,7 @@ function consumeAlternative(following: string, separator: ";" | "," | null, toke
 /** A comma inside a program name or a list of examples is not an AND. */
 function continuesName(before: string, next: string): boolean {
   if (/^(?:e\.g\.|such as\b)/i.test(next) || /\b(?:such as|e\.g\.)(?: |$)/i.test(before)) return true;
-  if (/\b(?:application|approval|permission|consent)\b/i.test(next.split(",")[0]!)) return false;
+  if (/\b(?:application|approval|permission|consent)\b/i.test(next.split(/[,;)\]]/, 1)[0]!)) return false;
   if (!/^(?:(?:or|and) (?:the )?)?[A-Z][a-z]/.test(next)) return false;
   return /\b(?:enrol+ment|registration|restricted to students|major|specialist|centre for|department of)\b/i.test(before) ||
     /\barea of focus\b/i.test(next);
