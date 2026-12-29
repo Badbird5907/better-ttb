@@ -85,8 +85,11 @@ describe("a number of courses to pick from a list", () => {
   });
 
   it("leaves the rules around the list alone (ASMAJ1068)", () => {
-    const text = "( PSL300H1 , PSL301H1 )/ PSL302Y1 ; CSB349H1 / PSL350H1 ; any two of: NFS382H1 , NFS386H1 ; NFS302H1";
-    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS386H1 NFS302H1")).toBe("met");
+    const text = "( PSL300H1 , PSL301H1 )/ PSL302Y1 ; CSB349H1 / PSL350H1 ; any two of: NFS382H1 , NFS386H1 , NFS301H1 ; NFS302H1";
+    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS382H1 NFS386H1 NFS302H1")).toBe("met");
+    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS386H1 NFS302H1")).toBe("partial");
+    expect(statusOf(text, "PSL302Y1 PSL350H1 NFS386H1 NFS382H1")).toBe("partial");
+    expect(statusOf("One of PHL373H1 , ENV333H1 ; JGE321H1 , JGE331H1", "JGE321H1")).toBe("met"); // ASMIN1107
     expect(statusOf(text, "PSL302Y1 NFS386H1 NFS302H1 NFS382H1")).toBe("partial");
     expect(statusOf(text, "PSL302Y1 PSL350H1 NFS302H1")).toBe("partial");
   });
@@ -267,6 +270,13 @@ describe("an amount that every group of its list is needed for", () => {
   ])("leaves the student a choice when %s", (_reason, text, codes) => {
     expect(clauseOf(text).req).toMatchObject({ kind: "chooseCredits", credits: 1 });
     expect(statusOf(text, codes)).toBe("met");
+  });
+
+  it("counts a slash group only once in a longer pick list (ASFOC1689O, ASFOC1689P)", () => {
+    const options = "1.0 credit from the following: CSC317H1 / CSC320H1 , CSC311H1 , CSC343H1 , CSC457H1 / CSC458H1";
+    expect(statusOf(options, "CSC317H1 CSC320H1")).not.toBe("met");
+    expect(statusOf(options, "CSC317H1 CSC458H1")).toBe("met");
+    expect(statusOf("1.0 credit from CSC317H1 / CSC320H1 / CSC311H1", "CSC317H1 CSC320H1")).toBe("met");
   });
 
   it("does not add halves of two pairs together (ASSPE0271, ERSPE2470)", () => {
@@ -530,5 +540,218 @@ describe("a remark in brackets between two options", () => {
   it("still shows the condition of the option it is about", () => {
     expect(statusOf("GER150H1 (to be taken within the first two years of studies) or GER310H1", "GER150H1")).not.toBe("met");
     expect(statusOf("ECO101H1 & ECO102H1 (with a combined average of at least 67%) or ECO105Y1", "ECO101H1 ECO102H1")).not.toBe("met");
+  });
+});
+
+describe("separate rules joined by and after a list", () => {
+  it("needs the amount from each list even after a course title (SCMAJ0272B)", () => {
+    const text = "1.5 credits from the following: PHYB56H3 Introduction to Quantum Physics PHYB21H3 Electricity and Magnetism PHYB52H3 Thermal Physics PHYB54H3 Mechanics: From Oscillations to Chaos and 2.0 credits from the following: ASTC02H3 Practical Astronomy ASTC25H3 Astrophysics MATC34H3 Complex Variables MATC46H3 Differential Equations II PHYC50H3 Electromagnetic Theory";
+    const upper = "ASTC02H3 ASTC25H3 MATC34H3 MATC46H3";
+    expect(statusOf(text, "PHYB56H3 PHYB21H3 PHYB52H3 " + upper)).toBe("met");
+    expect(statusOf(text, "PHYB56H3 PHYB21H3 PHYC50H3 " + upper)).not.toBe("met");
+    expect(statusOf(text, "PHYB56H3 PHYB21H3 PHYB52H3 PHYB54H3 ASTC02H3 ASTC25H3 MATC34H3")).not.toBe("met");
+  });
+
+  it("keeps the fixed course between two choices (SCMAJ1160, SCSPE1160A)", () => {
+    const methods = "0.5 credit from the following: PSYA06H3 Introduction to Data Analysis STAB22H3 Statistics I STAB23H3 Introduction to Statistics for the Social Sciences and: PSYB06H3 Applied Statistical Analysis for Psychology & Neuroscience";
+    const major = "Statistical Methods (1.0 credit) " + methods + " Notes : *1. Department of Psychology students are strongly encouraged to choose the PSYA06H3 course option.";
+    expect(statusOf(major, "STAB22H3 PSYB06H3")).toBe("met");
+    expect(statusOf(major, "PSYA06H3 STAB22H3")).not.toBe("met");
+    expect(statusOf(major, "PSYB06H3")).not.toBe("met");
+    const specialist = methods + " and 0.5 credit from the following: PSYC06H3 Advanced Statistical Analysis PSYC08H3 Advanced Data Analysis";
+    expect(statusOf(specialist, "STAB23H3 PSYB06H3 PSYC08H3")).toBe("met");
+    expect(statusOf(specialist, "STAB23H3 STAB22H3 PSYC08H3")).not.toBe("met");
+    expect(statusOf("0.5 credit from the following: PSYA06H3 , STAB22H3 and STAB23H3", "STAB22H3")).toBe("met");
+  });
+
+  it("keeps a titled required course in front of a choice (SCMIN1811, SCMAJ2156)", () => {
+    const text = "Foundations - 1.0 credit as follows: CITB04H3 City Politics and 0.5 credit from the following: CITB01H3 Canadian Cities and Planning GGRA03H3 Cities and Environments";
+    expect(statusOf(text, "CITB04H3 CITB01H3")).toBe("met");
+    expect(statusOf(text, "CITB01H3 GGRA03H3")).not.toBe("met");
+  });
+
+  it("reserves the remaining credits for the second list (SCMAJ1472)", () => {
+    const text = "Advanced Foundations (1.5 credits) at least 1.0 credit must be taken from: NROC36H3 Molecular Neuroscience NROC61H3 Learning and Motivation NROC64H3 Sensorimotor Systems the remaining 0.5 credit should be taken from the following: BIOC14H3 Genes, Environment and Behaviour PSYC62H3 Drugs and the Brain";
+    expect(statusOf(text, "NROC36H3 NROC61H3 PSYC62H3")).toBe("met");
+    expect(statusOf(text, "NROC36H3 NROC61H3 NROC64H3")).not.toBe("met");
+  });
+});
+
+describe("a course count with a title", () => {
+  it("reads and/or inside a heading as part of its name (SCMAJ2015)", () => {
+    const text = "At least two of International Relations and/or Comparative Politics (1.0 credit): POLB80H3 Introduction to International Relations I POLB81H3 Introduction to International Relations II POLB91H3 Introduction to Comparative Politics";
+    expect(statusOf(text, "POLB80H3 POLB91H3")).toBe("met");
+    expect(statusOf(text, "POLB80H3")).not.toBe("met");
+  });
+
+  it("counts work terms even if they earn zero credits (SCSPE2432B, SCSPE01332)", () => {
+    const text = "Students must complete COPC71H3 – Management Co-op Work Term 1 and at least two of the following co-op work term courses: COPC72H3 – Management Co-op Work Term 2 COPC73H3 – Management Co-op Work Term 3 COPC79H3 – Entrepreneurial Co-op Work Term";
+    const program = { id: "SCSPE2432B", completion: rule(text) } as DegreeProgram;
+    const status = (...codes: string[]) => evaluateProgram(program, Object.fromEntries(codes.map((code) => [code, 0])), new Set()).clauses["0.0"]!.status;
+    expect(status("COPC71H3", "COPC72H3", "COPC79H3")).toBe("met");
+    expect(status("COPC71H3", "COPC73H3")).not.toBe("met");
+    expect(status("COPC72H3", "COPC73H3", "COPC79H3")).not.toBe("met");
+  });
+
+  it("requires a separate work term beyond the international placement (SCSPE2431J)", () => {
+    const page = `1. COPC80H3
+      2. In addition, students must complete at least one of the following co-op work term courses: COPC72H3 – Management Co-op Work Term 2 COPC80H3 – International Co-op Work Term (in addition to the required international co-op work term listed above)`;
+    expect(progressIn(programOf(page), "COPC80H3 COPC72H3")["0.1"]!.status).toBe("met");
+    expect(progressIn(programOf(page), "COPC80H3")["0.1"]!.status).not.toBe("met");
+  });
+});
+
+describe("headings that introduce options", () => {
+  it("needs two complete selections, not five selections or parts of three (ASMAJ2207)", () => {
+    const text = "Two of the following selections: 1.0 credit from the following First year Economics courses: ECO101H1 , ECO102H1 , ECO105Y1 ; 1.0 credit from the following First year Geography courses: GGR107H1 , GGR112H1 , and GGR124H1 ; 1.0 credit from the following First year Sociology courses: SOC100H1 , SOC150H1";
+    expect(clauseOf(text).credits).toBe(2);
+    expect(statusOf(text, "ECO105Y1 GGR107H1 GGR124H1")).toBe("met");
+    expect(statusOf(text, "ECO105Y1 GGR107H1 SOC100H1")).not.toBe("met");
+  });
+
+  it("continues an elective list across semicolons until the next amount (ASMAJ2655, ASMIN1006)", () => {
+    const lab = "0.5 credit laboratory course from: CSB472H1 , CSB474H1 ; EEB460H1";
+    expect(statusOf(lab, "CSB474H1")).toBe("met");
+    expect(statusOf(lab, "EEB460H1")).toBe("met");
+    const text = "1.0 credits: BIO120H1 ; BIO220H1 0.5 credits in organismal biology from: BIO251H1 ; EEB263H1 ; EEB266H1 0.5 credits in core ecology and evolution from: EEB314H1 ; EEB318H1 ; EEB319H1";
+    expect(clauseOf(text).credits).toBe(2);
+    expect(statusOf(text, "BIO120H1 BIO220H1 EEB266H1 EEB319H1")).toBe("met");
+    expect(statusOf(text, "BIO120H1 BIO220H1 EEB263H1 EEB266H1")).not.toBe("met");
+  });
+
+  it("counts the minimum from the first list toward both lists combined (ASMAJ2027B, ASMAJ2276B)", () => {
+    const text = "2.5 credits from electives in composition, music technology, music history, culture and theory, and music and health, of which at least 1.5 credits must be completed from composition or music technology courses: Composition or music technology courses : CMU113H1 ; CMU314Y1 ; CMU414H1 ; DMU313H1 Music history, culture and theory, and music and health courses: HMU200+ level courses ; JMU210H1 ; JMU215H1";
+    expect(statusOf(text, "CMU314Y1 CMU414H1 JMU215H1 HMU425H1")).toBe("met");
+    expect(statusOf(text, "CMU314Y1 CMU414H1 CMU113H1 DMU313H1")).toBe("met");
+    expect(statusOf(text, "CMU314Y1 JMU210H1 JMU215H1 HMU425H1")).not.toBe("met");
+  });
+
+  it("leaves conditional offerings and approvals out of the automatic choice (ASFOC0652A, ASMAJ2289)", () => {
+    const focus = "1.0 credit from the following list, including at least 0.5 credit at the 300+ level. HIS230H1 , HIS310H1 , HIS417H1 Some offerings of HIS357H1 , HIS389H1 may also count towards this focus. Check with the department for current offerings.";
+    expect(statusOf(focus, "HIS230H1 HIS310H1")).toBe("met");
+    expect(statusOf(focus, "HIS230H1 HIS357H1")).not.toBe("met");
+    const stats = "1.0 credit from remaining STA300+ level courses not used toward other program requirements in the following list: STA303H1 , STA304H1 , STA305H1 ( STA399H1 and STA399Y1 may be considered on a case by case basis with the approval of the Associate Chair, Undergraduate Studies (Statistics)).";
+    expect(statusOf(stats, "STA303H1 STA305H1")).toBe("met");
+    expect(statusOf(stats, "STA303H1 STA399H1")).not.toBe("met");
+    expect(statusOf(stats, "STA303H1 STA310H1")).not.toBe("met");
+    expect(JSON.stringify(clauseOf(stats).req)).toContain("with the approval");
+  });
+});
+
+describe("whole alternatives in a list that also offers individual courses", () => {
+  it.each([
+    ["ASMAJ0482", "MAT130H1 / MAT135H1 , MAT136H1 , ( MAT148H1 , MAT149H1 )/ MAT137Y1 , ( MAT158H1 , MAT159H1 )/ MAT157Y1 , PHY131H1 , PHY132H1"],
+    ["ASMAJ1003", "JMB170Y1 / MAT130H1 / MAT135H1 / MAT136H1 / ( MAT148H1 , MAT149H1 )/ MAT137Y1 / ( MAT158H1 , MAT159H1 )/ MAT157Y1 / PHY131H1 / PHY132H1"],
+    ["ASSPE2082", "any combination of ( MAT130H1 / MAT135H1 , MAT136H1 )/ ( MAT148H1 , MAT149H1 / MAT137Y1 )/ ( MAT158H1 , MAT159H1 / MAT157Y1 ), PHY131H1 / PHY151H1 , PHY132H1 / PHY152H1 (see NOTE 1)"],
+  ])("keeps each calculus pair intact in %s", (_id, options) => {
+    const text = `1.0 credit from ${options}`;
+    expect(statusOf(text, "MAT148H1 MAT158H1")).not.toBe("met");
+    expect(statusOf(text, "MAT148H1 PHY132H1")).not.toBe("met");
+    for (const courses of ["MAT148H1 MAT149H1", "MAT157Y1", "PHY131H1 PHY132H1"]) {
+      expect(statusOf(text, courses)).toBe("met");
+    }
+  });
+
+  it("keeps open-ended gateway options together (ASMAJ1228)", () => {
+    const text = "1.0 credit from gateway 100-level courses. Possibilities include but are not limited to: ( MUN100H1 and MUN110H1 ) or ( CAS100H1 and MUN120H1 ) or ECO105Y1";
+    expect(statusOf(text, "MUN100H1 CAS100H1")).not.toBe("met");
+    expect(statusOf(text, "MUN100H1 MUN110H1")).toBe("met");
+  });
+
+  it("accepts the year option even when the other code lacks its campus digit (ASMAJ1762)", () => {
+    const text = "( MAT158H1 , MAT159H/ MAT157Y1 )";
+    expect(statusOf(text, "MAT157Y1")).toBe("met");
+    expect(statusOf(text, "MAT158H1")).not.toBe("met");
+  });
+});
+
+describe("a credit from one language (ASMAJ1626)", () => {
+  it("keeps languages with a shared subject separate and respects pairs under a heading", () => {
+    const text = "1.0 credit from one the following languages: French: ( FSL100H1 and FSL102H1 )/ ( FSL120H1 and FSL122H1 ) Polish: SLA106H1 and SLA116H1 Bosnian, Croatian, and Serbian: SLA117H1 and SLA118H1";
+    expect(statusOf(text, "FSL100H1 FSL120H1")).not.toBe("met");
+    expect(statusOf(text, "SLA106H1 SLA118H1")).not.toBe("met");
+    expect(statusOf(text, "FSL120H1 FSL122H1")).toBe("met");
+    expect(statusOf(text, "SLA117H1 SLA118H1")).toBe("met");
+  });
+
+  it("allows two French options while keeping the consultation route manual", () => {
+    const text = "1.0 credit from one of the following languages, or 1.0 credit in non-language courses related to your chosen language of study, selected in consultation with the Program Coordinator: French: FSL420H1 / FSL442H1 / FSL443H1 German: GER300Y1 / ( GER370H1 and GER372H1 )/ GER400H1";
+    expect(statusOf(text, "FSL420H1 GER400H1")).not.toBe("met");
+    expect(statusOf(text, "GER370H1 GER400H1")).not.toBe("met");
+    expect(statusOf(text, "FSL420H1 FSL443H1")).toBe("met");
+    expect(JSON.stringify(clauseOf(text).req)).toContain("selected in consultation");
+  });
+});
+
+describe("references to another course list", () => {
+  it("includes unused courses from the immediately preceding list (ASSPE1682)", () => {
+    const page = programOf(`1. 1.0 credit from the following language courses: CLT141Y1 / CLT242Y1 / CLT243H1 / CLT244H1
+      2. 1.0 credit from the list above and/or SMC165H1 / MST226H1 / CLT250H1`);
+    expect(progressIn(page, "CLT141Y1 CLT243H1 SMC165H1")["0.1"]!.status).toBe("met");
+    expect(progressIn(page, "CLT141Y1 SMC165H1")["0.1"]!.status).not.toBe("met");
+  });
+
+  it.each([
+    ["ASMAJ0235", "1.0 additional credit from Group A or B, OR 1.0 credit at any level of an Asian language (see Accepted Language Courses below)"],
+    ["ASMIN0235", "1.0 credit from Group A or B (excluding 100-level courses), or at any level in an Asian language (see Accepted Language Courses below)"],
+  ])("resolves only the named language appendix as a separate option in %s", (_id, text) => {
+    const page = `1. ${text}
+      Group A: Social Science AFR389H1 , CAS200H1 , CAS201H1 , CAS202H1
+      Group B: Humanities BPM214H1 , CAS310H1 , CAS320H1 , CAS350H1
+      Accepted Language Courses EAS100Y1 , EAS101Y1 , EAS200Y1 , EAS201H1`;
+    expect(firstStatus(page, "EAS100Y1")).toBe("met");
+    expect(firstStatus(page, "CAS200H1 BPM214H1")).toBe("met");
+    expect(firstStatus(page, "CAS200H1 EAS201H1")).not.toBe("met");
+    expect(firstStatus(page.replace("Accepted Language Courses EAS", "Other Courses EAS"), "EAS100Y1")).not.toBe("met");
+  });
+});
+
+it("keeps approval on the substitute for the listed courses (ERCER0714)", () => {
+  const text = "3.0 credits are required. FAH289H5 FAH310H5 FAH451H5 VST410Y5 FAH479H5 or FAH498H5 or another course in which the study of curating is foregrounded (this course must be approved for certificate credit in advance; see Undergraduate Counsellor)";
+  const fixed = "FAH289H5 FAH310H5 FAH451H5 VST410Y5";
+  expect(statusOf(text, fixed + " FAH498H5")).toBe("met");
+  expect(statusOf(text, fixed + " FAH490H5")).not.toBe("met");
+  expect(JSON.stringify(clauseOf(text).req)).toContain("this course must be approved");
+});
+
+it("uses the amount printed inside the heading for a titled choice (SCMIN1810)", () => {
+  const text = "Applications (1.5 credits at the C- or D-level, from the following): CITC01H3 Urban Communities and Neighbourhoods Case Study: East Scarborough CITC02H3 Placements in Community Development CITC03H3 Housing Policy and Planning CITC04H3 Current Municipal and Planning Policy and Practice in Toronto";
+  expect(clauseOf(text).credits).toBe(1.5);
+  expect(statusOf(text, "CITC01H3 CITC02H3 CITC03H3")).toBe("met");
+  expect(statusOf(text, "CITC01H3 CITC02H3")).not.toBe("met");
+});
+
+it("continues the list after an example within a subject pool (ASSPE1762)", () => {
+  const text = "An additional 1.0 credit at the 4th year level from the following list: any other BCH 400-series course including the 4th year BCH research project courses (see NOTE 2), BCB420H1 , CHM447H1 , MGY420H1 , MGY425H1";
+  expect(statusOf(text, "CHM447H1 MGY420H1")).toBe("met");
+  expect(statusOf(text, "BCH440H1 BCB420H1")).toBe("met");
+  expect(statusOf(text, "BCH310H1 BCB420H1")).not.toBe("met");
+});
+
+describe("lists following a campus choice", () => {
+  it("treats the prerequisite reminder as part of the electives heading (ERMAJ1443)", () => {
+    const page = `1. 1.5 additional credits in WGS at any level or from the list of electives below
+      Electives : Students are responsible for checking the co- and prerequisites for all courses. Anthropology: ANT211H5 or ANT331H5 or ANT335H5 Classical Civilization: CLA319H5`;
+    expect(clausesOf(page)[1]!.advisory).toBe(true);
+    expect(firstStatus(page, "ANT211H5 ANT335H5 CLA319H5")).toBe("met");
+    expect(firstStatus(page, "ANT211H5 ANT335H5")).not.toBe("met");
+  });
+
+  it.each([" ", "\n"])("accepts either distribution across two groups (SCMAJ1160M, SCSPE1160M/N) %j", (gap) => {
+    const page = `1. Psychosocial and Psychobiological Breadth (1.5 credits): Students are required to take 1.0 credit from one group and 0.5 credit from the other group:${gap}Psycho-Social Grouping PSYB38H3 PSYC15H3 PSYC17H3
+      Psycho-Biological Grouping PSYB55H3 PSYB64H3 PSYC31H3`;
+    expect(clausesOf(page).filter((clause) => !clause.advisory)).toHaveLength(1);
+    expect(firstStatus(page, "PSYB38H3 PSYC15H3 PSYB55H3")).toBe("met");
+    expect(firstStatus(page, "PSYB38H3 PSYB64H3 PSYC31H3")).toBe("met");
+    expect(firstStatus(page, "PSYB38H3 PSYC15H3 PSYC17H3")).not.toBe("met");
+  });
+
+  it("stops optional concentrations before the next numbered rule (SCSPE24320)", () => {
+    const page = `1. Concentration Courses – 1.5 credits from: MGEC11H3 MGSC05H3 MGSC10H3 MGSC14H3 MGSC35H3 MGSD15H3 MGSD55H3
+      Based on courses selected, students can obtain the following concentrations within the Management Strategy stream:
+      Quantitative Strategy and Analysis : MGSC10H3 , MGEC11H3 and MGSD55H3
+      Technology Strategy : MGSC10H3 , MGSC35H3 , and [ MGSD15H3 or MGSD55H3 ]
+      2. Advanced Course – 0.5 credit: MGSD01H3`;
+    expect(clausesOf(page).map((clause) => clause.advisory)).toEqual([false, true, true, true, false]);
   });
 });
