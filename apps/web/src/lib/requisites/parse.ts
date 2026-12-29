@@ -57,7 +57,9 @@ function computeParsedRequisite(
     const ruleCodes = scanCourseCodes(withoutUnaskedCourses(asked.join(" "))).filter((code) => !dropped.includes(code));
     const requirement = combineStatements(statements);
     const own = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
-    const root = own && withRulesBeside(own);
+    const campuses = new Set(courseCodes.map((code) => code.at(-1)).filter((digit) => /[135]/.test(digit!)));
+    const campus = context.courseCode?.at(-1) ?? (campuses.size === 1 ? courseCodes[0]?.at(-1) : undefined);
+    const root = own && withRulesBeside(own, campus);
     // Notes that name courses but no rule may still hide one.
     const onlyNotes = statements.every((statement) => statement.kind === "note");
     const confidence =
@@ -241,8 +243,9 @@ function withoutCourse(root: ReqNode | null, code: string): ReqNode | null {
  * Tells each credit amount which rules it has to share courses with. In
  * "LIN101H1, and 1.0 credit in LIN" the LIN101H1 may not count twice.
  */
-function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqNode {
+function withRulesBeside(node: ReqNode, campus: string | undefined, siblings: readonly ReqNode[] = []): ReqNode {
   if (node.type === "credits") {
+    if (campus) node = { ...node, campus };
     const besides = rulesUsingCredits(node, siblings);
     return besides.length > 0 ? { ...node, besides } : node;
   }
@@ -255,6 +258,7 @@ function withRulesBeside(node: ReqNode, siblings: readonly ReqNode[] = []): ReqN
   const children = node.children.map((child) =>
     withRulesBeside(
       child,
+      campus,
       node.type === "and" ? [...siblings, ...node.children.filter((other) => other !== child)] : siblings,
     ),
   );

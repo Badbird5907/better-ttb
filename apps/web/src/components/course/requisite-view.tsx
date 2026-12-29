@@ -166,7 +166,8 @@ export function ReqNodeView({
   const weights = graph ? creditWeights(graph) : undefined;
 
   if (isCreditsNode(node)) {
-    const met = evaluateReq(node, courses, weights) === "met";
+    const status = evaluateReq(node, courses, weights);
+    const met = status === "met";
     return (
       <span
         className={cn(
@@ -176,6 +177,7 @@ export function ReqNodeView({
         )}
       >
         {met && <span className="sr-only">Satisfied: </span>}
+        {status === "unknown" && <span className="text-muted-foreground">Check: </span>}
         {node.raw}
       </span>
     );

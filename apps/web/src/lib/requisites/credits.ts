@@ -698,6 +698,7 @@ export function creditProgress(
   weights?: CreditWeights,
   used: ReadonlySet<string> = new Set(),
   grades: Readonly<Record<string, number | null>> = {},
+  campus?: string,
 ): CreditProgress | null {
   const rule = creditRule(raw);
   if (!rule) return null;
@@ -708,11 +709,19 @@ export function creditProgress(
   let possible = certain;
   let met = rule.complete;
   let earned = 0;
+  // Letter levels always refer to UTSC, including a level without a subject.
+  const letterLevel = /[A-D]\s*-?\s*[Ll]evel\b/.test(raw);
   for (const amount of rule.amounts) {
     const { credits, max = Infinity, pool, minGrade, categories } = amount;
     const { subjects, ...otherLimits } = pool;
     const possiblePool = amount.openSubjects ? otherLimits : pool;
-    const category = (code: string) => categories ? weights?.matchesCategory?.(code, categories) : true;
+    const local = letterLevel && (pool.levels || pool.minLevel) ? "3" : (subjects || categories) && campus;
+    // A transfer may count, but neither a matching prefix nor the other
+    // campus's distribution can establish an equivalence.
+    const category = (code: string) => {
+      if (local && !code.endsWith(local)) return undefined;
+      return categories ? weights?.matchesCategory?.(code, categories) : true;
+    };
     possible = possible.filter((code) =>
       accepts(possiblePool, code) && category(code) !== false &&
       (minGrade === undefined || grades[code] == null || grades[code] >= minGrade),

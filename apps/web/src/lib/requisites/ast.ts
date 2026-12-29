@@ -4,6 +4,8 @@ import { formatCredits } from "@/lib/credits";
 export interface CreditsNode {
   type: "credits";
   raw: string;
+  /** The host campus for subject and distribution minima. */
+  campus?: string;
   /** Set for "3.0 credits in PHL, including ...". What stands beside it is part of the total. */
   includes?: true;
   /** Rules beside it whose courses do not clearly count here again. */
