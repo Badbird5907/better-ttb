@@ -5,6 +5,7 @@ import * as React from "react";
 import type { BreadthIndex } from "@/lib/degree/breadth";
 import {
   FULL_LOAD,
+  isFullYear,
   pinnedInTerm,
   planningTerms,
   suggestCourses,
@@ -101,18 +102,26 @@ function Terms({
       [breadthAssignments, breadthIndex, completed, graph, overrides, plan.pinned, programs],
     ),
   );
-  const [currentPicks, nextPicks] = React.useMemo(() => {
+  const [currentPicks, continuing, nextPicks] = React.useMemo(() => {
     const [first, second] = planningTerms(term);
     const room = (target: PlanningTerm) =>
       Math.max(0, FULL_LOAD - pinnedInTerm(input.pinned, target).length);
-    const picks = suggestCourses({ ...input, target: first, count: room(first) });
+    // A full-year course suggested for the fall takes a place in the winter too.
+    const picks = suggestCourses({
+      ...input,
+      target: first,
+      count: room(first),
+      fullYearCount: room(second),
+    });
+    const fullYear = second.published ? picks.filter(isFullYear) : [];
 
     return [
       picks,
+      fullYear,
       suggestCourses({
         ...input,
         target: second,
-        count: room(second),
+        count: room(second) - fullYear.length,
         assumed: picks.map((pick) => pick.code),
       }),
     ];
@@ -130,6 +139,7 @@ function Terms({
       <TermColumn
         target={next}
         pinned={pinnedInTerm(plan.pinned, next)}
+        continuing={continuing}
         picks={nextPicks}
         note={
           next.published
@@ -145,21 +155,26 @@ function Terms({
 function TermColumn({
   target,
   pinned,
+  continuing = [],
   picks,
   note,
   onOpenCourse,
 }: {
   target: PlanningTerm;
   pinned: readonly PinnedCourse[];
+  /** Full-year courses suggested for the term before. */
+  continuing?: readonly SuggestedPick[];
   picks: readonly SuggestedPick[];
   note: string;
   onOpenCourse: (code: string) => void;
 }): React.ReactElement {
   const coursesByKey = useCoursesByKey();
   // The ranking lags a click on Pin by a frame; don't list the course twice.
-  const visible = picks.filter(
-    (pick) => !pinned.some((course) => course.courseCode === pick.code),
-  );
+  const notPinned = (pick: SuggestedPick) =>
+    !pinned.some((course) => course.courseCode === pick.code);
+  const visible = picks.filter(notPinned);
+  const carriedOver = continuing.filter(notPinned);
+  const listed = pinned.length + carriedOver.length + visible.length;
 
   return (
     <section className="min-w-0">
@@ -179,6 +194,18 @@ function TermColumn({
             onOpenCourse={onOpenCourse}
           />
         ))}
+        {carriedOver.map(({ code, course }) => (
+          <CourseRow
+            key={code}
+            code={code}
+            name={course.name}
+            sectionCode={course.sectionCode}
+            pinnable={target.published}
+            onOpenCourse={onOpenCourse}
+          >
+            <p className="mt-0.5 text-xs text-muted-foreground">Continues from the fall</p>
+          </CourseRow>
+        ))}
         {visible.map((pick) => (
           <PickRow
             key={pick.code}
@@ -189,9 +216,9 @@ function TermColumn({
         ))}
       </ul>
 
-      {pinned.length + visible.length < FULL_LOAD && (
+      {listed < FULL_LOAD && (
         <p className="border-t py-2.5 text-xs text-muted-foreground">
-          {pinned.length + visible.length === 0
+          {listed === 0
             ? "Nothing your programs still need runs this term with your prerequisites. Take what you like."
             : "Fill the rest with electives you like."}
         </p>
@@ -368,7 +395,7 @@ function Notes({ suggestion: { check, full } }: { suggestion: Suggestion }) {
   return (
     <p className="mt-0.5 text-xs text-muted-foreground">
       {full && (
-        <span className="text-amber-700 dark:text-amber-400">Full right now</span>
+        <span className="text-amber-700 dark:text-amber-400">No open spots right now</span>
       )}
       {full && check && " · "}
       {check}

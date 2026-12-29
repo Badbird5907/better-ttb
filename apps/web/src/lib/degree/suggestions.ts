@@ -11,6 +11,7 @@ import {
   type ProgramProgress,
   type ProgramReq,
   type Section,
+  type SectionCode,
 } from "@better-ttb/shared";
 
 import {
@@ -21,6 +22,7 @@ import {
   type BreadthCategory,
   type BreadthIndex,
 } from "@/lib/degree/breadth";
+import { hasAvailableSpace } from "@/lib/search";
 import type { ReqNode } from "@/lib/requisites/ast";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
@@ -81,12 +83,14 @@ export interface SuggestionInput {
   programs: readonly SuggestionProgram[];
   completed: CompletedCourses;
   pinned: readonly PinnedCourse[];
-  /** Courses to treat as finished by then, such as the picks for the term before. */
+  /** The picks for the term before, to build on. Full-year ones are still running. */
   assumed?: readonly string[];
   breadthIndex: BreadthIndex;
   breadthAssignments: BreadthAssignments;
   /** How many courses to pick. */
   count: number;
+  /** How many of them can be full-year courses, which run in the winter as well. */
+  fullYearCount?: number;
 }
 
 export interface ProgramReason {
@@ -143,6 +147,7 @@ interface Scored extends Suggestion {
 
 export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
   const { target, graph, breadthIndex, breadthAssignments, programs } = input;
+  const { fullYearCount = Infinity } = input;
   const counted = new Set([
     ...Object.keys(input.completed),
     ...input.pinned.map((course) => course.courseCode),
@@ -161,10 +166,12 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
       picks.length === input.count - 1 &&
       picks.every((pick) => pick.breadth.length === 0);
     const scored = scoreCandidates(candidates, input, counted, gaps);
+    const fullYearPicks = picks.filter(isFullYear).length;
     // Past a couple of breadth courses, what's left is the student's own choice.
     const eligible = scored.filter(
       (entry) =>
         entry.score >= MIN_SCORE &&
+        (!isFullYear(entry) || fullYearPicks < fullYearCount) &&
         (!entry.gap.startsWith("breadth:") ||
           (breadthPicks.length < MAX_BREADTH_PICKS &&
             !breadthPicks.some((pick) => pick.breadth[0] === entry.breadth[0]))),
@@ -248,18 +255,19 @@ function findCandidates(
   counted: ReadonlySet<string>,
 ): Map<string, Candidate> {
   const finished: Record<string, number | null> = { ...completed };
+  const earlier = [
+    ...pinned.map(({ courseCode, sectionCode }) => [courseCode, sectionCode] as const),
+    ...assumed.map((code) => [code, assumedSection(graph, code)] as const),
+  ];
 
-  for (const course of pinned) {
+  for (const [code, sectionCode] of earlier) {
+    // A full-year course is still running in the winter.
     const endsBefore =
-      !target.published || (target.term === "winter" && course.sectionCode === "F");
+      !target.published || (target.term === "winter" && sectionCode === "F");
 
-    if (endsBefore && !(course.courseCode in finished)) {
-      finished[course.courseCode] = null;
+    if (endsBefore && !(code in finished)) {
+      finished[code] = null;
     }
-  }
-
-  for (const code of assumed) {
-    finished[code] ??= null;
   }
 
   const candidates = new Map<string, Candidate>();
@@ -285,8 +293,8 @@ function findCandidates(
       continue;
     }
 
-    const capacity = course.sections.reduce(
-      (sum, section) => (isLecture(section) ? sum + section.maxEnrolment : sum),
+    const capacity = lecturesRunning(course).reduce(
+      (sum, section) => sum + section.maxEnrolment,
       0,
     );
 
@@ -304,24 +312,40 @@ function findCandidates(
           : null,
       capacity,
       // Enrolment this year says nothing about next year's.
-      full:
-        target.published &&
-        (course.primaryFull ||
-          !course.sections.some(
-            (section) => section.currentEnrolment < section.maxEnrolment,
-          )),
+      full: target.published && !hasAvailableSpace(course),
     });
   }
 
   return candidates;
 }
 
+export function isFullYear({ course }: Pick<Suggestion, "course">): boolean {
+  return course.sectionCode === "Y";
+}
+
 /** A full-year course can start in the fall but not halfway through. */
 function offeringFor(offerings: readonly Course[], term: Term): Course | undefined {
+  const running = offerings.filter((course) => lecturesRunning(course).length > 0);
+
   return term === "fall"
-    ? (offerings.find((course) => course.sectionCode === "F") ??
-        offerings.find((course) => course.sectionCode === "Y"))
-    : offerings.find((course) => course.sectionCode === "S");
+    ? (running.find((course) => course.sectionCode === "F") ??
+        running.find((course) => course.sectionCode === "Y"))
+    : running.find((course) => course.sectionCode === "S");
+}
+
+/** Which offering a pick for the fall stands for: the same one it was picked as. */
+function assumedSection(graph: RequisiteGraph, code: string): SectionCode | undefined {
+  return offeringFor(graph.nodes.get(code)?.offerings ?? [], "fall")?.sectionCode;
+}
+
+/** The lectures that are going ahead, or the labs when a course has no lectures. */
+function lecturesRunning(course: Course): Section[] {
+  return course.cancelInd === "Y"
+    ? []
+    : course.sections.filter(
+        (section) =>
+          section.teachMethod === course.primaryTeachMethod && section.cancelInd !== "Y",
+      );
 }
 
 function requisiteStatus(
@@ -764,16 +788,9 @@ function scoreCandidate(
 
 /** Every lecture is held for certain students or needs a department's approval. */
 function isRestricted(course: Course): boolean {
-  const lectures = course.sections.filter(isLecture);
-
-  return (
-    lectures.length > 0 &&
-    lectures.every((section) => /^(?:R[12]|E)/.test(section.enrolmentInd))
+  return lecturesRunning(course).every((section) =>
+    /^(?:R[12]|E)/.test(section.enrolmentInd),
   );
-}
-
-function isLecture(section: Section): boolean {
-  return section.teachMethod === "LEC" || section.teachMethod === "SEM";
 }
 
 const SUPERVISED_COURSE =
