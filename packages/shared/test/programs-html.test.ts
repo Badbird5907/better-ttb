@@ -66,6 +66,11 @@ describe("course codes written another way", () => {
     expect(completeCampusDigits("MATA22H3 or MAT240H")).toBe("MATA22H3 or (MAT240H1 / MAT240H5)");
     expect(completeCampusDigits("POLC94H3, POLC96H, POLC97H3")).toBe("POLC94H3, POLC96H3, POLC97H3");
   });
+  it("goes by the codes of the same subject on a page that mixes campuses (2020-21 ASMIN2728)", () => {
+    expect(completeCampusDigits("CAS201H1; CAS413H; RLG371H5")).toBe("CAS201H1; CAS413H1; RLG371H5");
+    expect(completeCampusDigits("INS201Y1; ABS401H; RLG371H5")).toBe("INS201Y1; (ABS401H1 / ABS401H5); RLG371H5");
+  });
+
 
   it("does not guess a campus without evidence or complete a code in a sentence", () => {
     for (const text of [
@@ -73,6 +78,8 @@ describe("course codes written another way", () => {
       "ITA340, ITA341H1",
       // SCSPE1645 and SCMAJ1076 name courses that do not count.
       "The following do not count: ENG100H, ENG185Y1",
+      // 2019-20 ASMAJ1525 counts these three toward a rule stated in RLG courses.
+      "(EAS324H, EAS325H, and EAS361Y are counted as RLG courses here). RLG205H1",
       "PHY136H will not be accepted in place of PHYA10H3",
     ]) expect(completeCampusDigits(text)).toBe(text);
   });
@@ -100,11 +107,14 @@ describe("course codes written another way", () => {
     expect(statuses(html, "POL200Y1")).toEqual({ "0.0": "unmet" });
   });
 
-  it("weighs a former full course against both of its halves (2020-21 ASMAJ2207)", () => {
-    const html = "<p>1. INI235H1 and INI236H1 (formerly INI235Y1)</p>";
-    expect(statuses(html, "INI235Y1")).toEqual({ "0.0": "met" });
-    expect(statuses(html, "INI235H1", "INI236H1")).toEqual({ "0.0": "met" });
-    expect(statuses(html, "INI235H1")).toEqual({ "0.0": "partial" });
+  it("weighs a former full course against both of its halves (2020-21 ASMAJ2207, ASMIN0552)", () => {
+    for (const word of ["formerly", "previously"]) {
+      const html = `<p>1. LAS200H1 and LAS201H1 (${word} LAS200Y1).</p>`;
+      expect(clausesOf(html)[0]!.credits).toBe(1);
+      expect(statuses(html, "LAS200Y1")).toEqual({ "0.0": "met" });
+      expect(statuses(html, "LAS200H1", "LAS201H1")).toEqual({ "0.0": "met" });
+      expect(statuses(html, "LAS200H1")).toEqual({ "0.0": "partial" });
+    }
   });
 });
 

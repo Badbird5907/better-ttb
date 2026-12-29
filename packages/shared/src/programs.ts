@@ -374,27 +374,33 @@ function spellOutCourses(text: string): string {
 const SHORT_CODE_RE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
 
 /**
+/** The rest of a sentence about a list of courses, "..., EAS325H, and EAS361Y are counted". */
+const CODES_IN_PROSE_RE =
+  /^(?:[\s,/]*(?:(?:and|or)\s+)?[A-Z]{3,4}\d{2,3}[HY]\d?)*\s+(?:will|is|are|cannot|recommended)\b/i;
+
  * Completes codes printed without their campus digit ("CDN307H"). The other
- * codes in the text settle which campus is meant. UTSC numbers its own courses
- * differently, so beside those "MAT240H" is either other campus's course.
+ * codes in the text settle which campus is meant, those of the same subject
+ * first. UTSC numbers its own courses differently, so beside those "MAT240H" is
+ * either other campus's course.
  */
 export function completeCampusDigits(text: string): string {
-  const campuses = new Set(
-    (text.match(COURSE_CODE_GLOBAL) ?? []).map((code) => code.slice(-1)).filter((digit) => digit !== "0"),
-  );
-  if (campuses.size === 0) return text;
-  const [campus] = campuses;
+  const codes = (text.match(COURSE_CODE_GLOBAL) ?? []).filter((code) => !code.endsWith("0"));
+  if (codes.length === 0) return text;
   return text.replace(SHORT_CODE_RE, (code, at: number) => {
     // "These do not count: ENG100H", "PHY136H will not be accepted" and "in the
     // same term as ECE361H" are prose.
     if (
       /\bnot\b[^.;]*$|\bas\s+$/i.test(text.slice(0, at)) ||
-      /^\s+(?:will|is|are|cannot|recommended)\b/i.test(text.slice(at + code.length))
+      CODES_IN_PROSE_RE.test(text.slice(at + code.length))
     ) {
       return code;
     }
     if (/^[A-Z]{4}/.test(code)) return `${code}3`;
-    return campuses.size === 1 && campus !== "3" ? code + campus : `(${code}1 / ${code}5)`;
+    const sameSubject = codes.filter((other) => courseSubject(other) === courseSubject(code));
+    const [campus, ...others] = new Set(
+      (sameSubject.length ? sameSubject : codes).map((other) => other.slice(-1)),
+    );
+    return others.length === 0 && campus !== "3" ? code + campus : `(${code}1 / ${code}5)`;
   });
 }
 
@@ -402,15 +408,16 @@ export function completeCampusDigits(text: string): string {
 function joinFormerCodes(text: string): string {
   const code = `(${COURSE_CODE_SOURCE})`;
   return text
+  const formerly = "(?:formerly|previously)";
     // "JPE251H5 and JPE252H5 (formerly JPE250Y5)": one full course became two halves.
     .replace(
-      new RegExp(`${code} and ${code} ?\\( ?formerly ([A-Z]{3,4}\\d{2,3}Y\\d) ?\\)`, "g"),
+      new RegExp(`${code} and ${code} ?\\( ?${formerly} ([A-Z]{3,4}\\d{2,3}Y\\d) ?\\)`, "g"),
       (all, first: string, second: string, former: string) =>
         courseCreditWeight(first) === 0.5 && courseCreditWeight(second) === 0.5
           ? `((${first}, ${second}) / ${former})`
           : all,
     )
-    .replace(new RegExp(`${code} ?\\( ?formerly ${code} ?\\)`, "g"), "($1 / $2)")
+    .replace(new RegExp(`${code} ?\\( ?${formerly} ${code} ?\\)`, "g"), "($1 / $2)")
     .replace(new RegExp(`^${code} ?\\( ?${code} ?\\)\\.?$`), "$1 / $2");
 }
 
