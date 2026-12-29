@@ -156,13 +156,24 @@ describe("parseRequisite", () => {
   });
 
   it.each([
-    "Completion of 14.0 credits and permission of Program Coordinator.",
     "1.0 credit from LIN228H1, LIN229H1, COG250Y1",
     "1.0 credit from WRR103H1/WRR104H1, WRR201H1, WRR203H1",
   ])("does not claim full coverage for %s", (raw) => {
     const result = parseRequisite(raw);
     expect(result.confidence).not.toBe("full");
     expect(evaluateReq(result.root, {})).toBe("unknown");
+  });
+
+  it("checks a credit total but leaves the coordinator's permission to the student", () => {
+    const { root, confidence } = parseRequisite(
+      "Completion of 14.0 credits and permission of Program Coordinator.",
+    );
+    expect(confidence).toBe("partial");
+    expect(evaluateReq(root, {})).toBe("unmet");
+    const fourteenCredits = Object.fromEntries(
+      Array.from({ length: 14 }, (_, index) => [`HIS${101 + index}Y1`, null]),
+    );
+    expect(evaluateReq(root, fourteenCredits)).toBe("unknown");
   });
 
   it("normalizes irregular course typography without guessing missing suffixes", () => {
@@ -339,10 +350,17 @@ describe("parseRequisite", () => {
       '<p>CSC263H1/ CSC265H1/ CSC263H5/ CSCB63H3, STA237H1/ STA247H1/ STA255H1/ STA257H1/ STAB57H3/ STAB52H3. Notes: students enrolled in ASMAJ1446A who have completed at least 9.0 credits may substitute CSC111H1/ (CSC148H1, CSC165H1/ (MAT148H1, MAT149H1)/ MAT137Y1) for CSC263H1 and STA220H1/ PSY201H1 for STA237H1.</p> <p><strong>Prerequisite for Applied Science and Engineering students:</strong> <a href="https://engineering.calendar.utoronto.ca/course/ECE345H1">ECE345H1</a>/ <a href="https://engineering.calendar.utoronto.ca/course/ECE358H1">ECE358H1</a>, <a href="https://engineering.calendar.utoronto.ca/course/MIE236H1">MIE236H1</a></p>',
     );
 
-    expect(result.root?.type).toBe("and");
-    const and = result.root as Extract<ReqNode, { type: "and" }>;
-    expect(and.children).toHaveLength(2);
-    expect(and.children.every((child) => child.type === "or")).toBe(true);
+    // The Arts & Science list, or the list written for Engineering students.
+    expect(result.root?.type).toBe("or");
+    const [main, engineering] = (result.root as Extract<ReqNode, { type: "or" }>).children as Extract<
+      ReqNode,
+      { type: "and" }
+    >[];
+    expect(main?.children).toHaveLength(2);
+    expect(main?.children.every((child) => child.type === "or")).toBe(true);
+    expect(engineering?.label).toBe(
+      "Prerequisite for Applied Science and Engineering students",
+    );
 
     expect(result.notes).toHaveLength(2);
     expect(result.courseCodes).toContain("ECE345H1");

@@ -1,0 +1,150 @@
+import { courseCreditWeight } from "@better-ttb/shared";
+
+import { CODE, EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
+
+/** Turns calendar HTML into plain lines, with typing slips around codes repaired. */
+
+const BLOCK_TAG = /<\/?(?:p|div|li|ul|ol|br|h\d|table|tr|td)\b[^>]*>/gi;
+
+/**
+ * One line of text per paragraph, list item or line break. Other tags are
+ * dropped without adding a space, because some sit inside a course code.
+ */
+export function htmlToLines(html: string | null | undefined): string[] {
+  if (html === null || html === undefined) return [];
+
+  return String(html)
+    .replace(/\r?\n/g, " ")
+    .replace(BLOCK_TAG, "\n")
+    .replace(/<[^>]+>/g, "")
+    // "STA215H5 *STA215H5 will no longer be accepted" adds a footnote
+    .replace(/\s\*(?=[A-Z])/g, "\n*")
+    .split("\n")
+    .map((line) => repairTypos(decodeEntities(line).replace(/[\s\u200b]+/g, " ").trim()))
+    .filter((line) => line.length > 0);
+}
+
+/**
+ * Slips that would otherwise leave a scrap of text inside a list of courses.
+ * Only the spacing and stray marks change. A missing suffix is never guessed.
+ */
+function repairTypos(line: string): string {
+  return (
+    line
+      // POL 478H1, RLG200H 1 and Aps106H1
+      .replace(/\b([A-Z]{3,4}) (\d{2,3}[HY]\d)\b/g, "$1$2")
+      .replace(/\b([A-Z]{3,4}\d{2,3}[HY]) (\d)\b/g, "$1$2")
+      .replace(/\b[A-Z][a-z]{2,3}\d{2,3}[HY]\d\b/g, (code) => code.toUpperCase())
+      // EC0100Y5, typed with a zero for the letter O
+      .replace(/\b([A-Z]{2})0(\d{3}[HY]\d)\b/g, "$1O$2")
+      // MAT1MAT157Y1, a code started twice
+      .replace(new RegExp(`\\b[A-Z]{3,4}\\d{1,2}(?=${CODE}\\b)`, "g"), "")
+      // WGS160Y1Y, a code with its session letter
+      .replace(new RegExp(`(${CODE})[FSY]\\b`, "g"), "$1")
+      // inCSC148H5 and CSC111H5)or(
+      .replace(new RegExp(`\\b(in|of|and|or)(?=${CODE})`, "g"), "$1 ")
+      .replace(/([)\]])(and|or)(?=[\s([A-Z])/g, "$1 $2 ")
+      // CHM361H5(UTM), where the code already names the campus
+      .replace(new RegExp(`(${CODE})\\s?\\((?:UTM|UTSC|UTSG)\\)`, "g"), "$1")
+      // STAB22H3*, a footnote mark
+      .replace(new RegExp(`(${CODE}|[)\\]])\\s?\\*+`, "g"), "$1")
+      .replace(/\(pr (?=equivalent)/g, "(or ")
+      .replace(/\{/g, "(")
+      .replace(/\}/g, ")")
+      .replace(/\s+/g, " ")
+  );
+}
+
+/**
+ * Rewrites bracket shorthand into the plain list form the parser reads:
+ * alternatives in brackets, renamed courses, and a slash or bracket that the
+ * calendar puts in the wrong place.
+ */
+export function regroupBrackets(text: string): string {
+  return (
+    groupNumberedOptions(text)
+      // "LIN104H5 (formerly LIN208H5)": either code counts
+      .replace(new RegExp(`\\(\\s*formerly\\s+(${CODE})\\s*\\)`, "gi"), "/ $1")
+      // "4.0 ENG credits (including ENG202H1, ENG203H1)" also needs those two
+      .replace(new RegExp(`\\s*\\(including\\s+(?=${CODE})`, "g"), ", (")
+      // "PSY201H5 (or equivalent)", "MIE222H1, (or MSE120H1 and MSE222H1)"
+      .replace(/(?<=[\d)\]]|credits?)\s*[,/]?\s*\(\s*or\s+([^()]*)\)/gi, (_whole, option: string) => {
+        if (EVERY_EQUIVALENT.test(option)) return `, or ${protectProse(option)}`;
+        return `/ ${startsRule(option) ? `(${option})` : protectProse(option)}`;
+      })
+      .replace(HALVES_OR_FULL, (whole, halves: string, full: string) =>
+        isOneSubjectSequence(halves, full) ? `((${halves})/ ${full})` : whole,
+      )
+      // "CSCA67H3, (MATA67H3)": UTSC brackets the old code of the same course
+      .replace(/\b([A-Z]{3}([A-D]\d{2}[HY]3)),\s*\(([A-Z]{3}\2)\)/g, "$1/ $3")
+  );
+}
+
+/** "one of the following: (1) A and B, (2) C, or (3) D" is ((A and B) or (C) or (D)). */
+function groupNumberedOptions(text: string): string {
+  const options = text.match(/\bone of the following(?: \w+)?: ?\(1\) (.+?)\.?$/i);
+  if (!options) {
+    // "(1) A and (2) B" only numbers the parts.
+    return text.replace(/(?:^|,?\s*\band|,)\s*\(\d\)\s+/g, (_number, at: number) => (at === 0 ? "" : "; "));
+  }
+  const grouped = options[1]!.split(/,?\s+(?:or\s+)?\(\d\)\s+/).map((option) => `(${option})`);
+  return `${text.slice(0, options.index)}(${grouped.join(" or ")})`;
+}
+
+// A code cut short, as in "MAT (55%)", still marks where a course belongs.
+const GRADED = `(?:${CODE}|[A-Z]{3}(?=\\s*\\())(?:\\s*\\(\\s*\\d+\\s*%\\s*\\))?`;
+const SLASHED = `${GRADED}(?:\\s*/\\s*${GRADED})*`;
+// "(MAT148H1, MAT149H1/ MAT137Y1)". Read literally this needs MAT148H1 with
+// MAT137Y1, which cover the same material.
+const HALVES_OR_FULL = new RegExp(`\\(\\s*(${SLASHED}\\s*,\\s*${SLASHED})\\s*/\\s*(${GRADED})\\s*\\)`, "g");
+
+/** Two half courses followed by the full-year course that replaces both. */
+function isOneSubjectSequence(halves: string, full: string): boolean {
+  const codes = (text: string) => text.match(new RegExp(CODE, "g")) ?? [];
+  const subjects = new Set(codes(halves + full).map((code) => code.slice(0, 3)));
+  return (
+    subjects.size === 1 &&
+    codes(halves).every((code) => courseCreditWeight(code) === 0.5) &&
+    codes(full).every((code) => courseCreditWeight(code) === 1)
+  );
+}
+
+function decodeEntities(value: string): string {
+  const named: Record<string, string> = {
+    amp: "&",
+    apos: "'",
+    gt: ">",
+    lt: "<",
+    nbsp: " ",
+    quot: '"',
+  };
+
+  return value.replace(
+    /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi,
+    (entity, code: string) => {
+      const normalized = code.toLowerCase();
+
+      if (normalized.startsWith("#x")) {
+        return codePoint(Number.parseInt(normalized.slice(2), 16), entity);
+      }
+
+      if (normalized.startsWith("#")) {
+        return codePoint(Number.parseInt(normalized.slice(1), 10), entity);
+      }
+
+      return named[normalized] ?? entity;
+    },
+  );
+}
+
+function codePoint(value: number, fallback: string): string {
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+
+  try {
+    return String.fromCodePoint(value);
+  } catch {
+    return fallback;
+  }
+}

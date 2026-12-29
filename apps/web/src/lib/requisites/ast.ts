@@ -1,6 +1,7 @@
 export type ReqNode =
   | { type: "course"; code: string; minGrade?: number } // minGrade = percent, e.g. 70
-  | { type: "and"; children: ReqNode[] }
+  // `label` names the students a branch is for, e.g. "For Specialist".
+  | { type: "and"; children: ReqNode[]; label?: string }
   | { type: "or"; children: ReqNode[] }
   | { type: "nOf"; n: number; children: ReqNode[] }
   | { type: "credits"; raw: string } // e.g. "1.5 credits of 300+ level CSC courses"
@@ -13,6 +14,17 @@ export interface ParsedRequisite {
   confidence: ParseConfidence; // "none" => UI must fall back to raw HTML
   notes: string[]; // stripped "Note:" sentences + secondary audience paragraphs
   courseCodes: string[]; // ALL unique course codes found anywhere in the blob
+  ruleCodes: string[]; // the course codes found outside the notes
+}
+
+export type RequisiteKind = "prereq" | "coreq" | "recprep";
+
+/** Where a requisite text comes from, when that changes how it reads. */
+export interface RequisiteContext {
+  /** Drops the course from its own requirement. */
+  courseCode?: string | undefined;
+  /** "Recommended" only states a rule in recommended preparation. */
+  kind?: RequisiteKind | undefined;
 }
 
 export type GroupNode = Extract<ReqNode, { type: "and" | "or" | "nOf" }>;
@@ -101,4 +113,12 @@ export function containsStructuralLeaf(node: ReqNode | null): boolean {
   }
 
   return isGroupNode(node) && node.children.some(containsStructuralLeaf);
+}
+
+/** "All of", "One of" or "2 of", after the students a labelled group is for. */
+export function groupLabel(node: GroupNode): string {
+  if (node.type === "or") return "One of";
+  if (node.type === "nOf") return `${node.n} of`;
+  if (node.label === undefined) return "All of";
+  return node.children.length > 1 ? `${node.label}: all of` : node.label;
 }

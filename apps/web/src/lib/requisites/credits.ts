@@ -10,7 +10,7 @@ interface Threshold {
   pool: Extract<ProgramReq, { kind: "pool" }> | null;
 }
 
-export const CREDIT_HEAD = /^(?:at least |a minimum of )?(\d+(?:\.\d+)?)\s*credits?\b/i;
+export const CREDIT_HEAD = /^(?:at least |(?:a )?minimum (?:of )?|any |an? )?(\d+(?:\.\d+)?)\s*(?:full )?credits?\b/i;
 
 function parseThreshold(text: string): Threshold | null {
   const head = text.match(CREDIT_HEAD);

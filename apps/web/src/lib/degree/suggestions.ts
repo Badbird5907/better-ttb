@@ -369,7 +369,7 @@ function prereqCheck(node: ReqNode | null, completed: CompletedCourses): string 
   const text = (unclear.type === "credits" ? unclear.raw : unclear.text)
     .replace(/^[\s(]+|[\s).]+$/g, "");
 
-  // "A minimum grade of 78% is required in A" leaves its course as a separate item.
+  // "at least 68% in 0.5 credit in IRE" leaves its credits as a separate item.
   const cutOff = /\b(?:in|of|from|and|or|with|at least)$/i.test(text);
 
   return text.length > 0 && text.length <= 70 && !cutOff
