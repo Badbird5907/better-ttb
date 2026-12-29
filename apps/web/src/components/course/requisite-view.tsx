@@ -30,6 +30,7 @@ interface RequisiteViewProps {
   /** The course the text belongs to, and which of its requisites this is. */
   courseCode?: RequisiteContext["courseCode"];
   kind?: RequisiteContext["kind"];
+  prerequisitesText?: RequisiteContext["prerequisitesText"];
   corequisitesText?: RequisiteContext["corequisitesText"];
   graph: RequisiteGraph | null;
   onOpenCourse?: ((code: string) => void) | undefined;
@@ -40,13 +41,17 @@ export function RequisiteView({
   html,
   courseCode,
   kind,
+  prerequisitesText,
   corequisitesText,
   graph,
   onOpenCourse,
 }: RequisiteViewProps) {
   const parsed = React.useMemo(
-    () => parseRequisite(html, { courseCode, kind, corequisitesText }),
-    [html, courseCode, kind, corequisitesText],
+    () => parseRequisite(html, {
+      courseCode, kind, corequisitesText, prerequisitesText,
+      catalogue: graph ? { has: (code) => graph.nodes.get(code)?.inCatalog === true } : undefined,
+    }),
+    [html, courseCode, kind, corequisitesText, prerequisitesText, graph],
   );
   const hasNothing = parsed.root === null && parsed.notes.length === 0;
 

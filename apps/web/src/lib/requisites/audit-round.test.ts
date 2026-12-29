@@ -43,3 +43,58 @@ describe("the campus of a credit requirement", () => {
     expect(evaluateReq(parseRequisite("0.5 credit in CSC").root, done)).toBe("met");
   });
 });
+
+const full = (n: number) => Array.from({ length: n }, (_, i) => `ZZZ${101 + i}Y1`).join(" ");
+
+describe("course alternatives", () => {
+  it.each([
+    ["CSC491H1", "CSC454H1/ CSC2527H", "CSC2527H", "CSC2527H1"],
+    ["MIE542H1", "MIE240H1/MIE1401H1 or permission from the instructor.", "MIE1401H1", "MIE1401H"],
+    ["MGOC10H3", "MGEB12H3 or MAF2001H or CDPD00", "MAF2001H", "MAF2001H3"],
+  ])("%s accepts the exact graduate identifier", (host, raw, exact, other) => {
+    expect(check(host, raw)(exact)).toBe("met");
+    expect(check(host, raw)(other)).not.toBe("met");
+  });
+
+  it.each([
+    ["APS360H1", "APS163/MAT187H1/ESC195H1", "APS163H1"],
+    ["FAH392H5", "FAH287 or FAH288H5 or FAH289H5", "FAH287H5"],
+    ["MGOC10H3", "MGEB12H3 or MAF2001H or CDPD00", "CDPD00H3"],
+    ["SOCC32H3", "IDSA01 and an additional 8.0 credits", "IDSA01H3"],
+  ])("%s only resolves unique catalogue abbreviations", (host, raw, code) => {
+    const done = code + " " + full(8);
+    expect(check(host, raw, { catalogue: new Set([code]) })(done)).toBe("met");
+    expect(check(host, raw, { catalogue: new Set([code, code.replace(/H(\d)$/, "Y$1")]) })(done)).toBe("unknown");
+    expect(check(host, raw, { catalogue: new Set() })(done)).toBe("unknown");
+  });
+
+  it("PSY440H5 takes two different courses from nested selections", () => {
+    const status = check("PSY440H5", "one of (PSY340H5 or PSY341H5) and one of (PSY320H5 or PSY340H5 or PSY341H5)");
+    expect(status("PSY340H5")).toBe("unmet");
+    expect(status("PSY340H5 PSY341H5")).toBe("met");
+    expect(status("PSY320H5 PSY341H5")).toBe("met");
+    expect(check("PSY440H5", "PSY340H5 and (PSY340H5 or PSY341H5)")("PSY340H5")).toBe("met");
+  });
+
+  it("HMB406H1 allows an additional half within the 14-credit total", () => {
+    const status = check("HMB406H1",
+      "14.0 credits including 0.5 HMB/CJH credit at the 300-level, and 0.5 additional credit from HMB306H1, PHL281H1");
+    expect(status(full(13) + " HMB300H1 PHL281H1")).toBe("met");
+    expect(status(full(13) + " HMB306H1 PHL100H1")).not.toBe("met");
+  });
+
+  it.each([
+    ["STA442H1", "STA303H1; CSC108H1/CSC110Y1", "At least an additional 1.0 credit in STA courses at the 300 or 400 level",
+      "STA303H1 CSC108H1 STA302H1", "STA304H1"],
+    ["FLMD93H3", "1.0 credit at C-level in ENG or FLM courses", "Additional 0.5 credit at the B- or C-level in FLM courses",
+      "FLMC55H3 FLMC56H3", "FLMB71H3"],
+    ["NROD60H3", "BIOC44H3 or NROC61H3", "An additional 0.5 credit from the following: [BIOC44H3 or NROC61H3]",
+      "BIOC44H3", "NROC61H3"],
+  ])("%s compares additional credits with the published prerequisite", (host, prior, raw, short, extra) => {
+    const kind = host === "NROD60H3" ? "coreq" : "recprep";
+    const status = check(host, raw, { kind, prerequisitesText: prior });
+    expect(status(short + " " + extra)).toBe("met");
+    expect(status(short)).not.toBe("met");
+    expect(check(host, raw, { kind })(short + " " + extra)).toBe("unknown");
+  });
+});

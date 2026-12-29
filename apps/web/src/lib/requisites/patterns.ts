@@ -6,8 +6,10 @@ import { matchCredits } from "./credits";
  * what a course code looks like, and what counts as the start of a readable rule.
  */
 
-export const COURSE_START = new RegExp(`^${CODE}`);
-export const COURSE_OR_GROUP = new RegExp(`^(?:${CODE}|[([])`);
+// Graduate alternatives sometimes have no campus digit. Keep the exact spelling.
+export const REQUIREMENT_CODE = `(?:${CODE}|[A-Z]{3,4}\\d{4}[HY]\\d?\\b)`;
+export const COURSE_START = new RegExp(`^${REQUIREMENT_CODE}`);
+export const COURSE_OR_GROUP = new RegExp(`^(?:${REQUIREMENT_CODE}|[([])`);
 export const QUANTIFIER = /^(?:at least )?(one|two|three|four|1|2|3|4)\s+of\b(?:\s+either\b)?(?!\s+(?:which|these|those)\b)(?:\s+the\s+following(?:\s+(?:[\w-]+\s+)?courses?)?(?:\s+(?:is|are)\s+required)?\s*:?)?/i;
 
 /** "any of the following:" introduces a list of alternatives. */

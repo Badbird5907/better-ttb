@@ -597,6 +597,11 @@ function readRule(raw: string): CreditRule | null {
   }
 }
 
+/** An additional course can still contribute to the overall total above a nested minimum. */
+export function hasIncludedMinimum(node: CreditsNode): boolean {
+  return (creditRule(node.raw)?.amounts.length ?? 0) > 1;
+}
+
 export function canEvaluateCredits(node: CreditsNode): boolean {
   const rule = creditRule(node.raw);
   if (!rule?.complete || rule.amounts.some((amount) => amount.openSubjects || amount.categories)) return false;

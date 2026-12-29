@@ -52,6 +52,10 @@ export interface RequisiteContext {
   courseCode?: string | undefined;
   /** Some courses put an explicit prerequisite exemption in the corequisite field. */
   corequisitesText?: string | null | undefined;
+  /** To compare an additional corequisite or recommendation with the prerequisite. */
+  prerequisitesText?: string | null | undefined;
+  /** Only offered codes can disambiguate a printed abbreviation. */
+  catalogue?: { has(code: string): boolean } | undefined;
   /** "Recommended" only states a rule in recommended preparation. */
   kind?: RequisiteKind | undefined;
 }

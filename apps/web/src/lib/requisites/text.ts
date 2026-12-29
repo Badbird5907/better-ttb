@@ -1,5 +1,6 @@
 import { courseCreditWeight, courseSubject } from "@better-ttb/shared";
 
+import type { RequisiteContext } from "./ast";
 import { CODE, CODE_LIST } from "./codes";
 import { EVERY_EQUIVALENT, protectProse, startsRule } from "./patterns";
 
@@ -67,12 +68,29 @@ function repairTypos(line: string): string {
   );
 }
 
+/** Resolve a short code only when the campus catalogue settles both suffixes. */
+export function resolveAbbreviations(text: string, { courseCode, catalogue }: RequisiteContext): string {
+  if (!catalogue) return text;
+  return text.replace(/\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]?\b(?!-)/g, (short, at: number) => {
+    if (mentionedOnly(text, short, at)) return short;
+    const campus = courseCode?.at(-1);
+    const campuses = campus ? [campus] : ["1", "3", "5"];
+    const stems = /[HY]$/.test(short) ? [short] : [short + "H", short + "Y"];
+    const matches = campuses.flatMap((digit) => stems.map((stem) => stem + digit)).filter((code) => catalogue.has(code));
+    return matches.length === 1 ? matches[0]! : short;
+  });
+}
+
 const SHORT_CODE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
 // "PHY136H will not be accepted", "MAT223H and MAT224H are recommended"
 const SENTENCE_ABOUT = new RegExp(
   `^(?:(?:\\s*[,/]\\s*|\\s+)(?:(?:and|or)\\s+)?(?:${CODE_LIST}|${SHORT_CODE.source}))*\\s+(?:will|is|are|cannot|recommended)\\b`,
   "i",
 );
+
+function mentionedOnly(text: string, code: string, at: number): boolean {
+  return /\bnot\b[^.;\n]*$|\bas\s+$/i.test(text.slice(0, at)) || SENTENCE_ABOUT.test(text.slice(at + code.length));
+}
 
 /**
  * Completes codes printed without their campus digit ("PSY325H"). The other
@@ -86,8 +104,7 @@ export function completeCampusDigits(text: string): string {
 
   return text.replace(SHORT_CODE, (code, at: number) => {
     // "Not ENG100H" and "in the same term as ECE361H" ask for nothing.
-    const isMentioned = /\bnot\b[^.;\n]*$|\bas\s+$/i.test(text.slice(0, at)) || SENTENCE_ABOUT.test(text.slice(at + code.length));
-    if (isMentioned) return code;
+    if (mentionedOnly(text, code, at)) return code;
     if (/^[A-Z]{3}[A-D]/.test(code)) return `${code}3`;
 
     const sameSubject = codes.filter((other) => courseSubject(other) === courseSubject(code));

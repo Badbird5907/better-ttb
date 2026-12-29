@@ -209,7 +209,7 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   // a condition in prose and anything after prose also apply on their own.
   // "Plus" always adds to the option it follows.
   const adds = readable && /^(?:plus|\+)/i.test(join[1]!);
-  const applyAlone = !readable || left?.kind === "text" || matchCredits(following) !== null || opensWithTotal(tokens);
+  const applyAlone = (left?.kind === "rparen" && /^one of [([]/i.test(following)) || !readable || left?.kind === "text" || matchCredits(following) !== null || opensWithTotal(tokens);
   if (!adds && (separator || applyAlone)) {
     if (separator) tokens.pop();
     tokens.push({ kind: "op", value: ";" });

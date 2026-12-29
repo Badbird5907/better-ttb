@@ -4,6 +4,7 @@ import {
   creditProgress,
   creditsFor,
   creditsTowards,
+  hasIncludedMinimum,
   isAdditional,
   type CreditWeights,
 } from "./credits";
@@ -124,7 +125,12 @@ function listStatus(
   const { besides = [] } = node;
   const leavesEnough = (taken: readonly string[]) => {
     const left = Object.fromEntries(Object.entries(completed).filter(([code]) => !taken.includes(code)));
-    return besides.every((rule) => evaluateReq(rule, left, weights) !== "unmet");
+    return besides.every((rule) => {
+      if (rule.type === "credits" && hasIncludedMinimum(rule)) {
+        return creditProgress(rule.raw, Object.keys(completed), weights, new Set(taken), completed, rule.campus)?.status === "met";
+      }
+      return evaluateReq(rule, left, weights) === "met";
+    });
   };
   const canTake = (taken: readonly string[], from: number): boolean =>
     creditsFor(taken, weights) >= needed

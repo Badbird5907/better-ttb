@@ -160,14 +160,15 @@ export function buildRequisiteGraph(
     const node = ensureNode(code);
     node.offerings = offerings;
     node.inCatalog = true;
+    const context = { courseCode: code, catalogue: offeringsByCode, prerequisitesText: info?.prerequisitesText };
     node.requisites = {
       prereq: parseRequisite(info?.prerequisitesText, {
-        courseCode: code,
+        ...context,
         kind: "prereq",
         corequisitesText: info?.corequisitesText,
       }),
-      coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
-      recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
+      coreq: parseRequisite(info?.corequisitesText, { ...context, kind: "coreq" }),
+      recprep: parseRequisite(info?.recommendedPreparation, { ...context, kind: "recprep" }),
     };
     node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name });
   }
