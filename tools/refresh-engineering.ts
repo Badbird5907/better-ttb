@@ -1274,9 +1274,8 @@ function minorElectives(line: string, credits: number, tables: Table[], prose: s
     ];
   }
   const req = pick(rows, credits, preferred ? atMost(credits - minimum, rest) : undefined);
-  // An amount in the heading could be read as one more thing to complete, so
-  // there the line goes in a note.
-  return /\d FCE/.test(line) ? [clause(line, credits, req), note(line)] : [listed(line, credits, req)];
+  // The heading restates the same credit target and stays visible above the options.
+  return [listed(line, credits, req)];
 }
 
 /** Each possible prefix needs at least one selected course outside it. */
