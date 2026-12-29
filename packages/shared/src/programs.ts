@@ -4344,7 +4344,10 @@ const courseLists = new WeakMap<ProgramClause, CourseList>();
 function recordList(clause: ProgramClause, req: ProgramReq | null): void {
   const text = normalizeCreditUnits(clause.text);
   if (/\b(?:permission|approval|excluding|except|only if)\b/i.test(text) || STATES_AMOUNT_RE.test(text)) return;
-  courseLists.set(clause, { codes: clause.courses, pools: req ? openPools(req) : [] });
+  // An explanatory footnote can name a course from a different requirement.
+  const end = text.search(new RegExp(`\\s+\\*+\\s*${COURSE_CODE_SOURCE} is designed to meet\\b`));
+  const codes = end < 0 ? clause.courses : clause.courses.filter((code) => text.slice(0, end).includes(code));
+  courseLists.set(clause, { codes, pools: req ? openPools(req) : [] });
 }
 
 function markAsList(clause: ProgramClause): void {
@@ -5335,6 +5338,9 @@ const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are
 // Title case alone is insufficient. A capitalized condition still matters.
 const COURSE_TITLE_SOURCE = "(?:[A-Z][A-Za-z'-]+|\\d{2}th)(?:[:,]? (?:[A-Z][A-Za-z'-]*|\\d{2}th|and|of|to|for|in|the|on|with|&)){0,14}";
 const TITLE_CONDITION_RE = /\b(?:only|grade|permission|approval|required|minimum|maximum|must|transfer|or|not|years?|credits?|courses?|notes?|if|unless|recommended|standing|equivalent|consent|prerequisites?|restricted|completion|concurrent|placement|from|level|group|list|electives?|requirements?|including|either|one|two|three|four|plus|choose|take|additional|students?|substitute|exception|excluding|formerly)\b/i;
+const POOL_ADVICE_RE = new RegExp(
+  `(\\blevel courses?)\\s*,\\s*${CODE_LIST_SOURCE}\\s+(?:(?:is|are) )?(?:(?:strongly|highly) )?recommended\\.?$`, "i",
+);
 const BARE_TITLE_RE = new RegExp(
   `(${COURSE_CODE_SOURCE}) (${COURSE_TITLE_SOURCE})\\b(?=\\s*(?:[*/;\\]]|\\.?$|(?:or |and )?\\(?${COURSE_CODE_SOURCE}))`, "g",
 );
@@ -5346,6 +5352,10 @@ const TITLE_AFTER_CODE_RE = new RegExp(
  * "(CHM151Y1 strongly recommended)/(CHM135H1 and CHM136H1)". */
 function dropRecommended(text: string): string {
   text = text
+    .replace(POOL_ADVICE_RE, "$1")
+    // Numbered year subtotals can share either end of a row with its courses.
+    .replace(/^year \d+ \([\d.]+ credits?\):?\s+(?=[A-Z]{3,4}\d{2,3}[HY]\d)/i, "")
+    .replace(/([HY]\d)\s+year \d+ \([\d.]+ credits?\):?$/i, "$1")
     // A heading glued to the end of a course list. Leave a heading with its
     // own amount or any other condition intact.
     .replace(/(?<=[.)])\s+(?:First Year )?[A-Z]{3,4}\d{2,3}[HY]\d is recommended but not required\.?$/i, "")
