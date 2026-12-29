@@ -568,12 +568,38 @@ const BRACKETED_PAIR_RE = new RegExp(
   `(\\bor |\\[)\\((${COURSE_CODE_SOURCE})\\) and \\((${COURSE_CODE_SOURCE})\\)`,
   "g",
 );
-/** One amount for one list. A second amount in the clause may belong to its own list. */
+/** "POL386Y1, or the combination of POL347H1 and POL386H1" */
+const OR_COMBINATION_RE = new RegExp(
+  `,?\\s+or the combination of (${COURSE_CODE_SOURCE}) and (${COURSE_CODE_SOURCE})`,
+  "g",
+);
+/**
+ * One amount for one list. A second amount in the clause may belong to its own
+ * list. "Two courses" is an amount only where every course listed is a half course.
+ */
 const WORDED_AMOUNT_RE = new RegExp(
-  `^(${NUMBER_WORDS.join("|")}) (FCE(?:['’]?s)?|(full|half)[- ]courses?(?:[- ]equivalents?)?) ` +
+  `^(${NUMBER_WORDS.join("|")}) (FCE(?:['’]?s)?|(?:full|half)[- ]courses?(?:[- ]equivalents?)?|courses(?!.*\\dY\\d)) ` +
     `(?=from(?: the following[a-z ]*)?:?[\\s(]*${COURSE_CODE_SOURCE}` +
     "(?!.*\\b(?:FCEs?|full|half|credits?|note)\\b))",
   "i",
+);
+/** "1.1.0 credit from ...": a clause number that ran into the amount. */
+const NUMBERED_AMOUNT_RE = /\b\d\.(?=\d+\.\d+ credits?\b)/g;
+
+/** What separates the items of a list, apart from its slashes and inner brackets. */
+const LIST_BREAK_RE = /\s*(?:,\s*(?:(?:and|or)\b)?|\band\b)\s*(?![^()]*\))/g;
+/** "(e.g., ECO100Y1, ECO105Y1)": the courses are examples, so any of them will do. */
+const EXAMPLES_RE =
+  /(?<=\(\s*(?:e\.g\.|for example|such as),?\s*)((?:[A-Z]{3,4}\d{2,3}[HY]\d?|\([^()]*\)|\b(?:and|or)\b|[\s,/])+)(?=\))/gi;
+/** "(MUS209H1, MUS211H1, or MUS215H1)". */
+const OR_LIST_RE = new RegExp(
+  `(?<=\\()((?:(?!\\band\\b)[^();+])*,\\s*or\\s+${COURSE_CODE_SOURCE}(?:(?!\\band\\b)[^();+])*)(?=\\))`,
+  "g",
+);
+/** "HIS494H1 (Gandhi's Global Conversations, JHA394H1 (The Asia Pacific War)". */
+const UNCLOSED_TITLE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE}\\s*\\((?:(?!${COURSE_CODE_SOURCE})[^()])+)(?=,\\s*${COURSE_CODE_SOURCE}\\s*\\()`,
+  "g",
 );
 
 /**
@@ -586,12 +612,17 @@ function regroupOptions(text: string): string {
     .replace(ONE_OR_BOTH_RE, "$1/ $2")
     // "[or (SOCA03Y3) or (SOCA01H3) and (SOCA02H3)]"
     .replace(BRACKETED_PAIR_RE, "$1($2 and $3)")
+    .replace(OR_COMBINATION_RE, " or ($1 and $2)")
+    .replace(UNCLOSED_TITLE_RE, "$1)")
+    .replace(EXAMPLES_RE, (list) => list.replace(LIST_BREAK_RE, "/ "))
+    .replace(OR_LIST_RE, (list) => list.replace(LIST_BREAK_RE, "/ "))
     // "1.0 credit at the C-level in VPS courses"
     .replace(/\bat the ([A-D])-level in ([A-Z]{3}) courses\b/g, (_, letter: string, subject: string) =>
       `in ${subject} courses at the ${letter.charCodeAt(0) - 64}00-level`)
+    .replace(NUMBERED_AMOUNT_RE, "")
     // "One full-course equivalent from the following list"
-    .replace(WORDED_AMOUNT_RE, (_, count: string, _unit: string, size?: string) =>
-      `${(NUMBER_WORDS.indexOf(count.toLowerCase()) + 1) * (size?.toLowerCase() === "half" ? 0.5 : 1)} credits `);
+    .replace(WORDED_AMOUNT_RE, (_, count: string, unit: string) =>
+      `${(NUMBER_WORDS.indexOf(count.toLowerCase()) + 1) * (/^(?:half|courses)/i.test(unit) ? 0.5 : 1)} credits `);
 }
 
 /** A Notes list can mix program requirements with advice and exceptions. */
@@ -1274,7 +1305,8 @@ class ReqParser {
   }
 }
 
-function asCreditChoice(req: ProgramReq): Extract<ProgramReq, { kind: "chooseCredits" }> | null {
+function asCreditChoice(req: ProgramReq | null): Extract<ProgramReq, { kind: "chooseCredits" }> | null {
+  if (!req) return null;
   if (req.kind === "pool" && req.credits !== null && isPoolConstrained(req)) {
     return { kind: "chooseCredits", credits: req.credits, from: [{ ...req, credits: null }] };
   }
@@ -1990,8 +2022,12 @@ function parseLevelChoice(text: string): ProgramReq | null {
   return { kind: "chooseCredits", credits: Number(head[1]), from, minimums };
 }
 
+/** "2.5 credits in VPS courses. Students may use up to 0.5 VPHB-level credit", "1.0
+ * credit in GAS courses (students should check the course description for prerequisites)". */
+const STUDENT_REMARK_RE = /^(.+?)[\s.;*(]+(students (?:may use up to|should check) .+?)\)?$/i;
+
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = regroupOptions(normalizeCreditUnits(text.trim()))
+  const worded = normalizeCreditUnits(text.trim())
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     // A permission-only alternative does not create another credit target.
     .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "")
@@ -2004,12 +2040,14 @@ function reparseClause(text: string): ProgramReq | null {
     .replace(/\b(of which [\d.]+ credits?) must be at the /i, "$1 at the ")
     .replace(/^(\d+(?:\.\d+)?) additional credits? from:?\s+(?=[A-Z]{3,4}\d{2,3}[HY]\d|[1-9]00\+?[- ]level [A-Z]{3,4} courses)/, "$1 credits from ")
     .replace(/^(\d+(?:\.\d+)?) additional credits? of ([A-Z]{3,4}) at the ([1-9]00\+) level or ([A-Z]{3,4}) at the ([1-9]00\+) level\.?$/, "$1 credits from $2 $3 level / $4 $5 level");
-  if (trimmed.length === 0) return null;
+  if (worded.length === 0) return null;
   // Unresolved group references still carry a target. A level embedded
   // in their prose must not accidentally match unrelated departments.
-  if (ADDITIONAL_CREDITS_RE.test(trimmed) && !extractCourseCodes(trimmed).length) {
-    return { kind: "text", text: trimmed };
+  if (ADDITIONAL_CREDITS_RE.test(worded) && !extractCourseCodes(worded).length) {
+    return { kind: "text", text: worded };
   }
+  // A clause we can't read is shown as the calendar words it.
+  const trimmed = regroupOptions(worded);
 
   try {
     // Preserve punctuation inside a title as a single label, so commas in
@@ -2019,10 +2057,15 @@ function reparseClause(text: string): ProgramReq | null {
       const body = reparseClause(title[2]!);
       if (body) return combine("allOf", [{ kind: "text", text: title[1]! }, body]);
     }
+    // A remark to the student after a complete rule asks for nothing more. Keep
+    // it with the options: it may allow courses the rule itself doesn't.
+    const [, rule, remark] = trimmed.match(STUDENT_REMARK_RE) ?? [];
+    const choice = asCreditChoice(rule ? reparseClause(rule) : null);
+    if (choice) return { ...choice, from: [...choice.from, { kind: "text", text: remark! }] };
     // A subject total followed by a restatement of its distribution
     // should not become several independent, unqualified level pools.
     if (SUBJECT_CREDITS_RE.test(trimmed) && /\bwhich includes\b/i.test(trimmed)) {
-      return { kind: "text", text: trimmed };
+      return { kind: "text", text: worded };
     }
     // A parenthetical substitution is an alternative, never an extra
     // mandatory course. Keep notes about credit caps out of the options.
@@ -2045,8 +2088,8 @@ function reparseClause(text: string): ProgramReq | null {
       const groups = new ReqParser(tokenize(subtotal[2]!)).parseSequence();
       if (creditsForReq(groups) === Number(subtotal[1])) return groups;
     }
-    const choice = parseLevelChoice(trimmed);
-    if (choice) return choice;
+    const levelChoice = parseLevelChoice(trimmed);
+    if (levelChoice) return levelChoice;
     const req = new ReqParser(
       tokenize(
         trimmed
@@ -2057,11 +2100,11 @@ function reparseClause(text: string): ProgramReq | null {
       !ALTERNATIVE_QUANTITIES_RE.test(trimmed),
     ).parseSequence();
     if (req.kind === "text" && req.text.trim().length === 0) {
-      return { kind: "text", text: trimmed };
+      return { kind: "text", text: worded };
     }
-    return hasStructure(req) ? req : { kind: "text", text: trimmed };
+    return hasStructure(req) ? req : { kind: "text", text: worded };
   } catch {
-    return { kind: "text", text: trimmed };
+    return { kind: "text", text: worded };
   }
 }
 

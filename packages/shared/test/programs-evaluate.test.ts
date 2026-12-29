@@ -668,6 +668,33 @@ describe("calendar wording, from the page to the result", () => {
       "FSL442H1 SPA420H1",
       "FSL442H1 SPA301H1 SPA420H1 SPA421H1",
     ],
+    [
+      "ASMAJ0135 in 2025-26",
+      "<p>1.0 credit from the gateway courses in American Studies (AMS100H1), Geography (GGR240H1 and GGR254H1), " +
+        "or Political Science (POL386Y1 or the combination of POL347H1 and POL386H1), or Cinema Studies (CIN270Y1).</p>",
+      "GGR240H1 POL347H1",
+      "POL347H1 POL386H1",
+    ],
+    [
+      "ASMAJ0135 in 2025-26",
+      "<p>1.0 credit from the gateway courses in American Studies (AMS100H1), " +
+        "or Political Science (POL386Y1 or the combination of POL347H1 and POL386H1), or Cinema Studies (CIN270Y1).</p>",
+      "POL386H1",
+      "POL386Y1",
+    ],
+    [
+      "ASMAJ2660 in 2020-21",
+      "<ol><li>POL214Y1, or the combination of POL218H1 and POL219H1</li></ol>",
+      "POL219H1",
+      "POL214Y1",
+    ],
+    [
+      "SCSPE2431J",
+      "<p><strong>1. 0.5 credit in Calculus from:</strong><br />MATA34H3 or [[MATA29H3/ MATA30H3/ MATA31H3/ (MATA32H3)] " +
+        "and [(MATA33H3)/ MATA35H3/ MATA36H3/ MATA37H3]]</p>",
+      "MATA30H3",
+      "MATA30H3 MATA36H3",
+    ],
   ])("wants both courses of a pair, and only of a pair (%s)", (_, html, half, whole) => {
     const subject = calendar(html);
     expect(resultOf(subject, "1", half).status).toBe("partial");
@@ -695,6 +722,38 @@ describe("calendar wording, from the page to the result", () => {
       "<p>4) 1.0 full-course equivalent in FRE literature courses at the 400 level (FRE410H1, FRE438H1, FRE441H1, FRE443H1, FRE446H1)</p>",
       "FRE410H1",
       "FRE410H1 FRE446H1",
+    ],
+    [
+      "ASSPE2207 in 2019-20",
+      "<p>- 1.0 FCEs from First year Economics courses (e.g., ECO100Y/( ECO101H1, ECO102H1), ECO105Y1);</p>",
+      "ECO101H1",
+      "ECO101H1 ECO102H1",
+    ],
+    [
+      "ASSPE2207 in 2019-20",
+      "<p>- 1.0 FCEs from First year Economics courses (e.g., ECO100Y/( ECO101H1, ECO102H1), ECO105Y1);</p>",
+      "ECO102H1",
+      "ECO105Y1",
+    ],
+    [
+      "ASSPE2207 in 2019-20",
+      "<p>- 1.0 FCEs from First year Geography courses (e.g., GGR101H1, GGR107H1, GGR112H1, and GGR124H1);</p>",
+      "GGR124H1",
+      "GGR112H1 GGR124H1",
+    ],
+    [
+      "ASSPE0532",
+      "<p>1.0 credit in a Research Course (a 299Y1, 399Y1, on a Renaissance Studies topic, or REN392H1/ REN392Y1, " +
+        "REN492H1/ REN492Y1)</p>",
+      "REN392H1",
+      "REN392Y1",
+    ],
+    [
+      "ASFOC1469F in 2019-20, where a title has no closing bracket",
+      "<p>1.0 FCE from the following list: HIS439H1 (Russia's Empire), HIS494H1 (Gandhi's Global Conversations, " +
+        "JHA394H1 (The Asia Pacific War), POL371H1 (The Spatial Construction of the Political Economy)</p>",
+      "JHA394H1",
+      "JHA394H1 POL371H1",
     ],
   ])("doesn't ask for every course of a bracketed list (%s)", (_, html, some, enough) => {
     const subject = calendar(html);
@@ -729,6 +788,19 @@ describe("calendar wording, from the page to the result", () => {
       "IMM428H1 IMM435H1",
     ],
     [
+      "ASSPE1002 in 2019-20",
+      "<p>Two courses from the following list: IMM428H1 / IMM429H1 / IMM430H1 / IMM431H1 / MIJ485H1</p>",
+      "IMM428H1",
+      "IMM428H1 MIJ485H1",
+    ],
+    [
+      "ASMAJ1707",
+      "<p>Early Years:<br />1.1.0 credit from AFR150Y1/ AFR199H1/ AFR250Y1/ AFR251H1/ AFR260H1</p>",
+      "AFR199H1",
+      "AFR199H1 AFR251H1",
+    ],
+    ["ASMAJ1707", "<p>Early Years:<br />1.1.0 credit from AFR150Y1/ AFR199H1/ AFR250Y1</p>", "AFR199H1", "AFR150Y1"],
+    [
       "ASMAJ1295 in 2020-21",
       "<p>3) One half-course from each of the following three groups as well as 0.5 FCE of the student’s choice from any group " +
         "(2.0 FCE in total): Group 1 – Literary History (FRE318H1, FRE319H1, FRE320H1); " +
@@ -742,6 +814,45 @@ describe("calendar wording, from the page to the result", () => {
     const subject = calendar(html);
     expect(resultOf(subject, "", some).status).toBe("partial");
     if (enough) expect(resultOf(subject, "", enough).status).toBe("met");
+  });
+
+  it("tells a clause number from the amount it ran into (ASMIN0382 in 2018-19)", () => {
+    const classics = calendar(
+      "<p>1. CLA160H1 2.3.5 FCEs of CLA courses at the 200+ level, including 1 FCE at the 300+ level</p>",
+    );
+    expect(resultOf(classics, "CLA160H1", "CLA160H1 CLA201H1 CLA204H1 CLA230H1 CLA301H1 CLA302H1"))
+      .toMatchObject({ status: "partial", earnedCredits: 3 });
+  });
+
+  it.each([
+    [
+      "SCMIN1126",
+      "<p><strong>2. 2.5 credits at the B-level in VPS courses</strong><br />Students may use up to 0.5 credits of " +
+        "VPHB-level or 0.5 credit of MDSB-level towards this requirement, provided they hold the prerequisites.</p>",
+      2.5,
+      "VPSB56H3 VPSB58H3 VPSB59H3 VPSB62H3 VPSC54H3",
+      "VPSB56H3 VPSB58H3 VPSB59H3 VPSB62H3 VPSB67H3",
+    ],
+    [
+      "SCSPEGAS",
+      "<p><strong>3. At least 1.0 credit at the D-level in GAS courses</strong> " +
+        "(students should check the course description for prerequisites)</p>",
+      1,
+      "GASD30H3 GASC20H3",
+      "GASD30H3 GASD40H3",
+    ],
+  ])("finishes a rule that ends in a remark to the student (%s)", (_, html, requiredCredits, some, enough) => {
+    const subject = calendar(html);
+    expect(resultOf(subject, "credit", some)).toMatchObject({ status: "partial", requiredCredits });
+    expect(resultOf(subject, "credit", enough)).toMatchObject({ status: "met", requiredCredits });
+    // The remark may allow courses the rule itself doesn't, so it stays in view.
+    expect(JSON.stringify(subject.completion!.sections[0]!.clauses[0]!.req)).toMatch(/"text":"students/i);
+  });
+
+  it("shows a clause it can't read in the calendar's own words (SCMAJNME)", () => {
+    const wording = "1.0 additional credit at the C-level in MDS courses:";
+    const [clause] = calendar(`<p>${wording}</p>`).completion!.sections[0]!.clauses;
+    expect(clause!.req).toEqual({ kind: "text", text: wording });
   });
 
   it("leaves a description of co-op work terms to the student (SCMAJ0215C)", () => {
