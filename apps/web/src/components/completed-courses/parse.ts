@@ -6,9 +6,11 @@ export type CourseOutcome = "passed" | "failed" | "dropped" | "in-progress";
  * Something only the student can settle, so the course isn't ticked for them.
  * - `credit-only`: a CR counts for credits and breadth, but UTM and UTSC don't
  *   count it toward a program and Arts & Science normally doesn't.
+ * - `extra`: an EXT can count toward a program, but in every faculty not toward
+ *   the credits for a degree.
  * - `fall-or-failed`: an F with no mark can be the term or the grade.
  */
-export type ImportQuestion = "credit-only" | "fall-or-failed";
+export type ImportQuestion = "credit-only" | "extra" | "fall-or-failed";
 
 interface CourseResult {
   grade: number | null;
@@ -52,10 +54,12 @@ const MEETING_CODE = /^(?:LEC|TUT|PRA)/;
 
 const CODE_LIKE = new RegExp(
   [
-    // A single-line input can run codes together, with a section or grade letter
-    // in between ("CSC148H1FMAT137Y1"), so this needs no word boundary.
-    String.raw`(?:(?<![A-Z])[A-FSY])?([A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\d)(?!\d)`,
+    // Any letters in front end the row above ("CSC148H1FMAT137Y1", when a
+    // single-line input runs codes together) or misspell the code ("BIOL120H1").
+    String.raw`(?<![A-Z])([A-Z]*?)([A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\d)(?!\d)`,
     String.raw`\b[A-Z]{3}(?:[ -]?\d{3}|[A-D][ -]?\d{2})[ -]?[HY]\d(?!\d)`,
+    // UTSC's level letter written with the number: "MAT A31H3", "MAT A31".
+    String.raw`\b[A-Z]{3}[ -][A-D](?:[ -]?\d{2}[ -]?[HY]3(?!\d)|\d{2}(?: ?[HY])?\b)`,
     // Graduate codes, and transfer credit without a course: "***100", "MAT1**H1".
     String.raw`\b[A-Z]{3} ?\d{4}[HY]\d?\b`,
     String.raw`(?<![\w*])(?:\*{3}\d{3}|[A-Z]{3}[A-D\d*][\d*]\*)(?:[HY]\d)?`,
@@ -107,7 +111,7 @@ export function parseCourseText(
   faculty = "ARTSC",
 ): ParsedCourseText {
   const source = blankTitleCodes(text.replace(/[\u00a0\u202f]/g, " "));
-  const rows = withoutTitleCodes(source, findCodes(source, knownCodes, faculty));
+  const rows = findCodes(source, knownCodes, faculty);
   const results = readResults(source, rows, faculty);
   const courses = new Map<string, ParsedCourse>();
   const unmatched = new Set<string>();
@@ -143,7 +147,8 @@ export function isCourseList({ courses, unmatched }: ParsedCourseText): boolean 
     (first !== undefined &&
       (first.grade !== null ||
         first.outcome !== "passed" ||
-        first.question === "credit-only"))
+        first.question === "credit-only" ||
+        first.question === "extra"))
   );
 }
 
@@ -172,10 +177,15 @@ export function planImport(
 
 function findCodes(source: string, knownCodes: KnownCodes, faculty: string): CodeMatch[] {
   return [...source.matchAll(CODE_LIKE)].flatMap((match) => {
-    const start = match.index;
-    const end = start + match[0].length;
-    const spaced = match[0].includes(" ");
-    const text = (match[1] ?? match[0]).replace(/[ -]/g, "").toUpperCase();
+    const [whole, leftover = "", joined = ""] = match;
+    const end = match.index + whole.length;
+    const isJoined =
+      leftover !== "" &&
+      endsRow(leftover.toUpperCase(), lineBefore(source, match.index)) &&
+      codesIn(joined.slice(0, 3).toUpperCase(), knownCodes).length > 0;
+    const start = isJoined ? match.index + leftover.length : match.index;
+    const spaced = whole.includes(" ");
+    const text = (isJoined ? joined : whole).replace(/[ -]/g, "").toUpperCase();
 
     if (COMPLETE_CODE.test(text)) {
       // Taken at its word, since older courses leave the catalog.
@@ -193,7 +203,7 @@ function findCodes(source: string, knownCodes: KnownCodes, faculty: string): Cod
     }
 
     const [letters = ""] = /^[A-Z]+/.exec(text) ?? [];
-    const subject = [...knownCodes.keys()].filter((code) => code.startsWith(letters));
+    const subject = codesIn(letters, knownCodes);
     const code = completeCode(text, subject, faculty);
     // "GPA 350" and "top 100" have the shape of a spaced short code too.
     const isCode =
@@ -205,6 +215,25 @@ function findCodes(source: string, knownCodes: KnownCodes, faculty: string): Cod
 
     return isCode ? { code, text, start, end } : [];
   });
+}
+
+function codesIn(subject: string, knownCodes: KnownCodes): string[] {
+  return [...knownCodes.keys()].filter((code) => code.startsWith(subject));
+}
+
+/** Whether letters written against a code are the last of the row above it. */
+function endsRow(letters: string, before: string): boolean {
+  return (
+    letters in STATUS_OUTCOMES ||
+    letters === "CR" ||
+    // A section or grade straight after a code, or a grade in a later column.
+    (/^[A-FSY]$/.test(letters) && /[HY]\d(?:.*\t[^\t]{1,3}\t)?$/i.test(before)) ||
+    (/^[FSY]$/.test(letters) && /[HY]\d\s$/i.test(before))
+  );
+}
+
+function lineBefore(source: string, index: number): string {
+  return source.slice(source.lastIndexOf("\n", index - 1) + 1, index);
 }
 
 function completeCode(
@@ -237,42 +266,6 @@ function isWholeItem(source: string, start: number, end: number): boolean {
   );
 }
 
-/**
- * Leaves out codes that are part of a title. A transcript has one credit weight
- * per row, so a code between a row's title and its weight doesn't start a row.
- */
-function withoutTitleCodes(source: string, codes: readonly CodeMatch[]): CodeMatch[] {
-  const rows: CodeMatch[] = [];
-
-  codes.forEach((found, index) => {
-    const row = rows.at(-1);
-
-    if (row && !startsLine(source, found)) {
-      const before = source.slice(row.end, found.start);
-      const next = codes.slice(index + 1).find((other) => startsLine(source, other));
-
-      if (
-        /\b(?!(?:also|then|plus|with)\b)[a-z]{4,}/i.test(before) &&
-        !CREDIT_WEIGHT.test(before) &&
-        !readLine(before) &&
-        CREDIT_WEIGHT.test(source.slice(found.end, next?.start))
-      ) {
-        return;
-      }
-    }
-
-    rows.push(found);
-  });
-
-  return rows;
-}
-
-function startsLine(source: string, { start }: CodeMatch): boolean {
-  const line = source.slice(source.lastIndexOf("\n", start - 1) + 1, start);
-
-  return start === 0 || !/[a-z]/i.test(line);
-}
-
 function readResults(
   source: string,
   rows: readonly CodeMatch[],
@@ -296,17 +289,26 @@ function readResults(
 
   return bodies.map((body) => {
     const result = readResult(body);
-
-    if (
+    const isSettled =
       (result.question === "fall-or-failed" && listsTerms) ||
       // Engineering only gives CR where that is how the requirement is graded.
-      (result.question === "credit-only" && faculty === "APSC")
-    ) {
-      return graded(null);
-    }
+      (result.question === "credit-only" && faculty === "APSC");
 
-    return result;
+    return isMarkedExtra(body) ? asExtra(result) : isSettled ? graded(null) : result;
   });
+}
+
+/** Whether EXT is on the row, or among its cells when each has its own line. */
+function isMarkedExtra(body: string): boolean {
+  return body.split(/[\r\n]+/, 7).some((line, index) => {
+    const cells = cellsOf(line);
+
+    return (index === 0 || cells.length === 1) && cells.some((cell) => /^(?:EXT|XTR)$/.test(cell));
+  });
+}
+
+function asExtra(result: CourseResult): CourseResult {
+  return result.outcome === "passed" ? { ...result, question: "extra" } : result;
 }
 
 const LEADING_NUMBER = /(?:^|[\n,;|])\s*\(?(\d{1,3})([.):]?)[\s,–-]*$/;
@@ -354,15 +356,59 @@ function readResult(body: string): CourseResult {
   const text = body.replace(/^-?[FSY](?![A-Z])/i, "");
   const weight = CREDIT_WEIGHT.exec(text);
 
-  // Transcript rows run code, title, weight, mark, letter grade. The weight
-  // anchors the mark, so numbers in titles and GPAs further on are ignored.
-  if (weight) {
-    const after = text.slice(weight.index + weight[0].length);
-
-    return readColumns(after) ?? readLine(firstLine(after)) ?? graded(null);
+  if (!weight) {
+    return readLine(firstLine(text)) ?? readCells(text) ?? graded(null);
   }
 
-  return readLine(firstLine(text)) ?? readCells(text) ?? graded(null);
+  const before = text.slice(0, weight.index + weight[0].search(/\d/));
+  const after = text.slice(weight.index + weight[0].length);
+  const [first = "", second = ""] = cellsOf(after);
+  const early = readEarlyColumns(before);
+
+  // In a list of code, title, grade, credits, a lone number after those is the
+  // class average.
+  if (
+    early &&
+    early.question !== "fall-or-failed" &&
+    NUMBER.test(first) &&
+    !LETTER_GRADE.test(second)
+  ) {
+    return early;
+  }
+
+  // Transcript rows run code, title, weight, mark, letter grade. The weight
+  // anchors the mark, so numbers in titles and GPAs further on are ignored.
+  return (
+    readColumns(after) ??
+    readLine(firstLine(after)) ??
+    early ??
+    (before.includes("\t") ? null : readLine(firstLine(before))) ??
+    graded(null)
+  );
+}
+
+/**
+ * Reads a grade written before the credits. It has columns to itself, since a
+ * title cut short can end in a number or in "Cr". A word like NCR can't be one.
+ */
+function readEarlyColumns(before: string): CourseResult | null {
+  const separator = /\t/.test(before)
+    ? /[\t\n]/
+    : /[,;|][\s"(]*$/.test(before)
+      ? /[,;|]/
+      : "\n";
+  const columns = before.split(separator).filter((column) => column.trim() !== "");
+
+  const hasResult = (column: string) => {
+    const cells = cellsOf(column);
+
+    return (
+      cells.every(isResultCell) ||
+      cells.some((cell) => cell in STATUS_OUTCOMES && !/^(?:FL|INC)$/.test(cell))
+    );
+  };
+
+  return readLine(columns.map((column) => (hasResult(column) ? column : "title")).join(" "));
 }
 
 /** Reads the columns that follow a credit weight, on one line or one per line. */
@@ -379,18 +425,21 @@ function readColumns(after: string): CourseResult | null {
   if (NUMBER.test(first)) {
     return graded(toGrade(first));
   }
-  if (/^(?:[A-E][+-]?|EXT|XTR|X)$/.test(first) && NUMBER.test(second)) {
+  if (/^(?:EXT|XTR|X)$/.test(first)) {
+    return asExtra(graded(NUMBER.test(second) ? toGrade(second) : null));
+  }
+  if (/^[A-E][+-]?$/.test(first) && NUMBER.test(second)) {
     return graded(toGrade(second));
   }
 
   // Anything else, such as a title after the weight, isn't a result.
-  return /^(?:P|PASS|AEG|EXT|XTR|X)$/.test(first) ? graded(null) : null;
+  return /^(?:P|PASS|AEG)$/.test(first) ? graded(null) : null;
 }
 
 /** Reads a mark, a letter or a status beside a code that has no credit weight. */
 function readLine(line: string): CourseResult | null {
   // The "2)" of a numbered list isn't a mark, but "(84)" is.
-  const cells = cellsOf(line.replace(/(?<![(\d])\d{1,3}\)/g, " "));
+  const cells = cellsOf(line.replace(/(?<!\d)\d{1,3}\)(?<!\([^()]*\))/g, " "));
   const status = readStatus(cells);
 
   if (status) {
@@ -406,7 +455,9 @@ function readLine(line: string): CourseResult | null {
     cells.find((cell, index) => isMark(cell) && isLetterFor(toGrade(cell), cells[index + 1])) ??
     cells.slice(0, 1).find(isMark) ??
     /(?:^|[^\d.])(\d{1,3}(?:\.\d+)?)\s*%/.exec(line)?.[1] ??
-    (isMark(last) && !NUMBERED_LABEL.test(cells[end - 2] ?? "") ? last : undefined);
+    (isMark(last) && !NUMBERED_LABEL.test(cells[end - 2] ?? "") ? last : undefined) ??
+    // A lone digit can be a mark too, except that "MAT137Y1 1" gives its credits.
+    (cells.length === 1 && /^[02-9]$/.test(cells[0]!) ? cells[0] : undefined);
 
   if (mark !== undefined) {
     return graded(toGrade(mark));
@@ -428,10 +479,7 @@ function readCells(body: string): CourseResult | null {
   const isResult = (line: string) => {
     const [cell = "", ...others] = cellsOf(line);
 
-    return (
-      others.length === 0 &&
-      (NUMBER.test(cell) || LETTER_GRADE.test(cell) || readStatus([cell]) !== null)
-    );
+    return others.length === 0 && isResultCell(cell);
   };
   const start = lines.findIndex(isResult);
 
@@ -444,6 +492,10 @@ function readCells(body: string): CourseResult | null {
   return readLine(lines.slice(start, end < 0 ? undefined : end).join(" "));
 }
 
+function isResultCell(cell: string): boolean {
+  return NUMBER.test(cell) || LETTER_GRADE.test(cell) || readStatus([cell]) !== null;
+}
+
 function readStatus(cells: readonly string[]): CourseResult | null {
   const status = cells.find((cell) => cell in STATUS_OUTCOMES);
 
@@ -451,7 +503,7 @@ function readStatus(cells: readonly string[]): CourseResult | null {
     return { grade: null, outcome: STATUS_OUTCOMES[status]! };
   }
 
-  return cells.includes("CR")
+  return cells.some((cell) => cell === "CR" || cell === "CR/NCR")
     ? { grade: null, outcome: "passed", question: "credit-only" }
     : null;
 }
@@ -459,8 +511,10 @@ function readStatus(cells: readonly string[]): CourseResult | null {
 function cellsOf(text: string): string[] {
   return text
     .toUpperCase()
-    .split(/[\s,;:|="()]+/)
-    .map((cell) => cell.replace(/^[–—-]+/, ""))
+    // "41/100" and "41/F" hold a mark, but "10/2025" and "CR/NCR" don't.
+    .replace(/(?<=[\d%])\/(?:100\b|(?=[A-Z]))|(?<=[A-Z+-])\/(?=\d)/g, " ")
+    .split(/[\s,;:|="()[\]]+/)
+    .map((cell) => cell.replace(/^[–—/-]+|[./]+$/g, ""))
     .filter((cell) => cell !== "");
 }
 
@@ -497,8 +551,12 @@ function isBetterAttempt(next: ParsedCourse, previous: ParsedCourse): boolean {
     return difference > 0;
   }
 
-  // With no mark on either, a row that says more than the code alone is kept.
-  return next.grade === previous.grade
-    ? next.question !== undefined && previous.question === undefined
-    : (next.grade ?? -1) > (previous.grade ?? -1);
+  if (Boolean(next.question) !== Boolean(previous.question)) {
+    const plain = next.question ? previous : next;
+
+    // The one that counts for everything, unless it's only a code and says less.
+    return (plain.grade !== null) === (plain === next);
+  }
+
+  return (next.grade ?? -1) > (previous.grade ?? -1);
 }

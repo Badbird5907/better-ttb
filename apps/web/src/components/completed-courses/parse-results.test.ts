@@ -47,6 +47,9 @@ describe("results that give no credit", () => {
     typed: (result: string) => `MAT137Y1 ${result}, CSC207H1 72`,
     "typed in lower case": (result: string) => `mat137y1 ${result.toLowerCase()}, csc207h1 72`,
     "typed in parentheses": (result: string) => `MAT137Y1 (${result}), CSC207H1 (72)`,
+    "typed in brackets": (result: string) => `MAT137Y1 [${result}], CSC207H1 [72]`,
+    "typed after a slash": (result: string) => `MAT137Y1/${result}, CSC207H1/72`,
+    "typed in sentences": (result: string) => `MAT137Y1 ${result}. CSC207H1 72.`,
   };
 
   describe.each(Object.entries(ROWS))("in rows with %s", (_layout, row) => {
@@ -70,13 +73,104 @@ describe("results that give no credit", () => {
       expect(ticked(row(result))).toEqual(["CSC207H1"]);
     });
 
-    it.each(["P", "AEG", "EXT"])("still ticks a course with %s", (result) => {
+    it.each(["P", "AEG"])("still ticks a course with %s", (result) => {
       expect(ticked(row(result))).toEqual(["MAT137Y1", "CSC207H1"]);
     });
   });
 
   it("holds back an Engineering mark that is still incomplete", () => {
     expect(summary("CIV100H1\tMechanics\t0.50\t62\tC-\tINC")).toEqual([["CIV100H1", null, "in-progress"]]);
+  });
+});
+
+describe("grades written before the credits", () => {
+  const ROWS = {
+    commas: (code: string, grade: string) => `${code},Title,${grade},0.50`,
+    quotes: (code: string, grade: string) =>
+      `"${code}","Title, Part 1","${grade.replace(",", '","')}","0.50"`,
+    pipes: (code: string, grade: string) => `| ${code} | Title | ${grade.replace(",", " | ")} | 0.50 |`,
+    tabs: (code: string, grade: string) => `${code}\tTitle\t${grade.replace(",", "\t")}\t0.50`,
+    cells: (code: string, grade: string) => `${code}\nTitle\n${grade.replace(",", "\n")}\n0.50`,
+    spaces: (code: string, grade: string) => `${code} Title ${grade.replace(",", " ")} 0.50`,
+    "no title": (code: string, grade: string) => `${code},${grade},0.50`,
+  };
+
+  it.each(Object.entries(ROWS))("reads rows with %s", (_layout, row) => {
+    const text = [
+      row("CSC207H1", "84,A-"),
+      row("CSC148H1", "NCR"),
+      row("CSC108H1", "LWD"),
+      row("STA130H1", "IPR"),
+      row("SOC365H1", "41,F"),
+      row("RLG373H1", "41"),
+    ].join("\n");
+    expect(summary(text)).toEqual([
+      ["CSC207H1", 84, "passed"],
+      ["CSC148H1", null, "failed"],
+      ["CSC108H1", null, "dropped"],
+      ["STA130H1", null, "in-progress"],
+      ["SOC365H1", 41, "failed"],
+      ["RLG373H1", 41, "failed"],
+    ]);
+    expect(ticked(text)).toEqual(["CSC207H1"]);
+  });
+
+  it("doesn't take the class average after the credits for the grade", () => {
+    expect(summary("CSC207H1,Software Design,NCR,0.50,72\nSTA130H1,Statistics,41,F,0.50,72")).toEqual([
+      ["CSC207H1", null, "failed"],
+      ["STA130H1", 41, "failed"],
+    ]);
+  });
+
+  it("reads a result in the same column as the title", () => {
+    expect(summary("CSC207H1 Software Design NCR\t0.50\nSTA130H1 Statistics LWD\t0.50\t72")).toEqual([
+      ["CSC207H1", null, "failed"],
+      ["STA130H1", null, "dropped"],
+    ]);
+  });
+
+  // ACORN cuts titles short, so they can end in a number or in "Cr".
+  it.each([
+    "HIS245H1\tEuropean Colonialism, 1700- 19\t0.50\t72",
+    "ENG376H1 Topics in Theory, Language, Cr 0.50 72 B- C",
+    "HIS243H1\tEarly Modern Europe (15th - 17\t0.50",
+    "CSC207H1\tF\tSoftware Design\t0.50\t72",
+  ])("doesn't take the end of a title or a term for the grade: %s", (text) => {
+    expect(ticked(text)).toEqual([text.slice(0, 8)]);
+    expect(parse(text).courses[0]?.grade).toBe(text.includes("72") ? 72 : null);
+  });
+});
+
+describe("extra courses", () => {
+  // UTM: "Extra courses do not count towards the total number of credits required
+  // for a degree ... but may be used to satisfy distribution, program [or]
+  // prerequisite ... requirements." The other three faculties agree on credits.
+  it.each([
+    ["CSC207H1\tSoftware Design\t0.50\t72\tB-\tB\tEXT", 72],
+    ["CSC207H1\nSoftware Design\n0.50\n72\nB-\nB\nEXT", 72],
+    ["CSC207H1\tSoftware Design\t0.50\tEXT", null],
+    ["CSC207H1\tSoftware Design\t0.50\tX\t72", 72],
+    ["CSC207H1 EXT", null],
+  ])("asks before adding one: %s", (text, grade) => {
+    expect(parse(text).courses).toEqual([
+      { code: "CSC207H1", grade, outcome: "passed", question: "extra" },
+    ]);
+    expect(ticked(text)).toEqual([]);
+    expect(isCourseList(parse(text))).toBe(true);
+    expect(review(text)).toContain("not toward your degree credits");
+  });
+
+  it("prefers the attempt that counts for credit", () => {
+    const extra = "CSC207H1\tSoftware Design\t0.50\t85\tA\tEXT";
+    expect(parse(`${extra}\nCSC207H1\tSoftware Design\t0.50\t70\tB-`).courses).toEqual([
+      { code: "CSC207H1", grade: 70, outcome: "passed" },
+    ]);
+    expect(parse(`CSC207H1\n${extra}`).courses[0]?.question).toBe("extra");
+  });
+
+  it("doesn't ask about a failed one, or a legend below the last row", () => {
+    expect(summary("CSC207H1\tSoftware Design\t0.50\t41\tF\tEXT")).toEqual([["CSC207H1", 41, "failed"]]);
+    expect(ticked("CSC207H1\tSoftware Design\t0.50\t72\tB-\nEXT - Extra course")).toEqual(["CSC207H1"]);
   });
 });
 
@@ -88,7 +182,8 @@ describe("codes inside a title", () => {
     ["SOC365H1 Gender Relations (formerly SOC365Y1) 41", 41, "failed"],
     ["POL222H1\tIntroduction to Quantitative Reasoning I (formerly POL 322H1)\t0.50\tNCR", null, "failed"],
     ["APS062H1\tCalculus I (APS162 transfer)\t0.50\t45\tF", 45, "failed"],
-    // Not worded like that, but still between a row's title and its weight.
+    // The same words cut short or without parentheses.
+    ["SOC365H1\tGender Relations (formerly SOC365Y1\t0.50\t45\tF", 45, "failed"],
     ["STA304H1\tSurveys, replaces STA322H1 from 2020\t0.50\t45\tF", 45, "failed"],
   ])("leaves the result with the course that starts the row: %s", (text, grade, outcome) => {
     const { courses, unmatched } = parse(text);
@@ -105,6 +200,27 @@ describe("codes inside a title", () => {
       ["STA130H1", 41, "failed"],
     ]);
     expect(ticked("CSC207H1 and STA130H1 Statistics 0.50 84 A-")).toEqual(["CSC207H1", "STA130H1"]);
+    expect(ticked("CSC207H1 84, previously STA130H1 70")).toEqual(["CSC207H1", "STA130H1"]);
+  });
+
+  it("lists a student's own transfer credit in parentheses", () => {
+    for (const note of ["(CHM135H1 transfer credit)", "(CHM135H1 transfer)"]) {
+      expect(ticked(`CSC207H1, MAT137Y1 84 ${note}`)).toEqual(["CSC207H1", "MAT137Y1", "CHM135H1"]);
+    }
+  });
+
+  // Courses can come without credits or a grade beside others that have them.
+  it.each([
+    ["CSC384H1", null, "Winter 2026\tCSC384H1\tIntroduction to Artificial Intelligence\nFall 2025\tEAS263H1\tClassical Japanese Literature\t0.50\t72\tB-"],
+    ["CSC384H1", null, "Introduction to Artificial Intelligence\tCSC384H1\nClassical Japanese Literature\tEAS263H1\t0.50\t72\tB-"],
+    ["CSC384H1", null, "CSC384H1 Introduction to Artificial Intelligence, EAS263H1 Classical Japanese Literature 0.50 72 B-"],
+    ["CSC384H1", null, "CSC384H1 Introduction to Artificial Intelligence; EAS263H1 Classical Japanese Literature (0.50) 72 B-"],
+    ["CSC384H1", 84, "CSC384H1 Introduction to Artificial Intelligence 0.50 84 A-, EAS263H1 Classical Japanese Literature 0.50 72 B-"],
+  ])("keeps the course after a title without credits: %s, %s", (code, grade, text) => {
+    expect(summary(text)).toEqual([
+      [code, grade, "passed"],
+      ["EAS263H1", 72, "passed"],
+    ]);
   });
 });
 
@@ -152,6 +268,11 @@ describe("marks without a credit weight between tabs or spaces", () => {
     "CSC207H1\nSoftware Design\nMARK\nLETTER",
     "CSC207H1\nMARK",
     "MARK CSC207H1",
+    "CSC207H1 [MARK]",
+    "CSC207H1 MARK.",
+    "CSC207H1 MARK/100",
+    "CSC207H1 MARK/LETTER",
+    "CSC207H1 (final MARK)",
   ])("reads %s", (format) => {
     const fill = (mark: string, letter: string) =>
       format.replace("MARK", mark).replace("LETTER", letter);
@@ -175,7 +296,17 @@ describe("marks without a credit weight between tabs or spaces", () => {
     ]);
   });
 
+  it("reads marks under 10, but not the credits of a course", () => {
+    expect(summary("CSC207H1 5, STA130H1 0, MAT137Y1 1, CSC148H1 84")).toEqual([
+      ["CSC207H1", 5, "failed"],
+      ["STA130H1", 0, "failed"],
+      ["MAT137Y1", null, "passed"],
+      ["CSC148H1", 84, "passed"],
+    ]);
+  });
+
   it.each([
+    "CSC207H1 10/2025",
     "HIS367H1 The British Home Front: Britain in the Second World War, 1939-45",
     "RSM499H1 Corporation 360",
     "ENV237H1 Physics of the Changing Environment A",
@@ -231,6 +362,16 @@ describe("short, spaced and unusual codes", () => {
     ]);
   });
 
+  it.each(["MAT A31H3", "MAT A31 H3", "MATA 31 H3", "MAT-A31-H3", "MAT A31", "MAT A31H"])(
+    "reads the UTSC code %s",
+    (code) => {
+      expect(summary(`CSC148H1, ${code} 41`)).toEqual([
+        ["CSC148H1", null, "passed"],
+        ["MATA31H3", 41, "failed"],
+      ]);
+    },
+  );
+
   it("lists a spaced short code it can't complete", () => {
     const parsed = parse("CSC 108, CSC 148, CAS 100, STA 130 84");
     expect(parsed.courses.map(({ code }) => code)).toEqual(["STA130H1"]);
@@ -252,12 +393,37 @@ describe("short, spaced and unusual codes", () => {
       ["CSC148H1", 84, "passed"],
       ["MAT137Y1", 70, "passed"],
     ]);
+    expect(summary("CSC148H1\tIntro\t0.50\tLWDMAT137Y1\tCalculus\t1.00\t70\tB-")).toEqual([
+      ["CSC148H1", null, "dropped"],
+      ["MAT137Y1", 70, "passed"],
+    ]);
   });
 
   it("lists a misspelt code instead of making up a course", () => {
     expect(parse("CSC207H1, MAT13Y1, MATH135H5F")).toMatchObject({
       courses: [{ code: "CSC207H1" }],
       unmatched: ["MAT13Y1", "MATH135H5"],
+    });
+  });
+
+  // The first letter can also be a section or a grade, but not here.
+  it.each([
+    "BIOL120H1", "CHEM135H1", "STAT130H1", "ECON101H1", "ENGL100H1", "SOCI100H1", "STATS130H1",
+    "BIOLA01H3",
+    // Without its first letter this is a course, SOC365H1.
+    "ASOC365H1",
+  ])("lists %s, which has too many letters", (code) => {
+    expect(parse(`${code} 84`)).toEqual({ courses: [], unmatched: [code] });
+    expect(parse(`CSC207H1 84, ${code} 41`)).toMatchObject({
+      courses: [{ code: "CSC207H1", grade: 84 }],
+      unmatched: [code],
+    });
+  });
+
+  it("lists one that is run together with the code before it", () => {
+    expect(parse("CSC207H1BIOL120H1")).toMatchObject({
+      courses: [{ code: "CSC207H1" }],
+      unmatched: ["BIOL120H1"],
     });
   });
 

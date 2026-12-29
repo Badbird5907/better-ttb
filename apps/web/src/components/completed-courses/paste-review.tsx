@@ -17,6 +17,7 @@ const OUTCOME_LABELS: Readonly<Record<CourseOutcome, string | null>> = {
 
 const QUESTION_LABELS: Readonly<Record<ImportQuestion, string>> = {
   "credit-only": "CR",
+  extra: "EXT",
   "fall-or-failed": "Fall or failed?",
 };
 
@@ -113,6 +114,8 @@ function reviewNotes(
       "Graduate codes and unspecified transfer credits can't be added, so those credits aren't counted.",
     asks("credit-only") &&
       "CR courses count toward credits and breadth, but usually not toward a program. Adding one counts it for all three, so they start unticked.",
+    asks("extra") &&
+      "Extra (EXT) courses may count toward a program, but not toward your degree credits. Adding one counts it for both, so they start unticked.",
     asks("fall-or-failed") &&
       "An F on its own can mean the Fall term or a failing grade. Tick the courses you passed.",
     entries.some((entry) => entry.kind === "new" && entry.typedAs) &&
