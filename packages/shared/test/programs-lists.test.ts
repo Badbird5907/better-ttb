@@ -288,3 +288,94 @@ describe("an amount that every group of its list is needed for", () => {
     expect(statusOf("( CHM151Y1 strongly recommended)/( CHM135H1 and CHM136H1 )", "CHM151Y1")).toBe("met");
   });
 });
+
+/** A program page: rules are numbered and printed lists follow them as paragraphs.
+ * A line of "## Name" starts a new section. */
+function programOf(page: string) {
+  const html = page.trim().split("\n").map((line) => {
+    const [, heading] = line.match(/^\s*## (.+)$/) ?? [];
+    const [, item] = line.match(/^\s*\d+\. (.+)$/) ?? [];
+    if (heading) return `<p><strong>${heading}</strong></p>`;
+    return item ? `<ol><li>${item}</li></ol>` : `<p>${line.trim()}</p>`;
+  });
+  return parseCompletionRequirements(html.join(""));
+}
+
+const clausesOf = (page: string) => programOf(page).sections.flatMap((section) => section.clauses);
+/** The first words of every clause that is a rule, not a note. */
+const rulesOf = (page: string) => clausesOf(page).filter((clause) => !clause.advisory).map((clause) => clause.text.split(/[:,;.]/)[0]);
+
+describe("a list of courses printed for another rule", () => {
+  it.each([
+    ["ASMAJ1205", `1. 1.0 credit of Common Core: SLA200H1 , SLA201H1 , SLA231H1
+      2. 2.0 credits of language coursework in one language area chosen from the list below:
+      Czech and Slovak: SLA105Y1 , SLA204Y1 , SLA214H1
+      Estonian: EST100H1 , EST101H1 , EST200H1 , EST201H1
+      3. 2.0 credits from culture courses corresponding to the student's chosen language area:
+      Czech and Slovak: SLA200H1 , SLA215H1 , SLA225H1 , SLA333H1
+      Polish: SLA216H1 , SLA226H1 , SLA229H1 , SLA236H1`, 3],
+    ["ASMAJ0235", `1. CAS400H1
+      2. 1.0 credit at any level of an Asian language (see Accepted Language Courses below)
+      Accepted Language Courses EAS100Y1 , EAS101Y1 , EAS200Y1 , EAS201H1`, 2],
+    ["ERMIN1407", `1. DTS201H5 and DTS202H5
+      2. 2.5 credits from the list of electives below; 1.0 credits must be at the 300+level
+      Electives: Anthropology: ANT209H5 , ANT350H5 Cinema Studies: CIN303H5 , CIN304H5. Students are invited to contact the department.`, 2],
+    ["ASMAJ2207", `1. URB235H1 and URB236H1
+      2. 2.5 credits in at least two of the following groups, including at least 0.5 credit at the 300-level or above
+      Economics: ECO305H1 / ECO310H1 / ECO313H1 / ECO314H1
+      Other: AFR250Y1 / ANT200Y1 / ANT318H1 / ANT347H1
+      ARC253H1 / ARC331Y0 / ARC354H1`, 2],
+    ["ERSPE1295", `1. 4.5 FRE credits to be completed within ONE area of concentration: - French Linguistics - French Cultural Studies
+      Course Categories: French Linguistics : FRE325H5 , FRE355H5 , FRE376H5 , FRE377H5
+      French Cultural Studies : FRE312H5 , FRE316H5 , FRE342H5 , FRE343H5`, 1],
+  ])("is a note in %s", (_program, page, rules) => {
+    const clauses = clausesOf(page);
+    expect(clauses.slice(-1)[0]).toMatchObject({ advisory: true, req: null, credits: null });
+    expect(clauses.filter((clause) => !clause.advisory)).toHaveLength(rules);
+    // Saved ticks are kept by the place of a clause, so the lists keep theirs.
+    expect(clauses).toHaveLength(page.split("\n").length);
+  });
+
+  it("is a note under a heading of its own (ASMIN1163, ASMAJ2745)", () => {
+    expect(rulesOf(`1. GER460H1 / GER462H1
+      Course Groups
+      Centre for Jewish Studies Courses: CJS200H1 , CJS201H1 , CJS390H1 , CJS498Y1
+      Anthropology Courses: ANT384H1 , ANT426H1`)).toEqual(["GER460H1 / GER462H1"]);
+    expect(rulesOf(`2.5 credits of electives, from any of the courses listed in categories A to B below.
+      a) Earth Surface Processes
+      ESS224H1 , ESS241H1 , ESS245H1 , ESS311H1
+      b) Paleoclimate
+      ESS261H1 , ESS331H1 , ESS361H1 , ESS362H1`)).toHaveLength(1);
+  });
+
+  it("adds nothing to the progress of the program (ASMAJ1205)", () => {
+    const completion = programOf(`(3.0 credits)
+      1. SLA200H1 , SLA201H1
+      2. 2.0 credits of language coursework in one language area chosen from the list below:
+      Czech and Slovak: SLA105Y1 , SLA204Y1 , SLA214H1
+      Estonian: EST100H1 , EST101H1 , EST200H1 , EST201H1`);
+    const completed = { SLA105Y1: null, SLA204Y1: null, EST100H1: null };
+    const { percent } = evaluateProgram({ id: "ASMAJ1205", completion } as DegreeProgram, completed, new Set());
+    expect(percent).toBe(0);
+  });
+});
+
+describe("courses that are required although a rule before them mentions a list", () => {
+  it.each([
+    ["their title says so (ASMAJ1445A)", `1. 3.0 credits from the list of stream courses below
+      First year core courses: COG100H1 ; CSC108H1 ; PSY100H1 ; LIN102H1`],
+    ["the rule takes all of them (ASSPE1868 in 2019-20)", `The following courses are required (2.0 credits), as listed below:
+      SOC201H1 ; SOC202H1 ; SOC204H1 ; SOC254H1`],
+    ["the paragraph states what to take (ASMAJ1625 in 2020-21)", `Some of the courses listed below may have prerequisites.
+      One of the following: EST100Y1, FIN100Y1, FSL121Y1, GER100Y1`],
+    ["the program asks for the following courses (SCSPE1160A)", `1. 4.0 credits of C- and D-level courses from the lists below.
+      Co-op students complete the following Co-op-specific courses as part of their degree:
+      Work Term Search Courses: COPB55H3 COPC98H3 COPC99H3 COPC01H3`],
+    ["nothing refers to them (ASSPE1762)", `(14.0 credits, including at least 5.0 credits at the 300+ level)
+      BIO120H1 , BIO130H1 ; CHM135H1 , CHM136H1`],
+  ])("stay a rule when %s", (_reason, page) => {
+    const last = clausesOf(page).at(-1)!;
+    expect(last.advisory).toBe(false);
+    expect(last.req).not.toBeNull();
+  });
+});

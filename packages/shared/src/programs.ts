@@ -3195,6 +3195,7 @@ export function parseCompletionRequirements(
     }
   }
   resolveReferences(clauses);
+  markPrintedLists(sections);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
@@ -3244,7 +3245,7 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
   );
   for (const [i, heading] of clauses.entries()) {
     if (/\b(?:all required|must complete|mandatory)\b/i.test(heading.text)) continue;
-    const group = hasGroups && heading.text.match(/^(Group [A-Z0-9]|Cluster [A-Z]|List [A-Z]|Core Group)\b/);
+    const group = hasGroups && heading.text.match(/^(Group (?:[A-Z0-9]|\d[A-Z])\b|Subgroup [A-Z] ?\([ivx]+\)|Cluster [A-Z]\b|List [A-Z]\b|Core Group\b)/);
     const title = heading.text.split(":", 1)[0]!.trim().toLowerCase();
     const key = group ? group[1]!.toLowerCase() : titles.has(title) ? title : null;
     const appendix = /^(?:\(sub-group: [^)]+\)|temporal requirement|(?:equivalent|methodology) courses)$/i.test(heading.text);
@@ -3316,6 +3317,119 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
       from: codes.map((code) => ({ kind: "course", code })),
     };
   }
+}
+
+/** A title that holds rules, not options: "Second Year", "Core courses", "One of". */
+const RULE_TITLE_RE =
+  /^(?:any|all|both|one|two|three|four|at least|formerly)\b|\b(?:first|second|third|fourth|higher|later|upper|final|introductory|core|required|compulsory|mandatory|foundation\w*|capstone|prerequisites?|years?|[1-4]00)\b/i;
+/** Words that make a paragraph a rule instead of a plain list. After the courses,
+ * "please plan accordingly" and "Students are invited to ..." are only advice. */
+const RULE_LEAD_RE = /\b(?:must|complet(?:e|ed|es|ion)|requires?|required|please|students?(?! are responsible))\b/i;
+const RULE_WORDS_RE = /\b(?:must|requires?|required|(?:please|students) (?:complete|take))\b/i;
+const STATES_AMOUNT_RE = /\d(?:\.\d+)?\s*(?:[A-Za-z-]+\s+){0,2}credits?\b/i;
+const LIST_NOUN_SOURCE =
+  "(?:lists?|courses|electives|options|groups?|areas?|clusters?|concentrations?|categories|disciplines|streams?|fields|those)";
+/** "2.0 credits from the list of electives below", "... in two of the following
+ * groups". When the rule prints a list of its own, that is the one it means. */
+const POINTS_BELOW_RE = new RegExp(
+  `\\b${LIST_NOUN_SOURCE}\\b[^.;]{0,80}\\bbelow\\b|` +
+    `\\b(?<!\\bcomplete (?:all )?the )following (?:[a-z-]+ ){0,3}${LIST_NOUN_SOURCE}\\b(?![\\s\\S]*${COURSE_CODE_SOURCE})`,
+  "i",
+);
+/** A heading over lists of options: "Course Groups", "Electives:". */
+const LISTS_HEADING_RE = /^(?:(?:course (?:groups?|categories)|(?:[a-z]+ ){0,2}electives)\b[^.]{0,160}|(?:choose|select) from):?$/i;
+const ADVICE_RE =
+  /^courses dealing with\b|\b(?:recommended|suggested|of interest|may (?:also )?(?:count|be (?:used|counted|accepted|considered)))\b/i;
+
+/** "4.0 credits chosen from those listed below:", with the list in the next clause. */
+function pointsAtNext(clause: ProgramClause): boolean {
+  if (clause.courses.length) return false;
+  if (clause.advisory) return ADVICE_RE.test(clause.text) && /:$/.test(clause.text);
+  return STATES_AMOUNT_RE.test(normalizeCreditUnits(clause.text)) &&
+    (/:$/.test(clause.text) || POINTS_BELOW_RE.test(clause.text) || /\b(?:areas|concentrations)\b/i.test(clause.text));
+}
+
+/** The title of a paragraph that only lists courses: its first words, or the
+ * heading above it. Null for any other clause. */
+function printedListTitle({ clauses, label }: ProgramReqSection, i: number, inRun: boolean, previous?: ProgramClause): string | null {
+  const clause = clauses[i]!;
+  if (clause.advisory || !clause.req || clause.index !== null || !clause.courses.length) return null;
+  const text = normalizeCreditUnits(clause.text);
+  const lead = text.slice(0, text.search(COURSE_CODE_IN_TEXT)).replace(/[\s:([–-]+$/, "").trim();
+  if (STATES_AMOUNT_RE.test(text) || RULE_WORDS_RE.test(text) || RULE_LEAD_RE.test(lead)) return null;
+  // "4.5 credits chosen from the list below" and then "Third Year Courses" with its list.
+  if (!lead && i === 0) return previous && /^[a-z]+[- ]year courses$/i.test(label ?? "") && POINTS_BELOW_RE.test(previous.text) ? "" : null;
+  const heading = clauses[i - 1];
+  // A list can go on in a second paragraph.
+  if (!lead && inRun && heading?.courses.length) return "";
+  // The rule right above needs no title in between.
+  if (!lead && heading && pointsAtNext(heading)) return "";
+  const title = lead || (heading && !heading.courses.length && heading.index === null ? heading.text.trim() : "");
+  return title.length > 2 && title.length < 160 && !RULE_TITLE_RE.test(title) ? title : null;
+}
+
+/** "1.0 credit in Medieval or Modern stream courses" names the "Modern Stream". */
+function namesTitle(text: string, title: string): boolean {
+  const words = title.toLowerCase().replace(/^.*\bcluster \d+:|^[a-z]+ categories:/, "").split(/[:(]/)[0]!.trim();
+  const [noun] = words.match(/\b(?:stream|concentration|courses)$/) ?? [];
+  const name = words.slice(0, words.length - (noun?.length ?? 0)).trim();
+  const plain = text.toLowerCase();
+  return name.length > 3 && plain.includes(name) && (noun ? plain.includes(noun) : name.includes(" "));
+}
+
+/**
+ * "2.0 credits from the list below" is often followed by the list in paragraphs
+ * of its own: "Literature: ITA200H1; ITA201H1; ...". They offer courses to the
+ * rule that points at them, and are not rules themselves.
+ */
+function markPrintedLists(sections: ProgramReqSection[]): void {
+  const clauses = sections.flatMap((section) => section.clauses);
+  for (const section of sections) {
+    const start = clauses.indexOf(section.clauses[0]!);
+    const previous = clauses.slice(0, Math.max(start, 0)).filter((clause) => !clause.advisory || !clause.courses.length).at(-1);
+    for (let i = 0; i < section.clauses.length; i += 1) {
+      // Lists that follow each other belong together, whatever their length.
+      const run: ProgramClause[] = [];
+      const titles: string[] = [];
+      let end = i;
+      for (; end < section.clauses.length; end += 1) {
+        const clause = section.clauses[end]!;
+        const title = printedListTitle(section, end, run.length > 0, previous);
+        if (title !== null) {
+          run.push(clause);
+          titles.push(title);
+        } else if (!run.length || clause.courses.length || clause.index !== null || STATES_AMOUNT_RE.test(clause.text)) break;
+      }
+      if (!run.length) continue;
+      const above = clauses.slice(0, start + i);
+      if (run.some((clause) => clause.courses.length >= 4) && isPointedAt(run, titles, above, clauses)) run.forEach(markAsReference);
+      i = end - 1;
+    }
+  }
+}
+
+function isPointedAt(run: ProgramClause[], titles: string[], above: ProgramClause[], clauses: ProgramClause[]): boolean {
+  if (titles.some((title) => ADVICE_RE.test(title))) return true;
+  // "Co-op students complete the following courses:" asks for all of what follows.
+  const required = above.map(({ text }) => /\bcomplete (?:all (?:of )?)?the following\b/i.test(text)).lastIndexOf(true);
+  const isHeading = ({ text, advisory }: ProgramClause): boolean =>
+    LISTS_HEADING_RE.test(text.trim()) || (advisory && /^(?:Group|List|Cluster) [A-Z]\b/.test(text));
+  if (above.slice(-2).some(isHeading)) return true;
+  const parts = run.map((clause) => clause.req!);
+  const all = parts.every((req) => req.kind === "allOf") ? leastCredits({ kind: "allOf", items: parts }) : null;
+  return clauses.some((clause) => {
+    const text = normalizeCreditUnits(clause.text);
+    const isAbove = above.indexOf(clause) > required;
+    if (clause === above.at(-1) && clause.advisory) return pointsAtNext(clause);
+    if (clause.advisory || run.includes(clause)) return false;
+    const amounts = text.slice(text.match(STATES_AMOUNT_RE)?.index ?? text.length);
+    const amount = amounts.match(/^[\d.]+/)?.[0];
+    // "The following courses are required (7.5 credits):" takes the whole list.
+    if (isAbove && amount !== undefined && Number(amount) === all) return false;
+    const isNext = clause === above.at(-1);
+    return (isAbove && POINTS_BELOW_RE.test(text)) || (isNext && (pointsAtNext(clause) || /\bthe other group\b/i.test(text))) ||
+      titles.some((title) => namesTitle(amounts.split(/\.\s/)[0]!, title));
+  });
 }
 
 /** Link references only when they resolve to one unambiguous clause. */
