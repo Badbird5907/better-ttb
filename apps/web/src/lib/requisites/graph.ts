@@ -10,8 +10,9 @@ import {
   type ReqNode,
 } from "./ast";
 import { accepts, matchCredits, type CreditWeights } from "./credits";
-import { inExclusionPool, isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
+import { inExclusionPool, isExcludedBy, isWrittenAs, offeringExclusions, type Exclusion } from "./exclusions";
 import { parseRequisite } from "./parse";
+import { htmlToLines } from "./text";
 
 export type EdgeKind = "prereq" | "coreq" | "recprep";
 
@@ -32,6 +33,8 @@ export interface GraphNode {
   requisites: Record<EdgeKind, ParsedRequisite | null>;
   /** What the course cannot be counted with, also from the preferred offering. */
   exclusions: Exclusion[];
+  /** When offerings differ, a completion without a term uses only shared rules. */
+  exclusionsBySection?: Map<SectionCode | undefined, Exclusion[]>;
 }
 
 export interface RequisiteGraph {
@@ -189,13 +192,29 @@ export function buildRequisiteGraph(
       coreq: parseRequisite(info?.corequisitesText, { ...context, kind: "coreq" }),
       recprep: parseRequisite(info?.recommendedPreparation, { ...context, kind: "recprep" }),
     };
-    node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name, resolveStem });
-    for (const { studyCap } of node.exclusions) {
+    const bySection = new Map<SectionCode | undefined, Exclusion[]>();
+    for (const offering of offerings) {
+      const rules = offeringExclusions(offering, { code, name: offering.name, resolveStem, catalogue: offeringsByCode });
+      bySection.set(offering.sectionCode, rules);
+      if (offering === preferred) node.exclusions = rules;
+    }
+    if (bySection.size > 1) {
+      const keys = [...bySection.values()].map((rules) => new Set(rules.map((rule) => JSON.stringify(rule))));
+      const shared = node.exclusions.filter((rule) => {
+        const key = JSON.stringify(rule);
+        return keys.every((set) => set.has(key));
+      });
+      if (keys.some((set) => set.size !== shared.length)) {
+        bySection.set(undefined, shared);
+        node.exclusionsBySection = bySection;
+      }
+    }
+    for (const { studyCap } of [...bySection.values()].flat()) {
       if (!studyCap) continue;
       // Share the list only among same-campus courses that print this subject's cap.
       const key = `${courseSubject(code)}:${code.at(-1)}:${studyCap.maximum}`;
       studyCap.courses = independentStudies.get(key) ?? [];
-      studyCap.courses.push(code);
+      if (!studyCap.courses.includes(code)) studyCap.courses.push(code);
       independentStudies.set(key, studyCap.courses);
     }
   }
@@ -259,22 +278,37 @@ export function descendants(
  * other, except that CSC209H1 excluding CSC469H1 only means "not afterwards":
  * CSC469H1 builds on it.
  */
-export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlySet<string>): boolean {
+export function isRuledOut(
+  graph: RequisiteGraph,
+  code: string,
+  taken: ReadonlySet<string>,
+  section?: SectionCode,
+): boolean {
   return (
-    exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken, creditWeights(graph))) ||
-    [...taken].some((earlier) => rulesOutLater(graph, earlier, code, taken))
+    exclusionsOf(graph, code, section).some((exclusion) => isExcludedBy(exclusion, taken, creditWeights(graph))) ||
+    [...taken].some((earlier) => rulesOutLater(graph, earlier, code, taken, undefined, section))
   );
 }
 
-function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string, taken: ReadonlySet<string>): boolean {
-  return exclusionsOf(graph, earlier).some((exclusion) => {
+function rulesOutLater(
+  graph: RequisiteGraph,
+  earlier: string,
+  code: string,
+  taken: ReadonlySet<string>,
+  earlierSection?: SectionCode,
+  section?: SectionCode,
+): boolean {
+  const earlierRules = exclusionsOf(graph, earlier, earlierSection);
+  return earlierRules.some((exclusion) => {
+    if (exclusion.barsLater === code) return true;
     if (exclusion.order) return false;
     const { rule } = exclusion;
     if (rule.type === "course") {
+      if (!isWrittenAs(rule.code, code)) return false;
       // The other calendar entry may expressly allow both credits in this order.
-      return isWrittenAs(rule.code, code) &&
-        !exclusionsOf(graph, code).some(({ prior }) => prior === earlier) &&
-        !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+      const laterRules = exclusionsOf(graph, code, section);
+      return !laterRules.some(({ prior }) => prior === earlier) &&
+        !comesAfter(graph, code, earlier, earlierRules) && !continuesSequence(graph, code, earlier, laterRules);
     }
     return isGroupNode(rule) && completesGroup(graph, exclusion, earlier, code, taken);
   });
@@ -300,11 +334,21 @@ function completesGroup(
 }
 
 /** A prior-only exception still rules out the opposite order and overlap. */
-function conflictsWithPlan(graph: RequisiteGraph, host: string, other: string, overlap: boolean): boolean {
-  return exclusionsOf(graph, host).some(({ prior, concurrent }) => {
-    if (prior === other) return true;
+function conflictsWithPlan(
+  graph: RequisiteGraph,
+  host: Pick<Course, "code" | "sectionCode">,
+  other: Pick<Course, "code" | "sectionCode">,
+  overlap: boolean,
+): boolean {
+  return exclusionsOf(graph, host.code, host.sectionCode).some(({ prior, concurrent }) => {
+    if (prior === other.code) return true;
     if (!overlap || !concurrent) return false;
-    return concurrent.codes?.includes(other) || (concurrent.subject && courseSubject(other) === concurrent.subject);
+    if (concurrent.codes?.includes(other.code) || concurrent.subject === courseSubject(other.code)) return true;
+    if (concurrent.subject !== "ROP") return false;
+    const offering = graph.nodes.get(other.code)?.offerings.find((course) => course.sectionCode === other.sectionCode);
+    return htmlToLines(offering?.cmCourseInfo?.prerequisitesText).some((line) =>
+      /^Application through the Research Opportunity Program \(ROP\)(?:[.;]|$)/i.test(line),
+    );
   });
 }
 
@@ -319,11 +363,12 @@ function endsBefore(first: SectionCode, second: SectionCode): boolean {
  */
 export function isRuledOutForSection(
   graph: RequisiteGraph,
-  { code, sectionCode }: Pick<Course, "code" | "sectionCode">,
+  course: Pick<Course, "code" | "sectionCode">,
   counted: ReadonlySet<string>,
   planned: ReadonlyMap<string, SectionCode>,
 ): boolean {
-  if (!planned.size) return isRuledOut(graph, code, counted);
+  const { code, sectionCode } = course;
+  if (!planned.size) return isRuledOut(graph, code, counted, sectionCode);
   const earlier = new Set(counted);
   const through = new Set(counted);
 
@@ -331,16 +376,17 @@ export function isRuledOutForSection(
     const before = endsBefore(section, sectionCode);
     const later = endsBefore(sectionCode, section);
     const overlap = !before && !later;
-    if (!before && conflictsWithPlan(graph, code, other, overlap)) return true;
-    if (!later && conflictsWithPlan(graph, other, code, overlap)) return true;
+    const pin = { code: other, sectionCode: section };
+    if (!before && conflictsWithPlan(graph, course, pin, overlap)) return true;
+    if (!later && conflictsWithPlan(graph, pin, course, overlap)) return true;
     if (before) continue;
     earlier.delete(other);
     if (later) {
       through.delete(other);
-      if (rulesOutLater(graph, code, other, counted)) return true;
+      if (rulesOutLater(graph, code, other, counted, sectionCode, section)) return true;
     }
 
-    for (const exclusion of exclusionsOf(graph, other)) {
+    for (const exclusion of exclusionsOf(graph, other, section)) {
       const { order, rule, pool } = exclusion;
       if (order === "before" && !later) continue;
       if (pool && !exclusion.threshold && inExclusionPool(pool, code)) return true;
@@ -358,21 +404,23 @@ export function isRuledOutForSection(
     }
   }
 
-  return [...earlier].some((other) => rulesOutLater(graph, other, code, counted)) ||
-    exclusionsOf(graph, code).some((exclusion) => {
+  return [...earlier].some((other) => rulesOutLater(graph, other, code, counted, planned.get(other), sectionCode)) ||
+    exclusionsOf(graph, code, sectionCode).some((exclusion) => {
       const eligible = exclusion.order === "before" ? earlier
         : exclusion.studyCap || (!exclusion.order && isGroupNode(exclusion.rule)) ? counted : through;
       return isExcludedBy(exclusion, eligible, creditWeights(graph));
     });
 }
 
-function exclusionsOf(graph: RequisiteGraph, code: string): Exclusion[] {
-  return graph.nodes.get(code)?.exclusions ?? [];
+function exclusionsOf(graph: RequisiteGraph, code: string, section?: SectionCode): Exclusion[] {
+  const node = graph.nodes.get(code);
+  const bySection = node?.exclusionsBySection;
+  return bySection?.get(section) ?? bySection?.get(undefined) ?? node?.exclusions ?? [];
 }
 
 /** A reference for tracing prerequisite sequences, even within a group. */
-function lists(graph: RequisiteGraph, code: string, other: string): boolean {
-  return exclusionsOf(graph, code).some(
+function lists(exclusions: readonly Exclusion[], other: string): boolean {
+  return exclusions.some(
     ({ rule, order }) => !order && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),
   );
 }
@@ -381,13 +429,19 @@ function lists(graph: RequisiteGraph, code: string, other: string): boolean {
  * Whether `code` asks for `earlier`, or for a course in between that `earlier`
  * lists as well. SPA101H1 lists every later course of its sequence.
  */
-function comesAfter(graph: RequisiteGraph, code: string, earlier: string, seen = new Set<string>()): boolean {
+function comesAfter(
+  graph: RequisiteGraph,
+  code: string,
+  earlier: string,
+  earlierRules: readonly Exclusion[],
+  seen = new Set<string>(),
+): boolean {
   seen.add(code);
   const before = (graph.edgesTo.get(code) ?? []).filter((edge) => edge.kind === "prereq").map((edge) => edge.from);
   return (
     before.includes(earlier) ||
     before.some(
-      (step) => !seen.has(step) && lists(graph, earlier, step) && comesAfter(graph, step, earlier, seen),
+      (step) => !seen.has(step) && lists(earlierRules, step) && comesAfter(graph, step, earlier, earlierRules, seen),
     )
   );
 }
@@ -397,9 +451,9 @@ function comesAfter(graph: RequisiteGraph, code: string, earlier: string, seen =
  * or an intermediate course. Only infer that order on the same campus when
  * the later course has its own exclusion list that omits the earlier one.
  */
-function continuesSequence(graph: RequisiteGraph, code: string, earlier: string): boolean {
-  if (code.at(-1) !== earlier.at(-1) || lists(graph, code, earlier)) return false;
-  if (!exclusionsOf(graph, code).some(({ rule }) => collectCourseCodes(rule).length > 0)) return false;
+function continuesSequence(graph: RequisiteGraph, code: string, earlier: string, rules: readonly Exclusion[]): boolean {
+  if (code.at(-1) !== earlier.at(-1) || lists(rules, earlier)) return false;
+  if (!rules.some(({ rule }) => collectCourseCodes(rule).length > 0)) return false;
   const prerequisite = (course: string) => graph.nodes.get(course)?.requisites.prereq?.root ?? null;
   const root = prerequisite(code);
   if (!root) return false;
