@@ -387,7 +387,13 @@ function coreqCheck(
     return null;
   }
 
-  const missing = [...missingLeaves(coreq.root, taken, graph)];
+  // Flattening "(A and B) or C" would offer either half of the pair alone.
+  const rule = coreq.root;
+  if (rule.type === "nOf" || ("children" in rule && rule.children.some((child) => child.type !== "course"))) {
+    return "Check its corequisites";
+  }
+
+  const missing = [...missingLeaves(rule, taken, graph)];
 
   return missing.length === 0 || (coreq.root.type === "and" && missing.length > 1)
     ? "Check its corequisites"

@@ -73,3 +73,20 @@ describe("exclusion timing in suggestions", () => {
     expect(suggest(courses, "GER205H1", { completed: { GER301H1: null } })).toEqual([]);
   });
 });
+
+describe("corequisite hints", () => {
+  it("does not recommend one half of MAT247H1's pair as an alternative to the other", () => {
+    const raw = "(MAT158H1, MAT159H1)/ MAT157Y1/ (MAT157H5, MAT159H5)";
+    const check = (...done: string[]) => suggest([course("MAT247H1", "S", "", raw)], "MAT247H1", {
+      target: winter,
+      completed: Object.fromEntries(["MAT240H1", ...done].map((code) => [code, 85])),
+    })[0]?.check;
+    expect(check()).toBe("Check its corequisites");
+    expect(check("MAT158H1")).toBe("Check its corequisites");
+    expect(check("MAT159H1")).toBe("Check its corequisites");
+    expect(check("MAT158H1", "MAT159H1")).toBeNull();
+    expect(check("MAT157Y1")).toBeNull();
+    const simple = course("STA238H1", "F", "", "CSC108H1/ CSC110Y1/ CSC148H1");
+    expect(suggest([simple], "STA238H1")[0]?.check).toBe("Take it with CSC108H1 or CSC110Y1");
+  });
+});
