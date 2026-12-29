@@ -11,8 +11,9 @@ import {
   type ProgramReq,
 } from "../src/programs";
 
-// Requirements are built by hand, so these tests cover how courses are counted
-// and not how the calendar is read. Clause texts are the calendar's, shortened.
+// Most requirements here are built by hand, to test how courses are counted
+// apart from how the calendar is read. Their texts are the calendar's, shortened.
+// The "calendar wording" tests start from the official text and cover both.
 type Item = ProgramReq | string;
 type Pool = Extract<ProgramReq, { kind: "pool" }>;
 
@@ -70,6 +71,22 @@ function evaluate(subject: DegreeProgram, codes: string) {
 /** Status of a clause on its own. */
 const statusOf = (item: ProgramClause, codes: string) =>
   evaluate(program(null, item), codes).statuses[0];
+
+/** A program read from the calendar's own text. */
+const calendar = (html: string): DegreeProgram => ({
+  ...program(null),
+  completion: parseCompletionRequirements(html),
+});
+
+/** Result of the one requirement whose text contains `wording`. */
+function resultOf(subject: DegreeProgram, wording: string, codes: string) {
+  const { clauses } = evaluateProgram(subject, done(codes), new Set());
+  const keys = subject.completion!.sections.flatMap((section, sectionIndex) =>
+    section.clauses.flatMap((item, index) =>
+      item.text.includes(wording) ? [programClauseKey(sectionIndex, index)] : []));
+  expect(keys, wording).toHaveLength(1);
+  return clauses[keys[0]!]!;
+}
 
 describe("pools that name no subject", () => {
   // ASSPE1478 (Economics)
@@ -582,13 +599,285 @@ describe("any transcript", () => {
       expect(credits >= 0 || met > 0).toBe(true);
     }
   });
+});
 
-  it("reads a calendar page the same way", () => {
-    // ASMIN1407, through the parser.
-    const completion = parseCompletionRequirements(
-      "<p>(4.0 credits)</p><p>1. DTS200Y1<br />2. 1.0 DTS credit at the 300-level, including DTS300H1</p>",
+describe("calendar wording, from the page to the result", () => {
+  it("keeps other departments out of a level requirement (ASSPE1478, ASMAJ2015)", () => {
+    const economics = calendar(
+      "<ol><li>4.5 credits from 300-level or higher ECO courses</li>" +
+        "<li>1.0 credit from 400-level ECO courses</li></ol>",
     );
-    const { statuses } = evaluate({ ...mixed, completion }, "DTS200Y1 DTS300H1 DTS314H1");
-    expect(statuses).toEqual(["met", "met"]);
+    const history = "HIS301H1 HIS302H1 HIS303H1 HIS304H1 HIS305H1 HIS306H1 HIS307H1 HIS308H1 HIS309H1";
+    const electives = resultOf(economics, "4.5 credits", history);
+    expect(electives.status).not.toBe("met");
+    expect(electives.matchedCourses).toEqual([]);
+
+    const politics = calendar(
+      "<ol><li>0.5 credit at the 200+ level in Canadian Politics from JPI201H1, POL220H1, POL312H1</li></ol>",
+    );
+    expect(resultOf(politics, "Canadian Politics", "IMM250H1").matchedCourses).toEqual([]);
+    expect(resultOf(politics, "Canadian Politics", "POL312H1").status).toBe("met");
+  });
+
+  it.each([
+    [
+      "ASMIN2543",
+      "<ol><li>1.0 credit from: CHM217H1, CHM220H1/ CHM222H1, (CHM236H1, CHM237H1)/ CHM238Y1, CHM247H1/ CHM249H1</li></ol>",
+      "CHM220H1 CHM236H1",
+      "CHM236H1 CHM237H1",
+    ],
+    [
+      "ASSPE0271",
+      "<ol><li>1.0 credit from (MAT148H1, MAT149H1/ MAT137Y1)/ (MAT158H1, MAT159H1/ MAT157Y1) " +
+        "((MAT148H1, MAT149H1/ MAT137Y1) recommended);</li></ol>",
+      "MAT148H1 MAT159H1",
+      "MAT137Y1",
+    ],
+    [
+      "ASMAJ2543",
+      "<ol><li>(MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1/ MAT137Y1)/ (MAT158H1, MAT159H1/ MAT157Y1)</li></ol>",
+      "MAT149H1",
+      "MAT157Y1",
+    ],
+    [
+      "ASSPE1388",
+      "<p>3. Up to 1.0 credit may be taken from list 2:<br />MGY440H1, MGY480Y1/ one or both of (MGY481H1 and MGY482H1), " +
+        "BCH428H1, BCH440H1, CSB472H1, BCH448H1, EEB460H1</p>",
+      "MGY481H1",
+      "MGY481H1 BCH448H1",
+    ],
+    [
+      "SCSPE1013",
+      "<p><strong>1. 1.0 credit as follows:</strong><br />SOCA05H3 and SOCA06H3 [or (SOCA03Y3) or (SOCA01H3) and (SOCA02H3)]</p>",
+      "SOCA05H3 SOCA01H3",
+      "SOCA03Y3",
+    ],
+    [
+      "SCSPE1013",
+      "<p><strong>1. 1.0 credit as follows:</strong><br />SOCA05H3 and SOCA06H3 [or (SOCA03Y3) or (SOCA01H3) and (SOCA02H3)]</p>",
+      "SOCA06H3 SOCA02H3",
+      "SOCA01H3 SOCA02H3",
+    ],
+    [
+      "ASMAJ1626",
+      "<p>2. 1.0 credit from one of the following languages:</p>" +
+        "<ul><li>French: FSL420H1/ FSL442H1/ FSL443H1</li>" +
+        "<li>Bosnian, Croatian, and Serbian: SLA337H1, and additional 0.5 credit can be fulfilled through an " +
+        "independent study or another course approved in joint consultation with CEES and Slavic undergraduate coordinators.</li>" +
+        "<li>Spanish: (SPA301H1 and SPA302H1)/ SPA323H1/ (SPA420H1 and SPA421H1)</li></ul>",
+      "FSL442H1 SPA420H1",
+      "FSL442H1 SPA301H1 SPA420H1 SPA421H1",
+    ],
+  ])("wants both courses of a pair, and only of a pair (%s)", (_, html, half, whole) => {
+    const subject = calendar(html);
+    expect(resultOf(subject, "1", half).status).toBe("partial");
+    expect(resultOf(subject, "1", whole).status).toBe("met");
+  });
+
+  it.each([
+    [
+      "SCMIN2295",
+      "<p><strong>5. 1.0 credit from the following:<br /></strong>" +
+        "[one of the following: MGEA02H3, MGEA06H3, MGEB02H3, MGEB06H3, MGEC11H3, MGED11H3, MGED70H3]<br />" +
+        "GGRB02H3 Geographic Thought: Critical Perspectives on Key Concepts in Human Geography</p>",
+      "MGEA02H3",
+      "MGEA02H3 MGEB06H3",
+    ],
+    [
+      "ASSPE1295 in 2020-21",
+      "<p>3) 1.0 full-course equivalent from Group 1 – Literary History (FRE318H1, FRE319H1, FRE320H1, FRE324H1, FRE326H1, FRE344H1); " +
+        "1.0 full-course equivalent from Group 2 – Genres and Gender (FRE304H1, FRE310H1, FRE345H1)</p>",
+      "FRE318H1 FRE319H1 FRE304H1",
+      "FRE318H1 FRE319H1 FRE304H1 FRE310H1",
+    ],
+    [
+      "ASMAJ1295 in 2020-21",
+      "<p>4) 1.0 full-course equivalent in FRE literature courses at the 400 level (FRE410H1, FRE438H1, FRE441H1, FRE443H1, FRE446H1)</p>",
+      "FRE410H1",
+      "FRE410H1 FRE446H1",
+    ],
+  ])("doesn't ask for every course of a bracketed list (%s)", (_, html, some, enough) => {
+    const subject = calendar(html);
+    expect(resultOf(subject, "1.0", some).status).toBe("partial");
+    expect(resultOf(subject, "1.0", enough).status).toBe("met");
+  });
+
+  it.each([
+    [
+      "ASMIN1645",
+      "<p>4.0 ENG credits, including 1.0 credit from 300+level ENG courses.</p>",
+      "ENG384Y1",
+      null,
+    ],
+    [
+      "ASMAJ1682 in 2019-20",
+      "<p>3. Four FCEs from the list above and/or SMC165H1/ SMC188H1/ SMC189H1/ SMC226H1/ SMC250Y1</p>",
+      "SMC165H1",
+      null,
+    ],
+    [
+      "ASSPE1682 in 2019-20",
+      "<p>2. Two FCEs from the following courses: SMC141Y1/ SMC242Y1/ SMC243Y1/ SMC251H1/ SMC252H1</p>",
+      "SMC141Y1",
+      "SMC141Y1 SMC251H1 SMC252H1",
+    ],
+    [
+      "ASMAJ1002 in 2019-20",
+      "<p>Fourth Year: One full-course equivalent from the following list: " +
+        "IMM428H1/ IMM429H1/ IMM430H1/ IMM431H1 / IMM435H1/ MIJ485H1</p>",
+      "IMM428H1",
+      "IMM428H1 IMM435H1",
+    ],
+    [
+      "ASMAJ1295 in 2020-21",
+      "<p>3) One half-course from each of the following three groups as well as 0.5 FCE of the student’s choice from any group " +
+        "(2.0 FCE in total): Group 1 – Literary History (FRE318H1, FRE319H1, FRE320H1); " +
+        "Group 2 – Genres and Gender (FRE304H1, FRE310H1, FRE345H1)</p>",
+      "FRE318H1",
+      null,
+    ],
+    // A real label asks for nothing of its own.
+    ["ASSPE1165", "<p>1. Analysis: (MAT158H1, MAT159H1/ MAT157Y1), MAT257Y1</p>", "MAT257Y1", "MAT157Y1 MAT257Y1"],
+  ])("checks the amount at the start of a clause, in figures or words (%s)", (_, html, some, enough) => {
+    const subject = calendar(html);
+    expect(resultOf(subject, "", some).status).toBe("partial");
+    if (enough) expect(resultOf(subject, "", enough).status).toBe("met");
+  });
+
+  it("takes a 0.0-credit course for no credit (SCMAJ0215, SCSPE1166T)", () => {
+    const biology = calendar(
+      "<p><strong>5. 2.5 Credits of Biology Core Courses</strong><br />BIOB10H3 Cell Biology<br />" +
+        "BIOB11H3 Molecular Aspects of Cellular and Genetic Processes<br />BIOB34H3 Animal Physiology <br />" +
+        "BIOB50H3 Ecology<br />BIOB51H3 Evolutionary Biology<br />" +
+        "BIOB90H3 Integrative Research Poster Project (CR/NCR 0.0 credit)*</p>",
+    );
+    const four = "BIOB10H3 BIOB11H3 BIOB34H3 BIOB50H3 BIOB90H3=0";
+    expect(resultOf(biology, "Biology Core", four)).toMatchObject({ status: "partial", earnedCredits: 2 });
+    expect(resultOf(biology, "Biology Core", `${four} BIOB51H3`)).toMatchObject({ status: "met", earnedCredits: 2.5 });
+
+    const workTerms = calendar(
+      "<p><strong>Co-op Work Term Courses:</strong></p> <ul><li><strong>COPC01H3 - </strong>First work term</li>" +
+        "<li><strong>COPC02H3</strong> - Second work term</li></ul>",
+    );
+    expect(evaluateProgram(workTerms, done("COPC01H3 COPC02H3"), new Set()).earnedCredits).toBe(0);
+  });
+
+  it("stays below 100 percent while a course is missing (Practical Chemical Analysis)", () => {
+    const focus = calendar(
+      "<p>(2.5 credits)</p><ol><li>CHM217H1</li><li>CHM317H1 (students in ASSPE1211 may use PHC340Y1)</li>" +
+        "<li>Additional courses to a total of 2.5 credits from: CHM338H1, CHM343H1, CHM379H1, CHM410H1, and CHM441H1.</li></ol>",
+    );
+    const { percent, earnedCredits } = evaluateProgram(
+      focus,
+      done("CHM338H1 CHM343H1 CHM379H1 CHM410H1 CHM441H1"),
+      new Set(),
+    );
+    expect(earnedCredits).toBe(2.5);
+    expect(percent).toBeLessThan(100);
+  });
+
+  it("finishes the capstone before the electives (ASCER1500)", () => {
+    const sustainability = calendar(
+      "<p>(2.5 credits)</p> <p><em>Foundations Course (0.5 credit):</em></p> <ul><li>ENV222H1</li></ul>" +
+        "<p><em>Elective Courses (1.5 credits):</em></p> <p>1.5 credits, chosen from at least two of the four clusters below:</p>" +
+        "<ul><li>Cluster 1 - Environment/ Ecology/ Climate: ENV221H1, ENV200H1, INS250H1, INS240Y1</li>" +
+        "<li>Cluster 4 - Food/ Health/ Wellbeing: ENV463H1, BIO220H1, NFS284H1, MCS326H1, WGS367H1</li></ul>" +
+        "<p><em>Capstone Course (0.5 credit):</em></p>" +
+        "<ul><li>0.5 credit from: ENV411H1, ENV421Y1, ENV461H1, ENV463H1, ENV465Y1</li></ul>",
+    );
+    const capstone = (codes: string) => resultOf(sustainability, "ENV411H1", codes);
+    const electives = (codes: string) => resultOf(sustainability, "Cluster 1", codes);
+    expect(capstone("ENV463H1")).toMatchObject({ status: "met", matchedCourses: ["ENV463H1"] });
+    expect(electives("ENV463H1").matchedCourses).toEqual([]);
+    expect(capstone("INS240Y1 MCS326H1 ENV463H1").status).toBe("met");
+    expect(electives("INS240Y1 MCS326H1 ENV463H1").status).toBe("met");
+    // Finished electives keep the course.
+    expect(electives("INS240Y1 ENV463H1").status).toBe("met");
+    expect(capstone("INS240Y1 ENV463H1").status).toBe("unmet");
+  });
+
+  it("gives a named course to the clause that requires it (ASSPE1958)", () => {
+    const psychology = calendar(
+      "<ol><li>0.5 credit in PSY at the 300/400-level from Group 1 in Cluster A</li>" +
+        "<li>1.0 credit in PSY at the 300/400-level from Group 1 (any of Clusters A, B, and C)</li><li>PSY409H1</li></ol>" +
+        "<p><strong>Group 1 - Psychology Courses</strong></p>" +
+        "<p><strong>Cluster A - Development, Social, Personality, and Psychopathology and Clinical Science</strong></p>" +
+        "<p>PSY311H1, PSY312H1, PSY410H1</p>" +
+        "<p><strong>Cluster B - Learning, Perception, Cognition, and the Brain</strong></p><p>PSY359H1, PSY370H1</p>" +
+        "<p><strong>Cluster C - Methods and Applications</strong></p><p>PSY305H1, PSY409H1</p>",
+    );
+    const { clauses } = evaluateProgram(psychology, done("PSY409H1 PSY311H1"), new Set());
+    expect(["0.0", "0.1", "0.2"].map((key) => [clauses[key]!.status, clauses[key]!.matchedCourses]))
+      .toEqual([["met", ["PSY311H1"]], ["unmet", []], ["met", ["PSY409H1"]]]);
+  });
+
+  it("keeps a total line from taking the courses that other rows need (ERMIN2023)", () => {
+    const english = calendar(
+      "<p>4.0 credits are required, including 1.0 credit at the 300/ 400 level</p> " +
+        "<p><em>First Year:</em> ENG110H5 and CCT109H5</p> <p><em>Second Year:</em> ENG263H5 and CCT270H5</p> " +
+        "<p><em>Higher Years:</em></p> <ul>" +
+        "<li>0.5 credit from ENG218H5 or ENG279H5 or ENG319H5 or ENG324H5 or ENG328H5 or ENG410H5 or ENG411H5</li> " +
+        "<li>0.5 credit from CCT285H5 or CCT311H5 or CCT334H5 or CCT382H5 or CCT419H5 or CCT483H5</li> " +
+        "<li>1.0 additional credit from the ENG and CCT courses listed above</li> </ul>",
+    );
+    const codes = "ENG110H5 CCT109H5 ENG263H5 CCT270H5 ENG319H5 CCT334H5";
+    expect(resultOf(english, "are required", codes).matchedCourses).toEqual([]);
+    expect(resultOf(english, "ENG218H5", codes).matchedCourses).toEqual(["ENG319H5", "CCT334H5"]);
+  });
+
+  it("counts a course for both rows that list it as required (ASMAJ2148)", () => {
+    const drama = calendar(
+      "<ol><li>DRM101Y1</li><li>DRM220Y1</li></ol><p><em>Foundations</em><br />DRM101Y1, DRM220Y1</p>",
+    );
+    expect(evaluateProgram(drama, done("DRM101Y1 DRM220Y1"), new Set()))
+      .toMatchObject({ metClauses: 3, totalClauses: 3, earnedCredits: 2 });
+  });
+
+  it.each([
+    [
+      "ASMIN1407",
+      "<p>2. 1.0 DTS credit at the 300-level, including DTS300H1</p>",
+      "DTS314H1 DTS315H1",
+      "DTS300H1 DTS314H1",
+    ],
+    [
+      "SCMIN1126",
+      "<p><strong>3. 1.0 credit at the C-level in VPS courses, including 0.5 credit from the following:<br /></strong>" +
+        "VPSC90H3 Theory and Practice: Art in a Globalizing World <br />VPSC91H3 Theory and Practice: Art and the Body</p>",
+      "VPSC90H3 VPSB70H3",
+      "VPSC90H3 VPSC70H3",
+    ],
+    [
+      "ASMIN1438",
+      "<p>4. 1.0 credit from 300+ level ECO courses, including at least 0.5 credit from ECO313H1/ ECO314H1</p>",
+      "ECO325H1 ECO426H1",
+      "ECO313H1 ECO426H1",
+    ],
+    // The named course counts even where its code belongs to another subject.
+    [
+      "ASMIN0509 in 2019-20",
+      "<p>3. 1.0 FCE of 300/400 level ESS courses, including JGA305H1.</p>",
+      "JGA305H1",
+      "JGA305H1 ESS321H1",
+    ],
+    [
+      "ASMIN0509 in 2018-19",
+      "<p>3. 1.0 FCE of 200-level ESS courses, including ENV234H1.</p>",
+      "ESS262H1 ESS224H1",
+      "ENV234H1 ESS262H1",
+    ],
+  ])("counts the part within the whole (%s)", (_, html, some, enough) => {
+    const subject = calendar(html);
+    expect(resultOf(subject, "1.0", some).status).toBe("partial");
+    expect(resultOf(subject, "1.0", enough).status).toBe("met");
+  });
+
+  it("credits no more than the clause can use beside an unsized part (ASMAJ1141)", () => {
+    const languages = calendar(
+      "<p>4. 2.0 additional credits from the core group, including at least 0.5 at the 400-level: " +
+        "CAR215H1, CSE241Y1, CSE260H1, CSE270H1, CSE340H1, CSE430H1, CSE439H1</p>",
+    );
+    expect(resultOf(languages, "core group", "CAR215H1 CSE260H1")).toMatchObject({ status: "partial", earnedCredits: 1 });
+    expect(resultOf(languages, "core group", "CSE499H1").matchedCourses).toEqual([]);
   });
 });
