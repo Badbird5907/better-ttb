@@ -44,6 +44,7 @@ import {
 } from "@/components/timetable/GeneratePanelContent";
 import { BUILDING_INDEX } from "@/lib/buildings";
 import { findTightTransferDay } from "@/lib/itinerary";
+import { sectionTopic } from "@/lib/meeting-notes";
 import {
   buildAlternativeDraftBlocks,
   linkageImpact,
@@ -1318,6 +1319,9 @@ function SlotPickerDialog({
                         </Badge>
                       )}
                     </span>
+                    {sectionTopic(section) && (
+                      <span className="block text-xs">{sectionTopic(section)}</span>
+                    )}
                     <span className="block text-xs text-muted-foreground">
                       {formatInstructors(section)}
                     </span>

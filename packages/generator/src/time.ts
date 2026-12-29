@@ -92,6 +92,14 @@ export function overlapMillis(
 }
 
 export function repetitionsCanConflict(a: MeetingTime, b: MeetingTime): boolean {
+  const weeks = a.alternateWeeks?.weeks;
+  const otherWeeks = b.alternateWeeks?.weeks;
+
+  // Only two known lists of weeks can prove that classes never coincide.
+  if (weeks && otherWeeks) {
+    return weeks.some((week) => otherWeeks.includes(week));
+  }
+
   const first = a.repetitionTime;
   const second = b.repetitionTime;
 

@@ -35,6 +35,7 @@ import {
   selectedSectionsFromCandidate,
   type Term,
 } from "@/lib/timetable";
+import { unavoidableOverlapNote } from "@/lib/schedule-fit";
 import { TERM_LABELS } from "@/lib/term";
 import { cn } from "@/lib/utils";
 import type { GeneratorSortKey, Plan } from "@/stores/plan";
@@ -150,6 +151,11 @@ export function GeneratePanelBody({
               </SelectContent>
             </Select>
           </div>
+          {result.unavoidableOverlaps && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+              {unavoidableOverlapNote(result.unavoidableOverlaps)}
+            </p>
+          )}
           <CandidateList
             plan={activePlan}
             courses={courses}

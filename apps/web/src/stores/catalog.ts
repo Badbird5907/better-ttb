@@ -10,6 +10,7 @@ import type {
 import { create } from "zustand";
 
 import { normalizeEngineeringMeetings } from "@/lib/engineering-meetings";
+import { applyAlternateWeekNotes } from "@/lib/meeting-notes";
 import { extractLiveCourse } from "@/lib/live-course";
 import { getCatalogCache, putCatalogCache } from "@/lib/idb";
 import { getCourseLevel } from "@/lib/search";
@@ -404,7 +405,7 @@ function coursesForPlanning(source: Course[]): Course[] {
       placement = { ...course };
       courses.push(placement);
     } else {
-      courses.push(normalizeEngineeringMeetings(course));
+      courses.push(applyAlternateWeekNotes(normalizeEngineeringMeetings(course)));
     }
   }
   return courses;
