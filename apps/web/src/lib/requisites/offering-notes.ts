@@ -19,7 +19,7 @@ const OFFERING = /\b(?:recognized )?pre-?requisites? for this offering (?:will b
 const COREQUISITE = /must be concurrently enrolled in (?:at least )?one of the following co-?requisites?:?\s*\[(.+?)\]/i;
 const ALONGSIDE = new RegExp(`\\b(${CODE}) (?:will be accepted|may be taken|can be taken) as a co-?requisite\\b`, "i");
 const MUST_COMPLETE = new RegExp(`^(?:all )?students (?:must|are required to) (?:also )?(?:have completed|complete|pass) (${CODE_LIST})\\.?$`, "i");
-const PERMISSION = /^(?:permission|consent|approval) (?:of|from) .+? (?:is )?required|^students must (?:first )?(?:obtain|have) (?:permission|consent|approval)\b/i;
+const PERMISSION = /^(?:permission|consent|approval) (?:(?:of|from) .+? (?:is )?required|must be obtained\b)|^students must (?:first )?(?:obtain|have) (?:permission|consent|approval)\b/i;
 const PROGRAM = /\b(?:(?:restricted|limited) to students|must be enrolled in (?:\w+ )*(?:major|specialist|program))\b/i;
 const ACADEMIC = /\b(?:must (?:already )?have (?:a good command|mastered)|(?:less than|no more than) [\d.]+ (?:degree )?credits|year standing)\b/i;
 const GPA = /\b(?:must meet additional cumulative GPA|(?:required to have|minimum|must have) (?:a )?(?:minimum )?[ac]?gpa)\b/i;
@@ -36,6 +36,9 @@ export function placementExemption(text: string): string | undefined {
   return (text.match(TEST_REQUIRED) ?? text.match(WITHOUT_COURSE))?.[1];
 }
 
+const SAME_OR_EARLIER = new RegExp(
+  `^(${CODE})\\. \\(Students must take the co-?requisite, \\1 in the same term as [A-Z0-9]+, or in a term before taking (${CODE})\\.\\)$`, "i",
+);
 const SAME_TERM = new RegExp(
   `^(${CODE})(?: \\(can be taken at the same time as (${CODE})\\)|;? ?Note: Students may also take (?:it )?\\1 with (${CODE}) to fulfill the prerequisite)`,
   "i",
@@ -59,7 +62,7 @@ export function offeringNotes(course: Course) {
   const result = { ...extra, mandatory, alternatives, alongside, concurrentOnly, admissions };
   // A corequisite can explicitly permit taking that same prerequisite alongside.
   for (const line of htmlToLines(info?.corequisitesText)) {
-    const sameTerm = line.match(SAME_TERM);
+    const sameTerm = line.match(SAME_TERM) ?? line.match(SAME_OR_EARLIER);
     if (sameTerm && (sameTerm[2] ?? sameTerm[3]) === course.code) alongside.set(sameTerm[1]!, line);
   }
   if (!notes.some(Boolean)) return result;

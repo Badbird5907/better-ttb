@@ -13,9 +13,9 @@ function offering(code: string, recommendedPreparation = "", prerequisitesText =
 }
 
 function check(course: Course, others: Course[] = []) {
-  const graph = buildRequisiteGraph([course, ...others]);
-  const { recprep } = courseRequirements(course, graph);
   return (passed = "", planned: [string, SectionCode][] = [], historyComplete = true) => {
+    const graph = buildRequisiteGraph([course, ...others, ...planned.map(([code, term]) => offering(code, "", "", "", term))]);
+    const { recprep } = courseRequirements(course, graph);
     const context = {
       completed: Object.fromEntries(passed.split(" ").filter(Boolean).map((code) => [code, null])),
       planned: planned.map(([courseCode, sectionCode]) => ({ courseCode, sectionCode })),

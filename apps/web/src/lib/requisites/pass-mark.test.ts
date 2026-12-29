@@ -8,7 +8,7 @@ import { evaluateReq, type CompletedCourses } from "./satisfies";
 
 function check(prerequisitesText: string, completed: CompletedCourses, retake = false) {
   const course = { code: "BCH210H1", sectionCode: "S", cmCourseInfo: { prerequisitesText } } as Course;
-  return evaluateEligibility(course, buildRequisiteGraph([course]), {
+  return evaluateEligibility(course, buildRequisiteGraph([course, { code: "CHM135H1", sectionCode: "F" } as Course]), {
     completed, historyComplete: true, permissions: new Set(),
     planned: retake ? [{ courseCode: "CHM135H1", sectionCode: "F" }] : [],
   });

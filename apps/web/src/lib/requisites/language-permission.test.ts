@@ -29,7 +29,7 @@ describe("placement and prior language instruction", () => {
   it.each([["EAS152H1", "EAS151H1"], ["EAS253H1", "EAS252H1"]])("%s checks the year separately from the mark", (host, code) => {
     const raw = code + " (minimum of 60%) or equivalent as determined by the placement process. " +
       "Students who did not take the prerequisite in the same academic year must take the placement test.";
-    const { run } = check(offering(host, raw, "S"));
+    const { run } = check(offering(host, raw, "S"), offering(code, ""));
     const fall = { courseCode: code, sectionCode: "F" as const };
     const current = run({}, false, [fall]);
     expect(current.status).toBe("grade-pending");

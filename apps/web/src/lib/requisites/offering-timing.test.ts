@@ -15,7 +15,7 @@ function offering(code: string, sectionCode: SectionCode, prerequisitesText: str
 }
 
 function check(course: Course, done = "", pins: EligibilityContext["planned"] = [], permission = false, historyComplete = true) {
-  const graph = buildRequisiteGraph([course]);
+  const graph = buildRequisiteGraph([course, ...pins.map(({ courseCode, sectionCode }) => offering(courseCode, sectionCode, ""))]);
   const context: EligibilityContext = {
     completed: Object.fromEntries(done.split(" ").filter(Boolean).map((code) => [code, 90])),
     planned: pins, historyComplete, permissions: new Set(permission ? [course.code] : []),

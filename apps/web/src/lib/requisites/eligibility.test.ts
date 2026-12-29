@@ -17,7 +17,8 @@ function offering(code: string, sectionCode: SectionCode, prerequisitesText = ""
 const complete: EligibilityContext = { completed: {}, historyComplete: true, planned: [], permissions: new Set() };
 const plan = (courseCode: string, sectionCode: SectionCode) => ({ courseCode, sectionCode });
 function check(course: Course, completed: CompletedCourses = {}, context: Partial<EligibilityContext> = {}) {
-  return evaluateEligibility(course, buildRequisiteGraph([course]), { ...complete, completed, ...context });
+  const planned = context.planned?.map(({ courseCode, sectionCode }) => offering(courseCode, sectionCode)) ?? [];
+  return evaluateEligibility(course, buildRequisiteGraph([course, ...planned]), { ...complete, completed, ...context });
 }
 
 it("keeps the BCH210H1 transfer pair together and leaves the ordinary route open", () => {
@@ -132,7 +133,7 @@ describe("course marks and averages", () => {
 
 describe("plan timing", () => {
   const node: ReqNode = { type: "course", code: "MAT157Y1" };
-  const graph = buildRequisiteGraph([]);
+  const graph = buildRequisiteGraph(["F", "S", "Y"].map((term) => offering("MAT157Y1", term as SectionCode)));
   function status(target: SectionCode, section: SectionCode, kind: RequisiteKind, previousYear = false) {
     return evaluateRule(node, kind, offering("MAT247H1", target), graph, {
       ...complete, planned: [{ ...plan("MAT157Y1", section), previousYear }],
@@ -360,4 +361,33 @@ describe("combinations of annotated rules", () => {
     expect(test(breadth, { completed: { PHL100Y1: null } }).status).toBe("review");
     expect(test(breadth).status).toBe("missing");
   });
+});
+
+it("does not give a stale or cancelled pin credit for a concurrent requirement", () => {
+  const target = offering("CSC265H1", "F", "CSC240H1", "STA247H1");
+  const stats = offering("STA247H1", "F");
+  const evidence = { ...complete, completed: { CSC240H1: 75 }, planned: [plan(stats.code, "F")] };
+  const status = (...courses: Course[]) =>
+    evaluateEligibility(target, buildRequisiteGraph([target, ...courses]), evidence).status;
+  expect(status()).toBe("missing");
+  expect(status(offering("STA247H1", "S"))).toBe("missing");
+  expect(status({ ...stats, cancelInd: "Y" })).toBe("missing");
+  expect(status(stats)).toBe("on-track");
+});
+
+it("honors the explicit same-term exception for ECE361H1", () => {
+  const course = offering("ECE361H1", "F", "ECE302H1/MIE286H1",
+    "ECE302H1. (Students must take the co-requisite, ECE302H1 in the same term as ECE361H, OR in a term before taking ECE361H1.)");
+  expect(check(course, {}, { planned: [plan("ECE302H1", "F")] }).status).toBe("on-track");
+  expect(check(course, {}, { planned: [plan("ECE302H1", "S")] }).status).toBe("missing");
+  expect(check(course, { ECE302H1: 75 }).status).toBe("met");
+});
+
+it("keeps both approvals for PSY402H1 when the prerequisite field is empty", () => {
+  const content = "Permission must be obtained through: 1) the instructor of the grad course; and, 2) the Graduate Administrator.";
+  const course = { ...offering("PSY402H1", "F"), notes: [{ type: "COURSE", name: "Course Note", content }] };
+  const result = check(course);
+  expect(result.status).toBe("review");
+  expect(result.reasons.join(" ")).toContain("Graduate Administrator");
+  expect(check(course, {}, { permissions: new Set([course.code]) }).status).toBe("met");
 });

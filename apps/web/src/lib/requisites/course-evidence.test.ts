@@ -96,7 +96,7 @@ it("AST221H5 requires the named exception pair before consultation can help", ()
 it("CSC211H5 recognizes a first-year calculus sequence without inferring equivalents", () => {
   const check = prerequisite("CSC211H5", "CSC148H5 and any first-year calculus.", [
     offering("CSC148H5", "Introduction to Computer Science"),
-    offering("MAT135H5", "Differential Calculus"), offering("MAT136H5", "Integral Calculus"),
+    offering("MAT135H5", "Differential Calculus"), { ...offering("MAT136H5", "Integral Calculus"), sectionCode: "F" },
     offering("MAT132H5", "Differential Calculus for Life Sciences"), offering("MAT134H5", "Integral Calculus for Life Sciences"),
     offering("MAT135H1", "Calculus I"), offering("MAT136H1", "Calculus II"),
   ]);

@@ -150,7 +150,7 @@ describe.each(["details", "path"] as const)("%s eligibility", (view) => {
     expect(text).toContain("STA247H1 before or concurrently with CSC236H1");
     expect(text).toContain("CorequisitesMissing");
     context = { ...context, planned: [{ courseCode: "STA247H1", sectionCode: "F" }] };
-    expect(await show(view, course)).toContain("Prerequisites and corequisitesOn track");
+    expect(await show(view, course, [course, offering("STA247H1", "F", "")])).toContain("Prerequisites and corequisitesOn track");
     expect(text).not.toContain("you can take");
   });
 
@@ -180,7 +180,7 @@ describe.each(["details", "path"] as const)("%s eligibility", (view) => {
         completed: grade === undefined ? {} : { CSC165H1: grade },
         planned: grade === undefined ? [{ courseCode: "CSC165H1", sectionCode: "F" }] : [],
       };
-      const text = await show(view, course);
+      const text = await show(view, course, [course, offering("CSC165H1", "F", "")]);
       expect(text).toContain("≥60%");
       expect(text).toContain(expected);
     }
@@ -193,7 +193,8 @@ describe.each(["details", "path"] as const)("%s eligibility", (view) => {
       `<p>Notes: Students who have completed CSC240H1 must enrol in ${stats} concurrently with CSC265H1, if they have not already completed one of those courses. Students who have completed additional 200- or 300-level Mathematics courses may submit a prerequisite waiver request for permission to complete the statistics requirement as a co-requisite or to consider other courses as appropriate preparation for CSC265H1.</p>`);
     context.completed = { CSC240H1: 75 };
     context.planned = [{ courseCode: "STA247H1", sectionCode: "F" }];
-    const text = await show(view, course);
+    const courses = [course, offering("STA247H1", "F", "")];
+    const text = await show(view, course, courses);
     expect(text).toContain("Prerequisites and corequisitesOn track");
     expect(text).toContain("concurrently with CSC265H1");
     expect(text).toContain("Fall · On track");
@@ -203,7 +204,7 @@ describe.each(["details", "path"] as const)("%s eligibility", (view) => {
       expect(document.querySelector('[data-settings="CSC265H1"]')?.getAttribute("data-permission")).toBe("false");
     }
     context = { ...context, completed: { CSC236H1: 85 } };
-    expect(await show(view, course)).toContain("Prerequisites and corequisitesMissing");
+    expect(await show(view, course, courses)).toContain("Prerequisites and corequisitesMissing");
   });
 
   it("keeps an offering-specific condition when there is no calendar text", async () => {
@@ -243,7 +244,7 @@ it("projects a pin in its term without converting it or other pins into completi
   const focus = offering("CSC236H1", "F", "");
   const next = offering("CSC263H1", "S", "CSC236H1", "STA247H1");
   context.planned = [{ courseCode: "STA247H1", sectionCode: "S" }];
-  const text = await show("path", focus, [focus, next]);
+  const text = await show("path", focus, [focus, next, offering("STA247H1", "S", "")]);
   expect(text).toContain("Winter · On track");
   expect(text).not.toContain("ready");
   expect(engine.evaluateEligibility).toHaveBeenCalledWith(next, expect.anything(), {

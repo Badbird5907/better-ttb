@@ -80,7 +80,8 @@ describe("a pair excluded by a pin or an earlier pick", () => {
 
 describe("corequisite history for the suggested offering", () => {
   const stats = "MAT130H1/ MAT135H1/ MAT136H1/ MAT137Y1, (CSC108H1/ equivalent programming experience)/ CSC110Y1/ CSC148H1";
-  const courses = [course("STA130H1", "F", stats), course("STA130H1", "S", stats)];
+  const courses = [course("STA130H1", "F", stats), course("STA130H1", "S", stats),
+    course("MAT135H1", "F"), course("MAT135H1", "S"), course("MAT137Y1", "Y")];
   const check = (input: Partial<SuggestionInput>) =>
     suggest(courses, "STA130H1", { completed: { CSC108H1: 85 }, ...input })[0]?.check;
 
@@ -99,7 +100,7 @@ describe("corequisite history for the suggested offering", () => {
 
   it("requires a companion by the fall start of full-year CHM151Y1", () => {
     const chemistry = course("CHM151Y1", "Y", "(MAT130H1/ MAT135H1, MAT136H1)/ MAT137Y1");
-    const check = (section: SectionCode) => suggest([chemistry], "CHM151Y1", {
+    const check = (section: SectionCode) => suggest([chemistry, course("MAT136H1", section)], "CHM151Y1", {
       completed: { MAT135H1: 85 }, pinned: [pin("MAT136H1", section)],
     })[0]?.check;
     expect(check("S")).toBe("Check its corequisites");

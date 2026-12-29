@@ -92,7 +92,12 @@ function review(parsed: ParsedRequisite, raw: string | null | undefined) {
 }
 
 function checkEligibilityCases() {
-  const graph = buildRequisiteGraph([...new Set(eligibilityCases.map(({ course }) => course))]);
+  const graph = buildRequisiteGraph([
+    ...new Set(eligibilityCases.map(({ course }) => course)),
+    ...eligibilityCases.flatMap(({ context }) => context.planned.map(
+      ({ courseCode: code, sectionCode }) => ({ code, sectionCode } as Course),
+    )),
+  ]);
   return Object.fromEntries(eligibilityCases.map(({ course, name, context, expected }) => {
     const actual = evaluateEligibility(course, graph, context).status;
     return [`${course.code} ${name}`, { expected, actual, pass: expected.includes(actual) }];

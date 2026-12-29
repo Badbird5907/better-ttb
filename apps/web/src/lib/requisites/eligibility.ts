@@ -142,7 +142,14 @@ function lacksCourseLevel(text: string, projected: CompletedCourses): boolean {
 function checker(course: Course, graph: RequisiteGraph, context: EligibilityContext) {
   const completed = passedCourses(context.completed);
   const { historyComplete } = context;
-  if (completed !== context.completed) context = { ...context, completed };
+  // A stale pin still needs a warning in the plan. It cannot satisfy a rule.
+  // A previous year's offerings need not exist in this year's timetable.
+  const planned = context.planned.filter(({ courseCode, sectionCode, previousYear }) =>
+    previousYear || graph.nodes.get(courseCode)?.offerings.some(
+      (offering) => offering.sectionCode === sectionCode && offering.cancelInd !== "Y",
+    ),
+  );
+  context = { ...context, completed, planned };
   const weights = creditWeights(graph);
   const earlier = plannedCourses(course, context, false);
   const throughStart = plannedCourses(course, context, true);

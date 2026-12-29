@@ -84,6 +84,8 @@ describe("saved plan requirements", () => {
     const overlap = checkPlan(graph, context(early, year), []);
     expect(overlap[0]?.issues[0]?.reasons[0]).toContain(year.code);
     expect(overlap[1]?.issues[0]?.reasons[0]).toContain(early.code);
+    const retake = checkPlan(graph, { ...context(early, later), completed: { STA238H1: 70 } }, []);
+    expect(retake[0]?.issues[0]?.reasons[0]).toContain(later.code);
     const history = checkPlan(graph, { ...context(early), completed: { STA238H1: null } }, []);
     expect(history[0]?.issues[0]?.reasons[0]).toContain(later.code);
   });

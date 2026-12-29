@@ -33,17 +33,18 @@ export function checkPlan(
 ): PlanCheck[] {
   const fits = createScheduleFitFilter(selected);
   const planned = new Map(context.planned.map((pin) => [pin.courseCode, pin.sectionCode]));
-  const counted = new Set([...Object.keys(passedCourses(context.completed)), ...planned.keys()]);
+  const completed = passedCourses(context.completed);
+  const counted = new Set([...Object.keys(completed), ...planned.keys()]);
 
   // The exclusion helper takes one term per code. A second pin for the
   // same course must not hide an earlier or overlapping offering.
   const otherPins = context.planned.filter((pin) => planned.get(pin.courseCode) !== pin.sectionCode);
   function ruledOut(course: Course, others: ReadonlySet<string>): boolean {
     const peers = new Map([...planned].filter(([code]) => others.has(code)));
-    if (isRuledOutForSection(graph, course, others, peers)) return true;
+    if (isRuledOutForSection(graph, course, others, peers, completed)) return true;
     return otherPins.some(({ courseCode, sectionCode }) =>
       others.has(courseCode) &&
-      isRuledOutForSection(graph, course, others, new Map(peers).set(courseCode, sectionCode)),
+      isRuledOutForSection(graph, course, others, new Map(peers).set(courseCode, sectionCode), completed),
     );
   }
 

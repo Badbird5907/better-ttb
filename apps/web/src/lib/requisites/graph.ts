@@ -366,6 +366,7 @@ export function isRuledOutForSection(
   course: Pick<Course, "code" | "sectionCode">,
   counted: ReadonlySet<string>,
   planned: ReadonlyMap<string, SectionCode>,
+  completed: Readonly<Record<string, number | null>> = {},
 ): boolean {
   const { code, sectionCode } = course;
   if (!planned.size) return isRuledOut(graph, code, counted, sectionCode);
@@ -380,9 +381,11 @@ export function isRuledOutForSection(
     if (!before && conflictsWithPlan(graph, course, pin, overlap)) return true;
     if (!later && conflictsWithPlan(graph, pin, course, overlap)) return true;
     if (before) continue;
-    earlier.delete(other);
+    // Retaking a course does not erase its earlier completion.
+    const retake = Object.hasOwn(completed, other);
+    if (!retake) earlier.delete(other);
     if (later) {
-      through.delete(other);
+      if (!retake) through.delete(other);
       if (rulesOutLater(graph, code, other, counted, sectionCode, section)) return true;
     }
 
@@ -397,6 +400,7 @@ export function isRuledOutForSection(
       const eligible = new Set(counted);
       if (order || exclusion.threshold) {
         for (const [peer, term] of planned) {
+          if (Object.hasOwn(completed, peer)) continue;
           if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
         }
       }

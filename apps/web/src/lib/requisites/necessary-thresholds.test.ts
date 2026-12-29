@@ -18,7 +18,8 @@ function check(course: Course, codes = "", options: Partial<EligibilityContext> 
     const [code, grade] = item.split(":");
     return [code, grade ? Number(grade) : null];
   }));
-  const graph = buildRequisiteGraph([course]);
+  const planned = options.planned?.map(({ courseCode: code, sectionCode }) => ({ code, sectionCode } as Course)) ?? [];
+  const graph = buildRequisiteGraph([course, ...planned]);
   const context = { completed, historyComplete: true, planned: [], permissions: new Set<string>(), ...options };
   if (course.cmCourseInfo?.recommendedPreparation) {
     return evaluateRule(courseRequirements(course, graph).recprep.root, "recprep", course, graph, context);

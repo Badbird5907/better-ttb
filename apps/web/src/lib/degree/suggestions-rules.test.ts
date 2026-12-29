@@ -116,6 +116,7 @@ describe("eligibility for the suggested offering", () => {
       course("CSC207H1", "S", { prereq: "CSC111H1", coreq: "CSC165H1" }),
       course("CSC148H1", "S"),
       course("CSC111H1", "S"),
+      course("CSC165H1", "S"),
     ];
     const needs = "<p>1. CSC207H1</p>";
     expect(codes(courses, needs, { target: winter })).toEqual(["CSC111H1"]);
@@ -168,7 +169,8 @@ describe("eligibility for the suggested offering", () => {
     const courses = [course("CSC265H1", "F", { prereq })];
     const needs = "<p>1. CSC265H1</p>";
     const pick = (input: Partial<SuggestionInput>) =>
-      suggest(courses, needs, { completed: { CSC240H1: 75 }, ...input })[0];
+      suggest([...courses, ...(input.pinned ?? []).map((pin) => course(pin.courseCode, pin.sectionCode))],
+        needs, { completed: { CSC240H1: 75 }, ...input })[0];
     const pinned = [pin("STA247H1", "F")];
     expect(pick({})).toBeUndefined();
     expect(pick({ pinned: [pin("STA247H1", "S")] })).toBeUndefined();
@@ -184,7 +186,7 @@ describe("eligibility for the suggested offering", () => {
   it("keeps CSC258H1's grade thresholds and its independent alternative", () => {
     const prereq = "<p>(60% or higher in (CSC148H1/ CSC148H5/ CSCA48H3), 60% or higher in (CSC165H1/ CSC240H1/ MAT102H5/ MATA67H3/ CSCA67H3))/ 60% or higher in CSC111H1</p>";
     const pick = (grade: number | null, input: Partial<SuggestionInput> = {}) =>
-      suggest([course("CSC258H1", "S", { prereq })], "<p>1. CSC258H1</p>", {
+      suggest([course("CSC258H1", "S", { prereq }), course("CSC165H1", "F")], "<p>1. CSC258H1</p>", {
         target: winter, completed: { CSC148H1: 65, CSC165H1: grade }, ...input,
       })[0];
     expect(pick(59)).toBeUndefined();

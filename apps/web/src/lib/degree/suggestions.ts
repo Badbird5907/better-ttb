@@ -175,7 +175,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     historyComplete: input.historyComplete,
     permissions: input.permissions,
   };
-  const candidates = findCandidates(input, counted, planned);
+  const candidates = findCandidates(input, counted, planned, completed);
 
   // Most of the catalog never fills a gap. Check only the courses that do,
   // and reuse the result until an added companion could change it.
@@ -307,7 +307,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
       if (!insisted.has(candidate.code) && (redundant.has(candidate.code) || costsMore(candidate))) {
         continue;
       }
-      if (picks.length && isRuledOutForSection(graph, candidate.course, taken, planned)) {
+      if (picks.length && isRuledOutForSection(graph, candidate.course, taken, planned, completed)) {
         candidates.delete(candidate.code);
         continue;
       }
@@ -328,6 +328,7 @@ function findCandidates(
   { target, graph }: SuggestionInput,
   counted: ReadonlySet<string>,
   planned: ReadonlyMap<string, SectionCode>,
+  completed: CompletedCourses,
 ): Map<string, Candidate> {
   const candidates = new Map<string, Candidate>();
 
@@ -341,7 +342,7 @@ function findCandidates(
       counted.has(code) ||
       !courseCreditWeight(code) ||
       course.maxCredit === 0 ||
-      isRuledOutForSection(graph, course, counted, planned)
+      isRuledOutForSection(graph, course, counted, planned, completed)
     ) {
       continue;
     }

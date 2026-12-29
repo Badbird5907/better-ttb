@@ -7,9 +7,9 @@ import { buildRequisiteGraph } from "./graph";
 import { parseRequisite } from "./parse";
 import { evaluateReq, type CompletedCourses } from "./satisfies";
 
-function prerequisite(code: string, prerequisitesText: string) {
+function prerequisite(code: string, prerequisitesText: string, others: Course[] = []) {
   const course = { code, sectionCode: "S", cmCourseInfo: { prerequisitesText } } as Course;
-  const graph = buildRequisiteGraph([course]);
+  const graph = buildRequisiteGraph([course, ...others]);
   return (completed: CompletedCourses, context: Partial<EligibilityContext> = {}) =>
     evaluateEligibility(course, graph, { completed, historyComplete: true, planned: [], permissions: new Set(), ...context });
 }
@@ -71,7 +71,8 @@ describe("graded credits from another campus", () => {
 
   it("MAT405H5 distinguishes an additional transfer from a planned local half credit", () => {
     const check = prerequisite("MAT405H5", "MAT257Y5 or [(MAT224H5 or MAT240H5) and MAT236H5 and " +
-      "at least 0.5 additional credit of MAT at the 300+ level with a mark of at least 65%]");
+      "at least 0.5 additional credit of MAT at the 300+ level with a mark of at least 65%]",
+      [{ code: "MAT301H5", sectionCode: "F" } as Course]);
     const prior = { MAT224H5: 80, MAT236H5: 80 };
     expect(check({ ...prior, MAT301H1: 80 }).status).toBe("review");
     expect(check({ ...prior, MAT301H1: 64 }).status).toBe("missing");
