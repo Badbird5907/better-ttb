@@ -1,4 +1,4 @@
-import type { Section, TeachMethod } from "@better-ttb/shared";
+import type { Course, Section, TeachMethod } from "@better-ttb/shared";
 import { selectionSatisfiesLinkage } from "@better-ttb/shared";
 
 import { meetingsConflict } from "./conflicts";
@@ -30,6 +30,8 @@ interface CoursePlan {
   courseCode: string;
   sectionCode: CourseInput["course"]["sectionCode"];
   choices: CourseChoice[];
+  /** Clashes inside every choice, because the official timetable leaves no other. */
+  clashes: number;
 }
 
 interface CourseChoice {
@@ -157,6 +159,11 @@ export function generate(
     candidates,
     stats,
   };
+  const overlapping = plans.filter((plan) => plan.clashes > 0).map((plan) => plan.courseCode);
+
+  if (overlapping.length > 0) {
+    result.unavoidableOverlaps = overlapping;
+  }
 
   if (candidates.length === 0) {
     const pairwiseHint = findPairwiseInfeasible(plans, config);
@@ -210,6 +217,7 @@ function buildCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
     sectionsByMethod.set(method, sections);
   }
 
+  const clashes = unavoidableClashes(input.course);
   const choices: CourseChoice[] = [];
   const build = (methodIndex: number, sections: Section[]) => {
     if (methodIndex === methods.length) {
@@ -222,8 +230,8 @@ function buildCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
       }));
 
       if (
-        !hasConflictWithinSelection(selectedSections) &&
-        selectionSatisfiesLinkage(selectedSections.map((s) => s.section))
+        countClashes(sections) <= clashes &&
+        selectionSatisfiesLinkage(sections)
       ) {
         choices.push({
           key: selectedSections
@@ -256,6 +264,7 @@ function buildCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
     courseCode: input.course.code,
     sectionCode: input.course.sectionCode,
     choices,
+    clashes,
   };
 }
 
@@ -265,35 +274,79 @@ function emptyCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
     courseCode: input.course.code,
     sectionCode: input.course.sectionCode,
     choices: [],
+    clashes: 0,
   };
 }
 
-function hasConflictWithinSelection(selectedSections: readonly SelectedSection[]): boolean {
-  for (let firstIndex = 0; firstIndex < selectedSections.length; firstIndex += 1) {
-    const first = selectedSections[firstIndex];
-    if (!first) {
-      continue;
-    }
+/**
+ * The fewest clashes any official combination of a course's sections has with
+ * itself: 0 for nearly every course.
+ *
+ * Some courses only run with an overlap. All of ESC301H1's tutorials share an
+ * hour with its one lecture, and everyone enrolled takes both. The course is
+ * judged as offered, closed sections included, so a clash that comes from a
+ * lock or an exclusion the student could undo does not count.
+ */
+function unavoidableClashes(course: Course): number {
+  const sectionsByMethod = new Map<TeachMethod, Section[]>();
 
-    for (let secondIndex = firstIndex + 1; secondIndex < selectedSections.length; secondIndex += 1) {
-      const second = selectedSections[secondIndex];
-      if (second && selectedSectionsConflict(first, second)) {
-        return true;
-      }
+  for (const section of course.sections) {
+    if (!isCancelled(section)) {
+      sectionsByMethod.set(section.teachMethod, [
+        ...(sectionsByMethod.get(section.teachMethod) ?? []),
+        section,
+      ]);
     }
   }
 
-  return false;
+  const groups = [...sectionsByMethod.values()];
+  let fewest = Number.POSITIVE_INFINITY;
+  const search = (chosen: Section[], clashes: number) => {
+    if (clashes >= fewest) {
+      return;
+    }
+
+    const group = groups[chosen.length];
+
+    if (!group) {
+      if (selectionSatisfiesLinkage(chosen)) {
+        fewest = clashes;
+      }
+      return;
+    }
+
+    for (const section of group) {
+      if (fewest === 0) {
+        return;
+      }
+
+      const added = chosen.filter((other) => sectionsHaveMeetingConflict(other, section));
+      search([...chosen, section], clashes + added.length);
+    }
+  };
+
+  search([], 0);
+
+  // No combination may be linked at all, which is a different problem.
+  return Number.isFinite(fewest) ? fewest : 0;
 }
 
+/** How many pairs of a course's own chosen sections overlap. */
+function countClashes(sections: readonly Section[]): number {
+  return sections.reduce(
+    (total, section, index) =>
+      total +
+      sections.slice(index + 1).filter((other) => sectionsHaveMeetingConflict(section, other))
+        .length,
+    0,
+  );
+}
+
+/** Compares courses with each other only: each choice was vetted when its course was planned. */
 function hasConflictBetweenSelections(
   existing: readonly SelectedSection[],
   added: readonly SelectedSection[],
 ): boolean {
-  if (hasConflictWithinSelection(added)) {
-    return true;
-  }
-
   for (const existingSection of existing) {
     for (const addedSection of added) {
       if (selectedSectionsConflict(existingSection, addedSection)) {
