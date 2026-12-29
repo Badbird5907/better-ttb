@@ -240,8 +240,7 @@ describe("the scope of printed minimums", () => {
 
   it("uses the choice referred to by 'these credits' (ASMAJ1689)", () => {
     const { evaluate } = page("CSC401H1", "3.0 credits from CSC301H1, CSC302H1, CSC303H1, CSC304H1, CSC305H1, CSC413H1, STA401H1",
-      "These 3.0 credits must include: at least 2.0 credits from Groups A and/or B at the 300- /400-level, " +
-      "including at least 0.5 credit from a 400-level CSC course");
+      "These 3.0 credits must include: at least 0.5 credit from a 400-level CSC course");
     const core = "CSC401H1 CSC301H1 CSC302H1 CSC303H1 CSC304H1 CSC305H1";
     expect(evaluate(core + " STA401H1").metClauses).toBe(2);
     expect(evaluate(core + " CSC413H1")).toMatchObject({ metClauses: 3, earnedCredits: 3.5 });

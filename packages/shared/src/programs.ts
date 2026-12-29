@@ -47,11 +47,11 @@ export type ProgramReq =
   /** "any 300+ level CSC course", "additional PHL courses to a total of 4.0". */
   | ({ kind: "pool" } & PoolSpec)
   /**
-   * "(8.0 credits, including at least 0.5 credit at the 400-level)": a minimum
+   * "(8.0 credits, including at least 0.5 credit at the 400-level)": a minimum or maximum
    * over everything the program already counts. It claims no courses and adds no
    * credits, so it belongs in a clause of its own.
    */
-  | ({ kind: "coverage" } & Omit<PoolSpec, "credits"> & { credits: number; courses?: string[] })
+  | ({ kind: "coverage" } & Omit<PoolSpec, "credits"> & { credits: number; courses?: string[]; maximum?: true })
   /** Unparseable leaf — keep readable plain text so the UI can show it. */
   | { kind: "text"; text: string };
 
@@ -3471,7 +3471,25 @@ function sameMinimum(a: Coverage, b: Coverage): boolean {
 const NEXT_YEAR_MINIMUM_RE =
   /\s+((?:first|second|third|fourth) year: \((at least [\d.]+ credits? at (?:the )?\d00-level)\))$/i;
 
-function scopedMinimums(sections: ProgramReqSection[]): ProgramClause[] {
+/** A continuation beginning "with at most ... and at least ..." qualifies
+ * the previous selection. Its exception belongs to the ceiling alone. */
+function choiceBounds(text: string): ProgramReq | null {
+  const parts = normalizeCreditUnits(text).match(
+    /^with (at most ([\d.]+) credits? from (.+? courses)(?:, \(excluding ([^()]+)\))?), and (at least .+?)\.?$/i,
+  );
+  if (!parts) return null;
+  const pool = parseCoursePool(parts[3]!);
+  const floor = matchMinimum(parts[5]!, false);
+  if (!pool || !poolSubjects(pool).length || !floor || floor.len !== parts[5]!.length) return { kind: "text", text };
+  const { minimum } = floor;
+  return combine("allOf", [
+    { ...pool, kind: "coverage", credits: Number(parts[2]), maximum: true, description: parts[1]!,
+      ...(parts[4] ? { excludes: extractCourseCodes(parts[4]) } : {}) },
+    { ...minimum.pool, kind: "coverage", credits: minimum.credits, description: minimum.raw },
+  ]);
+}
+
+function scopedMinimums(sections: ProgramReqSection[], counted: Coverage[]): ProgramClause[] {
   const extra: ProgramClause[] = [];
   for (const [i, section] of sections.entries()) {
     const rows = section.clauses;
@@ -3484,6 +3502,8 @@ function scopedMinimums(sections: ProgramReqSection[]): ProgramClause[] {
         if (amount) {
           const courses = groups.flatMap((group) => group?.courses ?? []).filter((code) => (courseLevel(code) ?? 0) >= 300);
           const text = clause.text.split(/ Courses may only| Effective Fall/)[0]!;
+          // Even a manual check of the narrower rule covers the general floor.
+          counted.push({ kind: "coverage", minLevel: 300, credits: Number(amount[1]), description: text });
           const req: ProgramReq = groups.every((group) => group?.courses.length)
             ? { kind: "coverage", credits: Number(amount[1]), courses, description: text }
             : { kind: "text", text };
@@ -3493,15 +3513,20 @@ function scopedMinimums(sections: ProgramReqSection[]): ProgramClause[] {
       }
       const previous = rows[j - 1];
       const these = clause.text.match(/^These ([\d.]+) credits must include: /i);
-      if (these && clause.advisory && previous?.credits === Number(these[1])) {
-        // "These 3.0 credits" refers to the preceding choice. A qualifying
-        // course elsewhere in the program cannot meet this minimum.
-        const rules = levelMinimums(clause.text).filter((rule) =>
-          !/\badditional\b/i.test(rule.description));
-        if (rules.length) extra.push({
-          index: null, text: rules.map((rule) => rule.description).join("; "), courses: [],
-          credits: null, advisory: false, req: combine("allOf", rules), coverageOf: [programClauseKey(i, j - 1)],
-        });
+      const continuation = previous?.req?.kind === "chooseCredits" && /^with at (?:most|least) /i.test(clause.text);
+      if ((these && clause.advisory && previous?.credits === Number(these[1])) || continuation) {
+        const bounds = continuation ? choiceBounds(clause.text) : null;
+        // Group caps and additional amounts overlap. Checking just the first
+        // readable floor would let one course stand in for several credits.
+        const complex = /\b(?:groups?|additional|no more than|at most)\b/i.test(clause.text);
+        if (!these && !bounds && !/\badditional\b/i.test(clause.text)) continue;
+        const rules = levelMinimums(clause.text);
+        counted.push(...rules);
+        const text = clause.text;
+        const req = bounds ?? (complex || !rules.length ? { kind: "text" as const, text } : combine("allOf", rules));
+        const check = { req, credits: null, coverageOf: [programClauseKey(i, j - 1)] };
+        if (clause.advisory) extra.push({ ...clause, ...check, advisory: false });
+        else Object.assign(clause, check);
         continue;
       }
       const nextYear = clause.text.match(NEXT_YEAR_MINIMUM_RE);
@@ -3528,6 +3553,7 @@ function scopedMinimums(sections: ProgramReqSection[]): ProgramClause[] {
       } else {
         Object.assign(clause, check);
       }
+      counted.push(...rules);
     }
   }
   return extra;
@@ -3614,9 +3640,9 @@ function resolveDistribution(clauses: ProgramClause[]): void {
 
 function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | null): void {
   const clauses = sections.flatMap((section) => section.clauses);
-  const extra = scopedMinimums(sections);
-  const summaries = dropped ? [dropped] : [];
   const counted: Coverage[] = [];
+  const extra = scopedMinimums(sections, counted);
+  const summaries = dropped ? [dropped] : [];
   for (const clause of clauses) {
     const body = dropped && clause.text.startsWith(dropped) ? clause.text.slice(dropped.length) : clause.text;
     const text = normalizeCreditUnits(body);
@@ -3647,7 +3673,13 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
       clause.credits = null;
     }
   }
+  const caps: ProgramClause[] = [];
   for (const text of summaries) {
+    const cap = text.match(/\b(?:no more than|at most|(?:a )?maximum of) ([\d.]+) (?:credits?|FCEs?) at (?:the )?100[- ]level\b/i);
+    if (cap) {
+      const req: Coverage = { kind: "coverage", credits: Number(cap[1]), levels: [100], maximum: true, description: cap[0] };
+      caps.push({ index: null, text: cap[0], credits: null, courses: [], advisory: false, req });
+    }
     // A count of courses, unlike a count of FCEs, cannot be inferred from
     // their combined weight when a full-year course is an option.
     if (/\b(?:one|two|three|four|five) (?:[A-Z]{3} )?(?:[1-4]00[+ -]*(?:series|level) courses?|course at the [1-4]00)\b/i.test(text)) {
@@ -3668,6 +3700,7 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
       credits: null, courses: [], advisory: false, req: combine("allOf", missing),
     });
   }
+  extra.push(...caps);
   // Manual ticks on existing rows use section.clause positions.
   if (extra.length) sections.push({ label: "Program minimums", credits: null, clauses: extra });
 }
@@ -6499,6 +6532,10 @@ function judgeCoverage(
             .reduce((sum, code) => sum + weightOf(code, completed), 0),
         );
       const credits = creditsIn(counted);
+      if (req.maximum) {
+        if (!settled || !counted.length) return "unknown";
+        return credits <= req.credits ? "met" : "unmet";
+      }
       if (credits >= req.credits) return "met";
       if (!settled && creditsIn(Object.keys(completed)) >= req.credits) return "unknown";
       return credits > 0 ? "partial" : "unmet";
@@ -6867,20 +6904,25 @@ function improveCoverage(
   completed: Readonly<Record<string, number | null>>,
 ): void {
   const codes = Object.keys(completed).sort();
-  const counted = () => [...new Set([...claims.values()].flatMap((claim) => claim.claimed))];
+  const counted = (scope?: string[]) => [...new Set([...claims].flatMap(([entry, claim]) =>
+    !scope || scope.includes(entry.key) ? claim.claimed : []))];
   let used = counted();
   const met = (req: ProgramReq, courses: string[]) =>
     judgeCoverage(req, courses, completed, true) === "met";
-  const rules = coverage.map((entry) => entry.req);
-  for (const rule of rules) {
-    if (met(rule, used) || !met(rule, codes)) continue;
+  const satisfied = (entry: Entry) => met(entry.req, counted(entry.coverageOf));
+  for (const { req: rule, coverageOf } of coverage) {
+    let selected = counted(coverageOf);
+    if (met(rule, selected)) continue;
     for (const target of minimums(rule)) {
-      if (met(rule, used)) break;
-      if (met(target, used) || !met(target, codes)) continue;
-      const eligible = (code: string) => countsFor(target, code);
-      const towards = (courses: string[]) => creditsOf(courses.filter(eligible), completed);
+      if (met(rule, selected)) break;
+      if (met(target, selected) || (!target.maximum && !met(target, codes))) continue;
+      // For a ceiling, trade away a capped course for an unrestricted one.
+      const eligible = (code: string) => target.maximum ? !countsFor(target, code) : countsFor(target, code);
+      const towards = (courses: string[]) =>
+        creditsOf(courses.filter((code) => countsFor(target, code)), completed) * (target.maximum ? -1 : 1);
       for (const [entry, original] of claims) {
-        if (met(target, used)) break;
+        if (coverageOf && !coverageOf.includes(entry.key)) continue;
+        if (met(target, selected)) break;
         const options = codes.filter((code) =>
           eligible(code) && !used.includes(code) && matchingOption(entry.req, code));
         if (!options.length) continue;
@@ -6892,15 +6934,16 @@ function improveCoverage(
           available.delete(remove);
           const next = claimMatches(entry.req, available, completed, entry.cap);
           if (rankOf(next) < rankOf(before) || next.earned < before.earned) continue;
+          const keep = coverage.filter(satisfied);
           claims.set(entry, next);
-          const trial = counted();
-          if (towards(trial) <= towards(used) ||
-              rules.some((other) => met(other, used) && !met(other, trial))) {
+          const trial = counted(coverageOf);
+          if (towards(trial) <= towards(selected) || !keep.every(satisfied)) {
             claims.set(entry, before);
             continue;
           }
-          used = trial;
-          if (met(target, used)) break;
+          selected = trial;
+          used = counted();
+          if (met(target, selected)) break;
         }
       }
     }

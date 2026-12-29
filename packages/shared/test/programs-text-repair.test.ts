@@ -96,3 +96,53 @@ describe("program totals and level checks", () => {
     expect(evaluate(core + " BIO271H1").percent).toBeLessThan(100);
   });
 });
+
+describe("distributions within a credit total", () => {
+  it("keeps the full distribution manual when group membership is unresolved (ASMAJ1689)", () => {
+    const distribution = "These 3.0 credits must include: at least 2.0 credits from Groups A and/or B at the 300- /400-level, " +
+      "including at least 0.5 credit from a 400-level CSC course at least 1.0 credit at the 300-/400-level from Group A " +
+      "no more than 0.5 credit from CSC311H1 / STA314H1";
+    const { evaluate, sections } = page("(8.0 credits, including at least one 0.5 credit at the 400-level)",
+      "3.0 credits from CSC413H1, CSC301H1, CSC311H1, STA314H1, CSC343H1, CSC309H1, CSC318H1", distribution);
+    expect(sections.at(-1)?.clauses).toMatchObject([{ text: distribution, credits: null, req: { kind: "text" } }]);
+    const core = "CSC413H1 CSC301H1 CSC311H1 CSC343H1 CSC309H1";
+    expect(evaluate(core + " STA314H1").clauses["1.0"]?.status).toBe("unknown");
+    expect(evaluate(core + " CSC318H1", ["1.0"])).toMatchObject({ earnedCredits: 3, totalClauses: 2, metClauses: 2 });
+  });
+
+  it("does not reuse the same half credit for additional credits (ASMAJ1689 in 2022-23)", () => {
+    const { evaluate } = page("3.0 credits from CSC413H1, MAT223H1, MAT235Y1, MAT301H1, MAT315H1",
+      "These 3.0 credits must include: at least one 0.5 credit from a 400-level CSC/BCB course " +
+      "at least 1.0 additional credit from 300-/400-level CSC/BCB courses, and at least one additional 0.5 credit from a 300-/400-level course.");
+    expect(evaluate("CSC413H1 MAT223H1 MAT235Y1 MAT301H1 MAT315H1")).toMatchObject({ metClauses: 1, totalClauses: 2 });
+  });
+
+  it("counts the narrower group minimum once, including a manual check (ASMIN1707)", () => {
+    const { evaluate } = page("(4.0 credits, including 1.0 credit at the 300+level)", "1.0 credit from Group A or B",
+      "Group A (Core African Studies Courses): AFR150Y1, AFR350Y1", "Group B (Courses with African Studies Content): ANT204H1, ANT205H1",
+      "Notes: At least 1.0 credit must be a 300/400-level course from Groups A and/or B");
+    expect(evaluate("AFR150Y1")).toMatchObject({ metClauses: 1, totalClauses: 2 });
+    expect(evaluate("AFR350Y1").metClauses).toBe(2);
+    expect(evaluate("", ["0.0", "1.0"])).toMatchObject({ metClauses: 2, totalClauses: 2 });
+  });
+
+  it("checks a first-year maximum across both lists and can exchange surplus courses (ASMIN0532)", () => {
+    const { evaluate } = page("(4.0 credits, no more than 1.0 credit at the 100-level, and at least 1.0 credit at 300+ level)",
+      "2.5 credits from: VIC114H1, VIC141H1, VIC142H1, VIC196H1, REN241H1, REN242H1, REN244H1",
+      "1.5 credits from: ITA198H1, ENG303H1, ENG330H1, ENG331H1");
+    const core = "VIC114H1 VIC141H1 REN241H1 ENG303H1 ENG330H1";
+    expect(evaluate(core + " VIC142H1 VIC196H1 ENG331H1").percent).toBeLessThan(100);
+    expect(evaluate(core + " REN242H1 REN244H1 ITA198H1").percent).toBeLessThan(100);
+    expect(evaluate(core + " REN242H1 REN244H1 ENG331H1").percent).toBe(100);
+    expect(evaluate(core + " VIC142H1 VIC196H1 REN242H1 REN244H1 ENG331H1").percent).toBe(100);
+  });
+
+  it("applies the cap and 400-level floor to the previous selection (ASSPE1689 in 2019-20)", () => {
+    const { evaluate } = page("CSC428H1", "5.0 FCEs from the following: Any 300-/400-level CSC course; any 300-/400-level MAT course",
+      "with at most 2.0 FCEs from APM or MAT or STA courses, and at least 1.5 FCEs from 400-level CSC, BCB, or ECE courses.");
+    const core = "CSC428H1 CSC401H1 CSC413H1 CSC301H1 CSC302H1 MAT301H1 MAT315H1 MAT334H1 MAT344H1";
+    expect(evaluate(core + " CSC309H1 CSC420H1")).toMatchObject({ earnedCredits: 5.5, metClauses: 3 });
+    expect(evaluate(core + " CSC309H1 CSC311H1").metClauses).toBe(2);
+    expect(evaluate(core + " MAT367H1 CSC420H1").metClauses).toBe(2);
+  });
+});
