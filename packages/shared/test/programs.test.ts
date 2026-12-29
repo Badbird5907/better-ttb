@@ -256,9 +256,12 @@ describe("parseCompletionRequirements", () => {
     expect(clause.credits).toBe(4);
     const req = clause.req as Extract<ProgramReq, { kind: "allOf" }>;
     expect(req.kind).toBe("allOf");
-    expect(req.items).toContainEqual(
-      expect.objectContaining({ kind: "pool", credits: 1, minLevel: 300 }),
-    );
+    // The calendar names no subject code, so the level minimum stays as text.
+    // As a pool it would take 1.0 credit of any department's courses.
+    expect(req.items).toEqual([
+      expect.objectContaining({ kind: "pool", credits: 4 }),
+      { kind: "text", text: "including 1.0 credit at the 300+ level" },
+    ]);
   });
 
   it("strips zero-width spaces from clause text", () => {
@@ -557,8 +560,10 @@ describe("evaluateProgram", () => {
     const first = progress.clauses[programClauseKey(0, 0)]!;
     const second = progress.clauses[programClauseKey(0, 1)]!;
     expect(first.matchedCourses).toEqual(["PHL200Y1"]);
-    expect(second.matchedCourses).not.toContain("PHL200Y1");
-    expect(progress.earnedCredits).toBe(1.5);
+    // "Additional philosophy courses" names no subject code to match against.
+    expect(second.matchedCourses).toEqual([]);
+    expect(second.status).toBe("unknown");
+    expect(progress.earnedCredits).toBe(1);
   });
 
   it("caps a clause's contribution at its stated credits", () => {
