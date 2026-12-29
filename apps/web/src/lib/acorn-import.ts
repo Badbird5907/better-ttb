@@ -107,17 +107,38 @@ function compact(code: string): string {
   return code.replace(/\s/g, "");
 }
 
-/** What a line says besides sections, days, times and the rooms after them. */
-function unexplained(line: string): string {
+/** A line without its sections, days, times and the rooms after them. A building
+ * can go without a room number after a time, but "CS" after a section can't. */
+function withoutDetails(line: string): string {
   return line
     .replace(sectionPattern, "@")
-    .replace(timePattern, "@")
+    .replace(timePattern, "#")
     .replace(detailPattern, " ")
-    .replace(/@[^A-Z\d]*[A-Z]{2}\s*\d{2,4}[A-Z]?\b/g, "@")
+    .replace(/[@#][^A-Z\d]*[A-Z]{2}(?:\s*|\s[A-Z])\d{2,4}[A-Z]?\b|#[^A-Z\d]*[A-Z]{2}\b/g, "#");
+}
+
+/** What a line says besides sections, times and rooms. */
+function unexplained(line: string): string {
+  return withoutDetails(line)
     .replace(/\b\d[\d.]*\b/g, " ")
     .replace(/['’]/g, "")
     .replace(/[^A-Z\d]+/g, " ")
     .trim();
+}
+
+// A code that didn't parse, like "MAT13Y1 F", is another course.
+const strayCode = /[A-Z]\d|\d(?!ST|ND|RD|TH)[A-Z]|\b[FSY]\b/;
+
+/** Whether a line gives a section and then only words that can't be another
+ * course, such as an instructor, a building's name or "Waitlisted". */
+function isAnnotatedSection(line: string): boolean {
+  const start = line.search(sectionPattern);
+  if (start < 0 || /[A-Z\d]/.test(line.slice(0, start))) return false;
+  // The initials of "S. Engels" and "Y. Sun" aren't terms.
+  const words = withoutDetails(line.replace(/\b[A-Z]\.(?=[\s-]*[A-Z])/g, " "));
+  return (
+    !strayCode.test(words) && !/\b[A-Z]{3,4} \d{2,3}\b|\bCANCELL?ED\b/.test(words)
+  );
 }
 
 /** Whether what is left of a line is the title of the course a record names. */
@@ -126,8 +147,7 @@ function isTitle(rest: string, record: RecordText, catalog: Catalog): boolean {
     .flatMap(([, stem]) => catalog.get(compact(stem!)) ?? [])
     .map((course) => unexplained(course.name.toUpperCase()));
   if (titles.includes(rest)) return true;
-  // A code that didn't parse, like "MAT13Y1 F", is another course.
-  if (/[A-Z]\d|\d(?!ST|ND|RD|TH)[A-Z]|\b[FSY]\b/.test(rest)) return false;
+  if (strayCode.test(rest)) return false;
   // A shortened title still takes its words from the full one.
   const words = rest.match(/[A-Z]{4,}/g);
   return !!words && titles.some((title) => {
@@ -156,7 +176,10 @@ function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): R
       // Sections go to the course above only when nothing else on the line
       // could name a different course.
       const rest = unexplained(line);
-      if (current && (!rest || isTitle(rest, current, catalog))) {
+      if (
+        current &&
+        (!rest || isAnnotatedSection(line) || isTitle(rest, current, catalog))
+      ) {
         if (line.match(sectionPattern)) current.text += " " + line;
       } else {
         warnings.add("Skipped pasted lines without a recognizable course.");

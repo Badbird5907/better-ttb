@@ -88,6 +88,11 @@ describe("pasted lines whose course isn't recognised", () => {
     ["CSC148H1 F LEC0101\nMAT 13 TUT0101", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nCSC2515H1 F TUT0101", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nCS236 F TUT0101", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 CS236 F", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 MAT 13", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 MAT13", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nMon 10:00 CS236 F TUT0101", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 (cancelled)", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nCalculus TUT0101", ["CSC148H1 F LEC0101"]],
     // The section on the line after it belongs to the skipped course too.
     ["CSC148H1 F LEC0101\nMAT13Y1 Y\nTUT0101", ["CSC148H1 F LEC0101"]],
@@ -101,8 +106,25 @@ describe("pasted lines whose course isn't recognised", () => {
     "CSC148H1 F\nLEC0101\nTUT0101",
     "CSC148H1 F LEC 0101\nTUT 0101 Tuesday 10:00 AM - 12:00 PM BA 1130",
     "CSC148H1 F LEC 0101\nTUT 0101 Tue 10:00-12:00 in person, Room SW 319",
+    // The timetable names the building without a room.
+    "CSC148H1 F LEC0101 Monday 10:00 AM - 1:00 PM WW\nTUT0101 Tuesday 10:00 AM - 12:00 PM BA",
+    "CSC148H1 F\nLEC0101\nTuesday 10:00 AM - 12:00 PM BA\nTUT0101",
   ])("still continues a course with lines of only sections, times and rooms: %s", (text) => {
     expect(read(text)).toEqual({ found: ["CSC148H1 F LEC0101 TUT0101"], warnings: [] });
+  });
+});
+
+describe("words after a section", () => {
+  it.each([
+    "TUT0101 (waitlisted)",
+    "TUT0101 ENROLLED",
+    "TUT0101 Bahen Centre",
+    "TUT0101 Tuesday 10:00 AM - 12:00 PM ES B142 S. Engels, Y. Sun",
+  ])("keeps the section of %s", (line) => {
+    expect(read(`CSC148H1 F LEC0101\n${line}`)).toEqual({
+      found: ["CSC148H1 F LEC0101 TUT0101"],
+      warnings: [],
+    });
   });
 });
 
@@ -111,6 +133,7 @@ describe("titles, times and rooms between a code and its sections", () => {
     "CSCA08H3 F\nIntroduction to Computer Science I\nLEC 01",
     "CSCA08H3 F\nIntro to Comp Sci I\nLEC 01",
     "CSCA08H3 F\nMon 10:00 - 11:00 SW 319\nLEC 01",
+    "CSCA08H3 F\nMon 10:00 - 11:00 SW\nLEC 01",
     "CSCA08H3 F\nIntroduction to Computer Science I\nTues 10:00 - 11:00\nRoom 319\nLEC 01",
   ])("keeps the course: %s", (text) => {
     expect(read(text)).toEqual({ found: ["CSCA08H3 F LEC01"], warnings: [] });
