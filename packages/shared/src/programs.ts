@@ -2383,6 +2383,10 @@ function pickCount(count: number, options: ProgramReq[], stated: number | null =
     });
     return ways.length <= 3 ? combine("oneOf", ways) : null;
   }
+  return pickWholeOptions(named, count);
+}
+
+function pickWholeOptions(named: ProgramReq[], count: number): ProgramReq | null {
   const picks = named.length <= MAX_PICKS ? combinations(named, count) : [];
   return picks.length > 0 && picks.length <= MAX_PICKS ? combine("oneOf", picks.map((pick) => combine("allOf", pick))) : null;
 }
@@ -4014,9 +4018,40 @@ function parseCappedChoice(text: string): ProgramReq | null {
 
 const SELECTIONS_RE = new RegExp(`^(${COUNT_WORDS.join("|")}) of the following selections:\\s*(\\d.+)$`, "i");
 
+/** Work terms are counted by course, even when the transcript assigns no credit. */
+const WORK_TERMS_RE = new RegExp(
+  "^(?:Co-op Work Term Courses: )?(?:In addition, )?[Ss]tudents must complete " +
+    `(?:(${COURSE_CODE_SOURCE})(?: [:–-] [A-Z][a-z]+ Co-op Work Term \\d+)? and )?` +
+    "at least (one|two|three) of the following co-op work term courses: (.+)$",
+);
+
+function parseWorkTerms(text: string): ProgramReq | null {
+  const match = text.match(WORK_TERMS_RE);
+  if (!match) return null;
+  const [, fixed, number, list] = match;
+  const count = COUNT_WORDS.indexOf(number!) + 1;
+  const plain = list!
+    .replace(/ [:–-] [A-Z][a-z]+ Co-op Work Term(?: \d+)?/g, "")
+    .replace(/ \(in addition to the required [a-z]+ co-op work term listed above\)$/, "");
+  const codes = [...new Set(plain.split(/[,\s]+/))];
+  if (!codes.every((code) => COURSE_CODE_ANCHORED.test(code))) return null;
+  const choice = pickWholeOptions(codes.map((code) => ({ kind: "course", code })), count);
+  if (!choice) return null;
+  return fixed ? combine("allOf", [{ kind: "course", code: fixed }, choice]) : choice;
+}
+
 /** Rules whose options are more than courses: whole selections, lettered
  * options, or an activity that no course code stands for. */
 function parsePickedOptions(text: string): ProgramReq | null {
+  const work = parseWorkTerms(text);
+  if (work) return work;
+  // "At least two of International Relations and/or Comparative Politics
+  // (1.0 credit)": the slash belongs to the title, not to the requirements.
+  const named = text.match(/^At least (one|two|three|four) of [A-Z][A-Za-z ]+ and\/or [A-Z][A-Za-z ]+ \(([\d.]+) credits?\): (.+)$/);
+  if (named && extractCourseCodes(named[3]!).every((code) => courseCreditWeight(code) === 0.5) &&
+      COUNT_WORDS.indexOf(named[1]!) + 1 === Number(named[2]) * 2) {
+    return reparseClause(`${named[2]} credits from: ${named[3]}`);
+  }
   const other = text.match(OTHER_WAY_RE);
   const usual = other && COUNT_RE.test(other[1]!.replace(MET_BY_RE, "$3")) ? reparseClause(other[1]!) : null;
   if (other && usual && hasStructure(usual)) {

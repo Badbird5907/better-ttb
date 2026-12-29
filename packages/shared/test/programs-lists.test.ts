@@ -574,3 +574,27 @@ describe("separate rules joined by and after a list", () => {
     expect(statusOf(text, "NROC36H3 NROC61H3 NROC64H3")).not.toBe("met");
   });
 });
+
+describe("a course count with a title", () => {
+  it("reads and/or inside a heading as part of its name (SCMAJ2015)", () => {
+    const text = "At least two of International Relations and/or Comparative Politics (1.0 credit): POLB80H3 Introduction to International Relations I POLB81H3 Introduction to International Relations II POLB91H3 Introduction to Comparative Politics";
+    expect(statusOf(text, "POLB80H3 POLB91H3")).toBe("met");
+    expect(statusOf(text, "POLB80H3")).not.toBe("met");
+  });
+
+  it("counts work terms even if they earn zero credits (SCSPE2432B, SCSPE01332)", () => {
+    const text = "Students must complete COPC71H3 – Management Co-op Work Term 1 and at least two of the following co-op work term courses: COPC72H3 – Management Co-op Work Term 2 COPC73H3 – Management Co-op Work Term 3 COPC79H3 – Entrepreneurial Co-op Work Term";
+    const program = { id: "SCSPE2432B", completion: rule(text) } as DegreeProgram;
+    const status = (...codes: string[]) => evaluateProgram(program, Object.fromEntries(codes.map((code) => [code, 0])), new Set()).clauses["0.0"]!.status;
+    expect(status("COPC71H3", "COPC72H3", "COPC79H3")).toBe("met");
+    expect(status("COPC71H3", "COPC73H3")).not.toBe("met");
+    expect(status("COPC72H3", "COPC73H3", "COPC79H3")).not.toBe("met");
+  });
+
+  it("requires a separate work term beyond the international placement (SCSPE2431J)", () => {
+    const page = `1. COPC80H3
+      2. In addition, students must complete at least one of the following co-op work term courses: COPC72H3 – Management Co-op Work Term 2 COPC80H3 – International Co-op Work Term (in addition to the required international co-op work term listed above)`;
+    expect(progressIn(programOf(page), "COPC80H3 COPC72H3")["0.1"]!.status).toBe("met");
+    expect(progressIn(programOf(page), "COPC80H3")["0.1"]!.status).not.toBe("met");
+  });
+});
