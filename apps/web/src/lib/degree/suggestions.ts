@@ -23,7 +23,7 @@ import {
   type BreadthIndex,
 } from "@/lib/degree/breadth";
 import { hasAvailableSpace } from "@/lib/search";
-import type { ReqNode } from "@/lib/requisites/ast";
+import { collectCourseCodes, type ReqNode } from "@/lib/requisites/ast";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
 import { TERM_LABELS } from "@/lib/term";
@@ -473,6 +473,8 @@ interface ProgramState extends SuggestionProgram {
   progress: ProgramProgress;
   earned: number;
   open: OpenClause[];
+  /** Every course its requirements name, whether or not they are met. */
+  named: string[];
 }
 
 function programState(
@@ -481,12 +483,19 @@ function programState(
 ): ProgramState {
   const progress = evaluateProgram(entry.program, weights, entry.overrides);
   const open: OpenClause[] = [];
+  const named: string[] = [];
 
   entry.program.completion?.sections.forEach((section, sectionIndex) => {
     section.clauses.forEach((clause, clauseIndex) => {
       const key = programClauseKey(sectionIndex, clauseIndex);
 
-      if (clause.req && !clause.advisory && progress.clauses[key]?.status !== "met") {
+      if (!clause.req || clause.advisory) {
+        return;
+      }
+
+      named.push(...namedCourses(clause.req).keys());
+
+      if (progress.clauses[key]?.status !== "met") {
         open.push({
           key,
           req: clause.req,
@@ -499,7 +508,7 @@ function programState(
     });
   });
 
-  return { ...entry, progress, earned: earnedAcrossClauses(progress), open };
+  return { ...entry, progress, earned: earnedAcrossClauses(progress), open, named };
 }
 
 /** The program's own total is clamped, which would hide late progress. */
@@ -538,16 +547,24 @@ function leadsToByCode(
     known[code] = completed[code] ?? null;
   }
 
+  const prereqOf = (code: string) => graph.nodes.get(code)?.requisites.prereq?.root ?? null;
+  // One course listing two calculus sequences as alternatives settles it for the
+  // others, which may only name half of one. A start the program itself still asks
+  // for is no repeat.
+  const shared = [...new Set(states.flatMap(({ named }) => named))]
+    .flatMap((code) => restartsIn(prereqOf(code), known))
+    .filter((code) => !targets.has(code));
   const result = new Map<string, LeadsTo[]>();
 
   for (const [code, required] of targets) {
-    const prereq = graph.nodes.get(code)?.requisites.prereq?.root;
-
-    if (taken.has(code) || !prereq) {
+    if (taken.has(code)) {
       continue;
     }
 
-    for (const missing of missingLeaves(prereq, known)) {
+    const prereq = prereqOf(code);
+    const restarts = new Set([...restartsIn(prereq, known), ...shared]);
+
+    for (const missing of missingLeaves(prereq, known, restarts)) {
       const list = result.get(missing) ?? [];
       list.push({ code, required });
       result.set(missing, list);
@@ -566,24 +583,88 @@ function leadsToByCode(
   return result;
 }
 
+/** The courses that would still help with a requisite, leaving out `restarts`. */
 function missingLeaves(
   node: ReqNode | null,
   known: CompletedCourses,
-  leaves = new Set<string>(),
+  restarts: ReadonlySet<string> = new Set(restartsIn(node, known)),
 ): Set<string> {
   if (node === null || evaluateReq(node, known) === "met") {
-    return leaves;
+    return new Set();
   }
 
   if (node.type === "course") {
-    if (!(node.code in known)) {
-      leaves.add(node.code);
-    }
-  } else if ("children" in node) {
-    node.children.forEach((child) => missingLeaves(child, known, leaves));
+    return new Set(node.code in known ? [] : [node.code]);
   }
 
-  return leaves;
+  if (!("children" in node)) {
+    return new Set();
+  }
+
+  const missing = node.children.map((child) => missingLeaves(child, known, restarts));
+
+  if (node.type !== "or") {
+    return new Set(missing.flatMap((codes) => [...codes]));
+  }
+
+  // What an option under way still needs is never a restart.
+  return new Set(
+    node.children.flatMap((child, index) =>
+      collectCourseCodes(child).some((code) => code in known)
+        ? [...missing[index]!]
+        : [...missing[index]!].filter((code) => !restarts.has(code)),
+    ),
+  );
+}
+
+/** First-year courses that would start over something finished or under way. */
+function restartsIn(node: ReqNode | null, known: CompletedCourses): string[] {
+  if (node === null || !("children" in node)) {
+    return [];
+  }
+
+  const nested = node.children.flatMap((child) => restartsIn(child, known));
+  // Without sequences, a list that's met is just "any of these": having CHM135H1
+  // for "BIO120H1/ CHM135H1/ CHM136H1" doesn't make CHM136H1 a repeat.
+  const isAnyOf =
+    evaluateReq(node, known) === "met" && !node.children.some(({ type }) => type === "and");
+
+  if (node.type !== "or" || isAnyOf) {
+    return nested;
+  }
+
+  const options = node.children.map((child) => ({
+    codes: collectCourseCodes(child),
+    isMet: evaluateReq(child, known) === "met",
+  }));
+
+  return [...nested, ...otherStarts(options, (code) => code in known)];
+}
+
+/**
+ * First-year courses in the options next to the one taken: with MAT135H1 done,
+ * "(MAT135H1, MAT136H1)/ MAT137Y1" leaves MAT136H1 to take, not a second
+ * calculus. With MAT137Y1 done as well, it leaves nothing.
+ */
+function otherStarts(
+  options: ReadonlyArray<{ codes: readonly string[]; isMet: boolean }>,
+  isTaken: (code: string) => boolean,
+): string[] {
+  return options
+    .flatMap(({ codes }) => codes)
+    .filter((code) => {
+      const started = options.filter(({ codes }) =>
+        codes.some((other) => isTaken(other) && courseSubject(other) === courseSubject(code)),
+      );
+      const finished = started.filter(({ isMet }) => isMet);
+      const current = finished.length > 0 ? finished : started;
+
+      return (
+        courseLevel(code) === 100 &&
+        current.length > 0 &&
+        !current.some(({ codes }) => codes.includes(code))
+      );
+    });
 }
 
 /** Every course a requirement names, and whether nothing else could replace it. */
@@ -819,6 +900,28 @@ function isRegularCourse(
 }
 
 /**
+ * Items that stand in for each other. Single courses in a credit list can be
+ * taken together, but a sequence such as the one in "1.0 credit from (MAT135H1,
+ * MAT136H1)/ (MAT148H1, MAT149H1)/ MAT137Y1" is a route of its own.
+ */
+function alternativesIn(req: ProgramReq): ProgramReq[][] {
+  if (req.kind === "oneOf") {
+    return [req.items];
+  }
+
+  if (req.kind !== "chooseCredits") {
+    return [];
+  }
+
+  const sequences = req.from.filter((item) => item.kind === "allOf");
+  const others = req.from.filter((item) => item.kind !== "allOf");
+
+  return others.length === 0 || sequences.length === 0
+    ? [sequences]
+    : others.map((item) => [item, ...sequences]);
+}
+
+/**
  * First-year courses that repeat one already taken: once MAT137Y1 has settled
  * "MAT133Y1 / MAT137Y1", MAT133Y1 is no use elsewhere either, even though the
  * calendar doesn't list the two as exclusions.
@@ -830,31 +933,19 @@ function redundantCourses(
   const redundant = new Set<string>();
 
   const visit = (req: ProgramReq): void => {
-    if (req.kind === "allOf") {
+    for (const items of alternativesIn(req)) {
+      const options = items.map((item) => ({
+        codes: [...namedCourses(item).keys()],
+        isMet: evaluateRequirement(item, taken) === "met",
+      }));
+
+      otherStarts(options, (code) => taken.has(code)).forEach((code) => redundant.add(code));
+    }
+
+    if (req.kind === "allOf" || req.kind === "oneOf") {
       req.items.forEach(visit);
     } else if (req.kind === "chooseCredits") {
       req.from.forEach(visit);
-    } else if (req.kind === "oneOf") {
-      const isMet = evaluateRequirement(req, taken) === "met";
-      const branches = req.items.map((item) => [...namedCourses(item).keys()]);
-      const started = branches.filter((codes) => codes.some((code) => taken.has(code)));
-      const subjects = new Set(
-        started.flat().filter((code) => taken.has(code)).map(courseSubject),
-      );
-      // A half-finished alternative still needs the rest of its own courses.
-      const needed = new Set(isMet ? [] : started.flat());
-
-      for (const code of branches.flat()) {
-        if (
-          courseLevel(code) === 100 &&
-          subjects.has(courseSubject(code)) &&
-          !needed.has(code)
-        ) {
-          redundant.add(code);
-        }
-      }
-
-      req.items.forEach(visit);
     }
   };
 

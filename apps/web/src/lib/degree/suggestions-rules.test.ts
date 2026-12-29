@@ -145,6 +145,119 @@ describe("offerings the student can really take", () => {
   });
 });
 
+describe("one calculus start", () => {
+  const CALCULUS =
+    "MAT133Y1/ (MAT130H1/ MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1";
+  const calculus = [
+    course("MAT130H1", "F"),
+    course("MAT133Y1", "Y"),
+    course("MAT136H1", "F", { prereq: "MAT130H1/ MAT135H1" }),
+    course("MAT137Y1", "Y"),
+    course("MAT148H1", "F"),
+    course("MAT149H1", "F", { prereq: "MAT148H1" }),
+    course("MAT158H1", "F"),
+    course("MAT159H1", "F", { prereq: "MAT158H1" }),
+  ];
+  const starts = ["MAT130H1", "MAT133Y1", "MAT137Y1", "MAT148H1", "MAT158H1"];
+  const math = (picked: string[]) => picked.filter((code) => code.startsWith("MAT1"));
+
+  it("suggests one way into a prerequisite, with the others as alternatives", () => {
+    // ASFOC1689D needs MAT235H1 and nothing else from first-year calculus.
+    const courses = [...calculus, course("MAT235H1", "S", { prereq: CALCULUS })];
+    const picks = suggest(courses, "<p>1. MAT235H1</p>");
+    const [start] = picks;
+
+    expect(math(picks.map(({ code }) => code))).toHaveLength(1);
+    expect([start!.code, ...start!.alternatives.map(({ code }) => code)].sort()).toEqual(starts);
+  });
+
+  it("carries on with the sequence a student has started", () => {
+    const courses = [...calculus, course("MAT235H1", "S", { prereq: CALCULUS })];
+    const next = (...done: string[]) =>
+      math(codes(courses, `<p>1. ${CALCULUS}</p><p>2. MAT235H1</p>`, { done }));
+
+    expect(next("MAT148H1")).toEqual(["MAT149H1"]);
+    expect(next("MAT130H1")).toEqual(["MAT136H1"]);
+    // Nothing is left of it for a student who moved to another calculus.
+    expect(next("MAT130H1", "MAT137Y1")).toEqual([]);
+    expect(math(codes(courses, "<p>1. MAT235H1</p>", { done: ["MAT148H1"] }))).toEqual(["MAT149H1"]);
+  });
+
+  it("learns from one prerequisite that another's options are the same thing", () => {
+    // Economics Specialist (ASSPE1478). ECO326H1 names only the second half of a sequence.
+    const courses = [
+      ...calculus,
+      course("ECO208Y1", "Y", { prereq: CALCULUS }),
+      course("ECO326H1", "S", { prereq: "MAT133Y1/ MAT136H1/ MAT137Y1/ MAT157Y1" }),
+    ];
+    const needs = "<p>1. ECO208Y1</p><p>2. ECO326H1</p>";
+
+    expect(math(codes(courses, needs, { done: ["MAT148H1"] }))).toEqual(["MAT149H1"]);
+    expect(math(codes(courses, needs, { done: ["MAT130H1"] }))).toEqual(["MAT136H1"]);
+    expect(math(codes(courses, needs, { done: ["MAT148H1", "MAT149H1"] }))).toEqual([]);
+  });
+
+  it("does not take one of several accepted courses for a repeat of the next", () => {
+    // ENV346H1 takes any of these first-year sciences. CHM217H1 needs both halves.
+    const courses = [
+      course("CHM136H1", "F"),
+      course("ENV346H1", "S", { prereq: "BIO120H1/ CHM135H1/ CHM136H1/ PHY131H1" }),
+      course("CHM217H1", "S", { prereq: "CHM136H1/ CHM139H1" }),
+    ];
+
+    const needs = "<p>1. ENV346H1, CHM217H1, HMB265H1</p>";
+    const genetics = (prereq: string) => course("HMB265H1", "S", { prereq });
+
+    expect(codes(courses, needs, { done: ["CHM135H1"] })).toContain("CHM136H1");
+    // Nor when another option met a list that has a sequence in it.
+    expect(
+      codes([...courses, genetics("BIO120H1/ (CHM135H1, CHM136H1)")], needs, {
+        done: ["BIO120H1", "CHM135H1"],
+      }),
+    ).toContain("CHM136H1");
+  });
+
+  it("treats the sequences in a credit list as alternatives, but not its single courses", () => {
+    // Statistics Major (ASMAJ2289).
+    const courses = [
+      ...calculus,
+      ...["STA130H1", "CSC108H1", "CSC148H1"].map((code) => course(code, "F")),
+    ];
+    const picked = codes(
+      courses,
+      `<p>1. 2.0 to 2.5 credits from STA130H1, CSC108H1/ CSC148H1, (MAT130H1/ MAT135H1, MAT136H1)/
+        (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1.</p>`,
+      { done: ["MAT130H1"] },
+    );
+
+    expect(math(picked)).toEqual(["MAT136H1"]);
+    expect(picked).toEqual(expect.arrayContaining(["STA130H1", "CSC108H1", "CSC148H1"]));
+  });
+
+  it("still suggests another calculus when a course or the program insists on it", () => {
+    // STA257H1 wants proofs, which (MAT130H1, MAT136H1) does not give.
+    const statistics = course("STA257H1", "S", {
+      prereq: "(MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/ MAT157Y1",
+    });
+    expect(
+      math(codes([...calculus, statistics], "<p>1. STA257H1</p>", { done: ["MAT130H1", "MAT136H1"] })),
+    ).toHaveLength(1);
+
+    // Mathematics and Physics Specialist (ASSPE0397) asks for this sequence itself.
+    const courses = [
+      ...calculus,
+      course("PHY224H1", "S", { prereq: CALCULUS }),
+      course("MAT257Y1", "Y", { prereq: "(MAT158H1, MAT159H1)/ MAT157Y1" }),
+    ];
+    const pick = suggest(
+      courses,
+      "<p>1. Analysis: (MAT158H1, MAT159H1)/ MAT157Y1, MAT257Y1</p><p>2. PHY224H1</p>",
+      { done: ["MAT148H1"] },
+    ).find(({ code }) => code === "MAT158H1");
+    expect(pick!.leadsTo).toContain("MAT257Y1");
+  });
+});
+
 describe("a full-time winter", () => {
   // After the Certificate in Black Canadian Studies (ASCER0828), where the fall
   // fills up with full-year courses.
