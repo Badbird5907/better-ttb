@@ -2978,25 +2978,40 @@ function isBetter(claim: Claim, than: Claim): boolean {
 }
 
 /**
+ * What a trade between clauses is for: finishing one while the others lose
+ * nothing, finishing one with a course an unfinished clause holds, or getting
+ * one further.
+ */
+type Trade = "finish" | "finishAtCost" | "advance";
+
+/**
  * Whether a clause may trade `before` for `after`. When that finishes another
  * clause, one that stays finished may do so with fewer credits: a Y course where
  * an H course is enough.
  */
-function canTrade(before: Claim, after: Claim, finishes: boolean): boolean {
-  return finishes && rankOf(before) > 0
-    ? rankOf(after) >= rankOf(before)
-    : !isBetter(before, after);
+function canTrade(before: Claim, after: Claim, trade: Trade): boolean {
+  if (trade !== "advance" && rankOf(before) > 0) return rankOf(after) >= rankOf(before);
+  return trade === "finishAtCost" || !isBetter(before, after);
+}
+
+/** Credits that the open clauses, taken together, gain or lose by a trade. */
+function openCreditsGained(changes: readonly (readonly [before: Claim, after: Claim])[]): number {
+  return round2(changes.reduce((sum, [before, after]) =>
+    rankOf(before) > 0 && rankOf(after) >= rankOf(before) && after.earned < before.earned
+      ? sum
+      : sum + after.earned - before.earned, 0));
 }
 
 /**
  * Decides which clause each completed course counts towards. Clauses are served
  * in the order given and each gets as much as it can. When a course it needs is
  * already taken, the clause holding it hands it over if another course would do
- * as well there, which may in turn free that one from a third clause.
+ * as well there, which may in turn free that one from a third clause. A clause
+ * that stays open gives a course up without a replacement when that finishes the
+ * other one and no credits are lost.
  *
- * An earlier clause never becomes less complete for a later one, so taking one
- * more course doesn't undo a requirement that was met. And a set of courses that
- * can meet every clause does, whatever order the calendar lists the clauses in.
+ * A finished clause never becomes less complete for another one. One more course
+ * can still change which clauses are finished, when that earns more credits.
  */
 function allocateCourses(
   entries: readonly Entry[],
@@ -3038,10 +3053,10 @@ function allocateCourses(
   };
 
   /** Finds the shortest chain of handovers that finishes `entry` or gets it further. */
-  const improve = (entry: Entry, finishes: boolean): boolean => {
+  const improve = (entry: Entry, trade: Trade): boolean => {
     const current = claims.get(entry)!;
     const isGain = (claim: Claim): boolean =>
-      finishes ? rankOf(claim) > rankOf(current) : isBetter(claim, current);
+      trade === "advance" ? isBetter(claim, current) : rankOf(claim) > rankOf(current);
     const wantedBy = new Map<string, string | null>();
     const queue: string[] = [];
     for (const code of wanted.get(entry)!) {
@@ -3056,14 +3071,14 @@ function allocateCourses(
       if (!holder || others.length > 0) continue;
       const claim = claims.get(holder)!;
       const kept = claim.claimed.filter((other) => other !== code);
-      if (canTrade(claim, claimFree(holder, kept, code), finishes)) {
-        if (handOver(entry, code, wantedBy, finishes)) return true;
+      if (canTrade(claim, claimFree(holder, kept, code), trade)) {
+        if (handOver(entry, code, wantedBy, trade)) return true;
         continue;
       }
       for (const next of wanted.get(holder)!) {
         if (wantedBy.has(next) || isOpenTo(holder, next)) continue;
         if (holders.get(next)!.includes(entry)) continue;
-        if (canTrade(claim, claimFree(holder, [...kept, next], code), finishes)) {
+        if (canTrade(claim, claimFree(holder, [...kept, next], code), trade)) {
           wantedBy.set(next, code);
           queue.push(next);
         }
@@ -3076,23 +3091,26 @@ function allocateCourses(
     entry: Entry,
     last: string,
     wantedBy: ReadonlyMap<string, string | null>,
-    finishes: boolean,
+    trade: Trade,
   ): boolean => {
     const before = { claims: new Map(claims), holders: new Map(holders) };
     const undo = (): false => {
       ({ claims, holders } = before);
       return false;
     };
+    const changes: [Claim, Claim][] = [];
     for (let code: string | null = last; code !== null; code = wantedBy.get(code) ?? null) {
       const holder = holders.get(code)![0]!;
       const claim = claims.get(holder)!;
       const next = claimFree(holder, claim.claimed.filter((other) => other !== code), code);
-      if (!canTrade(claim, next, finishes)) return undo();
+      if (!canTrade(claim, next, trade)) return undo();
+      changes.push([claim, next]);
       hold(holder, next);
     }
     const current = claims.get(entry)!;
     const next = claimFree(entry, current.claimed);
-    if (finishes ? rankOf(next) <= rankOf(current) : !isBetter(next, current)) return undo();
+    if (trade === "advance" ? !isBetter(next, current) : rankOf(next) <= rankOf(current)) return undo();
+    if (trade === "finishAtCost" && openCreditsGained([...changes, [current, next]]) < 0) return undo();
     hold(entry, next);
     return true;
   };
@@ -3105,7 +3123,7 @@ function allocateCourses(
       hold(entry, claimFree(entry));
       while (
         isBetter(most.get(entry)!, claims.get(entry)!) &&
-        (improve(entry, true) || improve(entry, false))
+        (improve(entry, "finish") || improve(entry, "finishAtCost") || improve(entry, "advance"))
       );
     }
     return claims;
@@ -3118,9 +3136,11 @@ function allocateCourses(
     const rank = rankOf(best.get(entry)!);
     if (rankOf(most.get(entry)!) <= rank) continue;
     const retry = serve([entry, ...entries.filter((other) => other !== entry)]);
+    const changes = entries.map((other) => [best.get(other)!, retry.get(other)!] as const);
     if (
       rankOf(retry.get(entry)!) > rank &&
-      entries.every((other) => canTrade(best.get(other)!, retry.get(other)!, true))
+      changes.every(([before, after]) => canTrade(before, after, "finishAtCost")) &&
+      openCreditsGained(changes) >= 0
     ) {
       best = retry;
     }

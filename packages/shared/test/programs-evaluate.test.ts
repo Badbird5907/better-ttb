@@ -327,6 +327,25 @@ describe("which clause a course counts towards", () => {
     expect(statuses).toEqual(["unmet", "met", "unmet"]);
   });
 
+  it("takes a course from an unfinished clause to finish another", () => {
+    const { rows } = evaluate(program(2.5, ...sustainability), "ENV463H1");
+    expect(rows[1]).toMatchObject({ status: "unmet", matchedCourses: [] });
+    expect(rows[2]).toMatchObject({ status: "met", matchedCourses: ["ENV463H1"] });
+  });
+
+  it("leaves a course where it is when moving it would cost credits", () => {
+    const { statuses, earnedCredits } = evaluate(
+      program(
+        null,
+        clause("AAA101Y1, AAA102H1", all("AAA101Y1", "AAA102H1"), 1.5),
+        clause("0.5 credit from: AAA101Y1, AAA103H1", choose(0.5, "AAA101Y1", "AAA103H1"), 0.5),
+      ),
+      "AAA101Y1",
+    );
+    expect(statuses).toEqual(["partial", "unmet"]);
+    expect(earnedCredits).toBe(1);
+  });
+
   it("passes courses along a chain of clauses", () => {
     const chain = program(
       null,
@@ -551,12 +570,16 @@ describe("any transcript", () => {
     }
   });
 
-  it("never meets fewer requirements after one more course", () => {
+  it("never leaves the student worse off after one more course", () => {
     for (const transcript of transcripts) {
       const before = evaluate(mixed, transcript.join(" "));
       const extra = codes.find((code) => !transcript.includes(code))!;
       const after = evaluate(mixed, [...transcript, extra].join(" "));
-      expect(after.metClauses).toBeGreaterThanOrEqual(before.metClauses);
+      // Fewer finished clauses are fine only for more credits, and the reverse.
+      const met = after.metClauses - before.metClauses;
+      const credits = after.earnedCredits - before.earnedCredits;
+      expect(met >= 0 || credits > 0).toBe(true);
+      expect(credits >= 0 || met > 0).toBe(true);
     }
   });
 
