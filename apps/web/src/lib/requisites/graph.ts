@@ -121,9 +121,9 @@ export function buildRequisiteGraph(
     node.offerings = offerings;
     node.inCatalog = true;
     node.requisites = {
-      prereq: parseRequisite(info?.prerequisitesText),
-      coreq: parseRequisite(info?.corequisitesText),
-      recprep: parseRequisite(info?.recommendedPreparation),
+      prereq: parseRequisite(info?.prerequisitesText, { courseCode: code, kind: "prereq" }),
+      coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
+      recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };
     node.exclusions = extractCourseCodes(info?.exclusionsText);
   }
@@ -229,32 +229,16 @@ export function collectCourseLeaves(
 /**
  * Course dependencies used for edges. For confident parses we use the AST
  * course leaves (carrying minGrade). When confidence is "none" we fall back to
- * the flat `courseCodes` scan for better recall.
+ * every code outside the notes for better recall.
  */
 function edgeDependencies(
   parsed: ParsedRequisite,
 ): Array<{ code: string; minGrade?: number }> {
   if (parsed.confidence === "none") {
-    return collectPrimaryCodes(parsed).map((code) => ({ code }));
+    return parsed.ruleCodes.map((code) => ({ code }));
   }
 
   return collectCourseLeaves(parsed.root);
-}
-
-/**
- * Codes referenced by the primary requirement only (excludes note-only codes),
- * used as an edge fallback for unparseable prose.
- */
-function collectPrimaryCodes(parsed: ParsedRequisite): string[] {
-  const noteCodes = new Set<string>();
-
-  for (const note of parsed.notes) {
-    for (const match of note.matchAll(/[A-Z]{3,4}\d{2,3}[HY]\d/g)) {
-      noteCodes.add(match[0]);
-    }
-  }
-
-  return parsed.courseCodes.filter((code) => !noteCodes.has(code));
 }
 
 function pushEdge(
