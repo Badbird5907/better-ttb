@@ -3882,16 +3882,18 @@ export function parseCompletionRequirements(
         index = String(block.ordinal);
       }
 
+      const counted = index !== null && !noteList && text.match(/^[Oo]ne ([A-Z]{3}) (\d00)-level course\.?$/);
       const note = noteList ? classifyNote(text, courses.length > 0) : null;
       const overview = OVERVIEW_LEAD_RE.test(text) && !/^[\d.]+ credits? are required\.?$/i.test(text) && courses.every(isRepeated) && blocks.length > 1 &&
         sections.every((section) => section.clauses.every((clause) => clause.advisory));
       const manual = levelMinimum || overview || note === "manual";
       const advisory =
         !currentText || referenceSection || block.list === "alpha" ||
-        (!manual && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
+        (!manual && !counted && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
 
       const req: ProgramReq | null = advisory
         ? null
+        : counted ? { kind: "pool", credits: 0.5, subject: counted[1]!, levels: [Number(counted[2])], description: text }
         : manual ? { kind: "text", text } : reparseClause(text);
 
       bulletCount = 0;
@@ -4019,6 +4021,7 @@ export function parseCompletionRequirements(
   }
   resolveTables(clauses, tableRows);
   resolveReferences(clauses);
+  for (const section of sections) resolveCategoryLists(section.clauses);
   markPrintedLists(sections);
   linkCourseLists(clauses);
   for (const clause of clauses) {
@@ -4495,6 +4498,14 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
     /\b(?:from|in|of|the|across)\b.*\b(?:groups?|lists?|clusters?)\b/i.test(c.text),
   );
   for (const [i, heading] of clauses.entries()) {
+    // Archives sometimes end one list with the next cluster's heading.
+    const cluster = heading.text.match(/(?:^|[HY]\d )Group \d \((Cluster [A-Z])\)$/);
+    const next = clauses[i + 1];
+    if (cluster && next && !next.index && LIST_RE.test(next.text) && !STATES_AMOUNT_RE.test(next.text) &&
+        !/\b(?:must|approval|permission|except|excluding)\b/i.test(next.text)) {
+      lists.set(cluster[1]!.toLowerCase(), new Set(next.courses));
+      markAsList(next);
+    }
     linkPairedGroups(clauses, i);
     // Optional concentrations describe what a combination of earlier
     // electives earns. The next numbered requirement ends that appendix.
@@ -4570,6 +4581,47 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
       credits: clause.credits,
       from: codes.map((code) => ({ kind: "course", code })),
     };
+  }
+}
+
+/** Archived lists can start in the last sentence of the rule, or continue
+ * under separate subject headings. Only the parent states a credit target. */
+function resolveCategoryLists(clauses: ProgramClause[]): void {
+  for (const [i, clause] of clauses.entries()) {
+    if (/^Group [A-Z] \([A-Za-z ]+\) [Cc]ourses$/.test(clause.text)) {
+      for (const row of clauses.slice(i + 1)) {
+        if (row.index || GROUP_HEADING_RE.test(row.text) || STATES_AMOUNT_RE.test(row.text) || RULE_WORDS_RE.test(row.text)) break;
+        if (row.courses.length && !LIST_RE.test(row.text) && !ADVICE_RE.test(row.text)) markAsList(row);
+      }
+    }
+    if (clause.advisory) continue;
+    const text = normalizeCreditUnits(clause.text);
+    const writing = text.match(/^([\d.]+) credits? from the following courses not already used to fulfill requirement \d+\. (Courses outside these lists, .+)$/i);
+    const electives = text.match(/^([\d.]+) (?:additional )?(?:credits?|FCEs?) from the [a-z ]+ courses, with at least ([\d.]+) credits? from (?:the following )?courses with an? ([A-Z/]+) designator\. Students can choose courses from all (?:four |course )?groups\./i);
+    if (!writing && !electives) continue;
+    const codes = [...clause.courses];
+    for (const row of clauses.slice(i + 1)) {
+      if (row.index || /^notes?\b/i.test(row.text) || RULE_WORDS_RE.test(row.text)) break;
+      if (!row.courses.length && row.advisory) continue;
+      if (!row.courses.length || !/^[\s,/.;]*$/.test(row.text.replace(/^[A-Za-z ,&-]+:\s*/, "").replace(COURSE_CODE_GLOBAL, ""))) break;
+      codes.push(...row.courses);
+      markAsList(row);
+    }
+    if (!codes.length) continue;
+    const amount = Number((writing ?? electives)![1]);
+    if (writing) {
+      const choice = listedCredits(amount, codes);
+      choice.from.push({ kind: "text", text: writing[2]! });
+      clause.req = choice;
+    } else if (electives) {
+      const subjects = electives[3]!.split("/");
+      const minimum = Number(electives[2]);
+      const required = codes.filter((code) => subjects.includes(courseSubject(code)!));
+      if (!required.length || minimum >= amount) continue;
+      clause.req = combine("allOf", [listedCredits(minimum, required), listedCredits(amount - minimum, codes)]);
+    }
+    clause.courses = [...new Set(codes)];
+    clause.credits = amount;
   }
 }
 
@@ -4785,16 +4837,32 @@ function groupKeys(names: string): string[] {
   return keys;
 }
 
+/** Read a heading glued to the preceding rule or list as a separate definition
+ * without splitting the student's saved row. */
+function groupDefinitions(clause: ProgramClause, rules: Map<ProgramClause, string>): ProgramClause[] {
+  const parts = clause.text.split(/ (?=Group [A-Z0-9]: )/);
+  if (parts.length === 1) return [clause];
+  const prefix = parts[0]!;
+  if (!clause.advisory && !/^[\d.]+ credits? from Group \w(?: or \w| or [A-Z]{3}\d{3}[HY]\d(?:, or [A-Z]{3}\d{3}[HY]\d)*)?$/.test(prefix)) return [clause];
+  if (!clause.advisory) rules.set(clause, prefix);
+  return parts.map((text) => {
+    const courses = extractCourseCodes(text);
+    const part = { ...clause, text, courses, advisory: true };
+    if (GROUP_HEADING_RE.test(text) && courses.length) recordList(part, null);
+    return part;
+  });
+}
+
 /** The lists under each "Group A" heading, or null when the group cannot be used:
  * part of it is conditional, or the page has two lists of that name. */
-function namedLists(clauses: ProgramClause[]): Map<string, NamedList | null> {
+function namedLists(clauses: ProgramClause[], rules: Map<ProgramClause, string>): Map<string, NamedList | null> {
   const lists = new Map<string, NamedList | null>();
   let current: NamedList | null = null;
   let key = "";
   // "Group B: A, B" ends with its paragraph, unless the next one goes on with a
   // course. Below "Group B" on its own, each paragraph can have a title.
   let isTitled = true;
-  for (const clause of clauses) {
+  for (const clause of clauses.flatMap((row) => groupDefinitions(row, rules))) {
     const heading = clause.advisory ? clause.text.match(GROUP_HEADING_RE) : null;
     if (heading) {
       key = groupKeys(heading[1]!)[0]!;
@@ -4870,6 +4938,22 @@ function parseListRule(
     new RegExp(`([\\d.]+ (?:additional )?credits?) from each of (${GROUPS_SOURCE})${GROUPS_TAIL_SOURCE}`, "g"),
     (_, amount: string, names: string) => groupKeys(names).map((key) => `${amount} from ${groupName(key)}`).join("; "),
   );
+  const each = plain.match(/^([\d.]+) credits? (?:\(FCEs\) )?from (Group [A-Z] and [A-Z]) courses, with at least (one|[\d.]+) (?:FCE|credits?) from each group\.?$/i);
+  if (each) {
+    const amount = each[3] === "one" ? 1 : Number(each[3]);
+    const groups = groupKeys(each[2]!).map((key) => lists.get(key));
+    if (amount * groups.length !== Number(each[1]) || groups.some((group) => !group?.codes.length)) return null;
+    return { kind: "allOf", items: groups.map((group) => listedCredits(amount, group!.codes)) };
+  }
+  // A slash before a group continues the same list of alternatives.
+  const slash = plain.match(/^([\d.]+ credits? from )([A-Z]{3}\d{3}[HY]\d(?:\s*\/\s*[A-Z]{3}\d{3}[HY]\d)*)\s*\/\s*(Group \w)$/);
+  if (slash) plain = `${slash[1]}${slash[3]}, ${extractCourseCodes(slash[2]!).join(", ")}`;
+  const methods = plain.match(/^([A-Z]{3}\d{3}[HY]\d) OR ([\d.]+) credits? in a [a-z ]+ methods course from (Group \w) to fulfill .+$/);
+  if (methods) {
+    const group = lists.get(methods[3]!.toLowerCase());
+    if (!group?.codes.length || !/method/i.test(group.title)) return null;
+    return combine("oneOf", [{ kind: "course", code: methods[1]! }, listedCredits(Number(methods[2]), group.codes)]);
+  }
   if (SPREAD_OVER_GROUPS_RE.test(plain)) return null;
   const ways = /^[\d.]+ /.test(plain) ? plain.split(/,? (?:or|OR) (?=(?:additional )?[\d.]+ (?:additional )?credits?\b)/) : [];
   if (ways.length > 1) {
@@ -4974,6 +5058,43 @@ function includePreviousList(clause: ProgramClause, previous?: ProgramClause): v
   clause.courses = [...new Set([...previous.courses, ...clause.courses])];
 }
 
+function listedCredits(credits: number, codes: string[]): Extract<ProgramReq, { kind: "chooseCredits" }> {
+  return { kind: "chooseCredits", credits, from: [...new Set(codes)].map((code) => ({ kind: "course", code })) };
+}
+
+/** A minimum from a named list belongs inside the subject credits at the
+ * end of a rule. Take it first, leaving only the balance to the open pool. */
+function namedMinimum(
+  clause: ProgramClause, lists: ReadonlyMap<string, NamedList | null>, clauses: ProgramClause[],
+): ProgramReq | null {
+  if (clause.req?.kind !== "allOf") return null;
+  const text = dropRecommended(clause.text);
+  const group = text.match(/, at least ([\d.]+) credits? of which must be from Course (Group \w)\s*[-–]\s*(.+?)\s*$/);
+  const title = text.match(/, to include ([\d.]+) credits? from ([A-Za-z ]+) courses at the (\d00)\+ level, at least ([\d.]+) credits? of which must be from \2 courses at the (\d00) level$/);
+  if (!group && !title) return null;
+  const items = clause.req.items;
+  const index = items.map((item) => item.kind).lastIndexOf("pool");
+  const pool = items[index];
+  if (pool?.kind !== "pool" || !pool.credits || !pool.subject ||
+      !items.slice(index + 1).every((item) => item.kind === "chooseCredits" && item.from.every((part) => part.kind === "text"))) return null;
+  let codes: string[] = [];
+  if (group) {
+    const list = lists.get(group[2]!.toLowerCase());
+    if (!list || list.title !== group[3]) return null;
+    codes = list.codes;
+  } else if (title) {
+    const rows = clauses.filter((row) => !row.index && row.text.split(":")[0]?.trim() === title[2]);
+    if (rows.length !== 1 || RULE_WORDS_RE.test(rows[0]!.text) || STATES_AMOUNT_RE.test(rows[0]!.text)) return null;
+    if (!rows[0]!.advisory) markAsList(rows[0]!);
+    codes = (courseLists.get(rows[0]!)?.codes ?? []).filter((code) => (courseLevel(code) ?? 0) >= Number(title[3]));
+  }
+  const subset = listedCredits(Number((group ?? title)![1]), codes.filter((code) => poolAccepts(pool, code)));
+  if (!subset.from.length || subset.credits > pool.credits) return null;
+  if (title) subset.minimums = [{ level: Number(title[5]), exact: true, credits: Number(title[4]) }];
+  const rest = round2(pool.credits - subset.credits);
+  return combine("allOf", [...items.slice(0, index), subset, ...(rest ? [{ ...pool, credits: rest }] : [])]);
+}
+
 /** A second route may name a specific appendix, not every list below. */
 const LANGUAGE_LIST_RE = /, or (?:([\d.]+ credits?) )?at any level (?:of|in) an? [A-Za-z ]+ language \(see ([A-Za-z ]+ Courses) below\)\.?$/i;
 
@@ -4981,11 +5102,26 @@ const LANGUAGE_LIST_RE = /, or (?:([\d.]+ credits?) )?at any level (?:of|in) an?
  * list below" the courses of the lists they mean. */
 function linkCourseLists(clauses: ProgramClause[]): void {
   markNamedGroups(clauses);
-  const lists = namedLists(clauses);
+  const rules = new Map<ProgramClause, string>();
+  const lists = namedLists(clauses, rules);
   for (const [i, clause] of clauses.entries()) {
     includePreviousList(clause, clauses[i - 1]);
-    if (clause.advisory || !clause.req || isSettled(clause.req, clause.text) || definedGroup(clause)) continue;
-    let text = normalizeCreditUnits(clause.text).replace(/\s+(?=[,;:.)])|(?<=\()\s+/g, "").replace(/[\s:]+$/, "");
+    if (clause.advisory || !clause.req || definedGroup(clause)) continue;
+    const restricted = clause.req.kind === "pool" && clause.req.subject && clause.text.match(/ courses? from (Group \w)\.?$/);
+    if (restricted && clause.req.kind === "pool" && clause.req.credits) {
+      const pool = clause.req;
+      const codes = lists.get(restricted[1]!.toLowerCase())?.codes.filter((code) => poolAccepts(pool, code));
+      clause.req = codes?.length ? listedCredits(clause.req.credits, codes) : { kind: "text", text: clause.text };
+      if (codes) clause.courses = codes;
+      continue;
+    }
+    const prefix = rules.get(clause);
+    if (!prefix && isSettled(clause.req, clause.text)) continue;
+    if (prefix) {
+      clause.req = { kind: "text", text: prefix };
+      clause.courses = extractCourseCodes(prefix);
+    }
+    let text = normalizeCreditUnits(prefix ?? clause.text).replace(/\s+(?=[,;:.)])|(?<=\()\s+/g, "").replace(/[\s:]+$/, "");
     for (const [key, list] of lists) {
       // "Group G: Cross-Listed", "Group 2 (Value Theory)".
       const title = list?.title.replace(/ courses$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -5014,11 +5150,11 @@ function linkCourseLists(clauses: ProgramClause[]): void {
       };
       text = text.slice(0, language.index);
     }
-    const req = parseListRule(text, new Map(lists).set("list 0", below), clause.req);
+    const req = namedMinimum(clause, lists, clauses) ?? parseListRule(text, new Map(lists).set("list 0", below), clause.req);
     if (!req) continue;
     clause.req = languageRoute ? combine("oneOf", [req, languageRoute]) : req;
     clause.courses = [...new Set([...clause.courses, ...reqCodes(clause.req)])];
-    clause.credits = creditsForClause(clause.req, clause.text);
+    clause.credits = creditsForReq(clause.req) ?? creditsForClause(clause.req, prefix ?? clause.text);
   }
 }
 
