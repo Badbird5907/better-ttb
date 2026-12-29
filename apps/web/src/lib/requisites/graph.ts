@@ -129,7 +129,11 @@ export function buildRequisiteGraph(
     node.offerings = offerings;
     node.inCatalog = true;
     node.requisites = {
-      prereq: parseRequisite(info?.prerequisitesText, { courseCode: code, kind: "prereq" }),
+      prereq: parseRequisite(info?.prerequisitesText, {
+        courseCode: code,
+        kind: "prereq",
+        corequisitesText: info?.corequisitesText,
+      }),
       coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
       recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };

@@ -16,7 +16,7 @@ import {
 import { CODE } from "./codes";
 import { canEvaluateCredits, INCLUDING, rulesBeside, rulesUsingCredits } from "./credits";
 import { EQUIVALENT, withoutUnaskedCourses } from "./patterns";
-import { readStatements, type Statement } from "./statements";
+import { prerequisiteExemptions, readStatements, type Statement } from "./statements";
 import { completeCampusDigits, htmlToLines, regroupBrackets } from "./text";
 import { tokenize, type Token } from "./tokens";
 
@@ -26,7 +26,7 @@ export function parseRequisite(
   html: string | null | undefined,
   context: RequisiteContext = {},
 ): ParsedRequisite {
-  const key = [html ?? "\u0000__nullish__", context.kind, context.courseCode].join("\u0000");
+  const key = [html ?? "\u0000__nullish__", context.kind, context.courseCode, context.corequisitesText].join("\u0000");
   const cached = cache.get(key);
 
   if (cached) {
@@ -46,7 +46,11 @@ function computeParsedRequisite(
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
-    const statements = readStatements(lines, context.kind ?? "prereq");
+    const kind = context.kind ?? "prereq";
+    const statements = readStatements(lines, kind);
+    if (html && kind === "prereq" && context.corequisitesText) {
+      statements.push(...prerequisiteExemptions(context.corequisitesText));
+    }
     const hasMainRule = statements.some((statement) => statement.kind === "rule");
     const notes = statements.flatMap((statement) => noteText(statement, hasMainRule));
     const asked = statements.map((statement) => askedFor(statement, context.kind));
@@ -119,6 +123,10 @@ function combineStatements(statements: readonly Statement[]): ReqNode | null {
   for (const { text: grades } of of("grades")) root = applyGrades(root, parseRule(grades));
   for (const { code, after } of of("dropped")) if (root) root = dropCourse(root, code, after);
 
+  for (const note of [...of("concurrent"), ...of("substitute")]) {
+    if (root) root = applyCourseNote(root, note);
+  }
+
   const branches = of("branch");
   const others = of("otherwise");
   if (others.length > 0) {
@@ -168,6 +176,22 @@ function studentsIn(audience: string): string {
     .replace(/^if\s+enrolled/i, "students enrolled")
     .replace(/\s+only$/i, "")
     .replace(/^Students\b/, "students");
+}
+
+/** Apply a condition to the named course without changing the other routes. */
+function applyCourseNote(root: ReqNode, note: Extract<Statement, { kind: "concurrent" | "substitute" }>): ReqNode {
+  const options = parseRule(note.text);
+  return mapCourses(root, (course) => {
+    if (course.code !== note.code) return course;
+    if (note.kind === "concurrent") {
+      // The transcript can prove prior completion but cannot rule out concurrent enrolment.
+      const concurrent: ReqNode = { type: "text", text: `Enrol concurrently in ${note.text}` };
+      return { type: "and", children: [course, { type: "or", children: [options, concurrent] }] };
+    }
+    const audience: ReqNode = { type: "text", text: `Only for ${note.audience}` };
+    const replacement: ReqNode = { type: "and", children: [audience, parseRule(note.minimum), options] };
+    return { type: "or", children: [course, replacement] };
+  });
 }
 
 /** Puts stated grades on the courses already listed, and adds any that are not. */

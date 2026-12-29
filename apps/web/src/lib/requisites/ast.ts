@@ -48,6 +48,8 @@ export type RequisiteKind = "prereq" | "coreq" | "recprep";
 export interface RequisiteContext {
   /** Drops the course from its own requirement. */
   courseCode?: string | undefined;
+  /** Some courses put an explicit prerequisite exemption in the corequisite field. */
+  corequisitesText?: string | null | undefined;
   /** "Recommended" only states a rule in recommended preparation. */
   kind?: RequisiteKind | undefined;
 }

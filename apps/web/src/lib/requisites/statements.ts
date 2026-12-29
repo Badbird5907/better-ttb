@@ -1,7 +1,7 @@
 import type { RequisiteKind } from "./ast";
 import { CODE } from "./codes";
 import { matchGradePrefix, protectProse, startsRule } from "./patterns";
-import { LIST_END } from "./text";
+import { htmlToLines, LIST_END } from "./text";
 
 /**
  * Splits a requirement into statements and says what each one does, so advice,
@@ -20,6 +20,10 @@ export type Statement =
   | { kind: "otherwise"; text: string }
   /** An extra rule that only applies to `audience`. */
   | { kind: "onlyFor"; audience: string; text: string }
+  /** A course that triggers an additional concurrent enrolment requirement. */
+  | { kind: "concurrent"; code: string; text: string }
+  /** A replacement for one course, available only to the named students. */
+  | { kind: "substitute"; code: string; text: string; audience: string; minimum: string }
   /** Minimum grades for courses the rule already names. */
   | { kind: "grades"; text: string }
   /** Something everyone needs that the app cannot check. */
@@ -89,6 +93,9 @@ const CONDITION =
 const MORE_REQUIRED =
   /^(?:(?:further|possible\s+additional)\s+(?:[\w-]+\s+)?prerequisites|students\s+are\s+required\s+to)\b|\b(?:must|needs?\s+to)\s+(?:obtain|receive)\b|\bneeds?\s+to\b.*\bin\s+order\s+to\s+enrol\b/i;
 
+const PROHIBITION = /\bnot permitted to (?:take|enrol|register)\b/i;
+const CONDITIONAL_REQUIREMENT = /^in some years\b.*\bwill be required\b/i;
+
 const OR_START = /^or\b\s*/i;
 
 /** A verb after the courses means the sentence talks about them, not lists them. */
@@ -116,8 +123,10 @@ export function readStatements(lines: readonly string[], kind: RequisiteKind): S
     statements.push(...remarks.map((remark): Statement => ({ kind: "note", text: remark })));
     if (note) {
       statements.push({ kind: "note", text: note[2]!.replace(/\.\s*$/, "") });
-      const waysIn = splitSentences(note[2]!).filter((sentence) => ANOTHER_WAY_IN.test(sentence));
-      statements.push(...waysIn.map((sentence): Statement => ({ kind: "alternative", text: sentence })));
+      for (const sentence of splitSentences(note[2]!)) {
+        if (ANOTHER_WAY_IN.test(sentence)) statements.push({ kind: "alternative", text: sentence });
+        else statements.push(...courseNotes(sentence.replace(NOTE, "").trim()));
+      }
     }
   }
 
@@ -127,6 +136,46 @@ export function readStatements(lines: readonly string[], kind: RequisiteKind): S
         statement.kind === "branch" ? { kind: "rule", text: `${statement.label}: ${statement.text}` } : statement,
       )
     : statements;
+}
+
+/** A corequisite paragraph can explicitly waive another faculty's prerequisites. */
+export function prerequisiteExemptions(corequisites: string): Statement[] {
+  return htmlToLines(corequisites)
+    .flatMap(splitSentences)
+    .filter((text) => /\bpre-?requisite(?:s| requirements) do not apply to\b/i.test(text))
+    .map((text) => ({ kind: "alternative", text }));
+}
+
+const CONCURRENT = new RegExp(
+  `^students who have completed (${CODE}) must enrol in (.+?) concurrently with ${CODE},? if they have not already completed\\b`,
+  "i",
+);
+const SUBSTITUTIONS = /^(students enrolled in [\w -]+) who have completed (at least [\d.]+ credits?) may substitute (.+)$/i;
+const REPLACEMENT = new RegExp(`^(.+?) for (${CODE})(?: and |\\.?$)`, "i");
+
+/** Read conditions that modify a named course while leaving the original note visible. */
+function courseNotes(sentence: string): Statement[] {
+  const concurrent = sentence.match(CONCURRENT);
+  if (concurrent && isPlainList(concurrent[2]!)) {
+    return [{ kind: "concurrent", code: concurrent[1]!, text: concurrent[2]! }];
+  }
+
+  const substitutions = sentence.match(SUBSTITUTIONS);
+  if (!substitutions) return [];
+  const result: Statement[] = [];
+  for (let rest = substitutions[3]!; rest; ) {
+    const match = rest.match(REPLACEMENT);
+    if (!match || !isPlainList(match[1]!)) return [];
+    result.push({
+      kind: "substitute",
+      code: match[2]!,
+      text: match[1]!,
+      audience: substitutions[1]!,
+      minimum: substitutions[2]!,
+    });
+    rest = rest.slice(match[0].length);
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -327,7 +376,9 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
   if (startsRule(rule) && !talksAboutCourses(rule)) {
     return [{ kind: "rule", text: rule }];
   }
-  if (MORE_REQUIRED.test(text)) return [{ kind: "condition", text }];
+  if (MORE_REQUIRED.test(text) || PROHIBITION.test(text) || CONDITIONAL_REQUIREMENT.test(text)) {
+    return [{ kind: "condition", text }];
+  }
   if (ADVICE.test(text)) return [{ kind: "note", text }];
   return [{ kind: CONDITION.test(text) ? "condition" : "note", text }];
 }

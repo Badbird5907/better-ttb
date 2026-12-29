@@ -97,6 +97,14 @@ export function completeCampusDigits(text: string): string {
   });
 }
 
+// In "one of A, B and C", the last "and" closes a list of single courses.
+// A slash chain or a bracketed pair can be a separate requirement.
+const FINAL_CHOICE = new RegExp(
+  `(\\bone of(?: the following(?: courses)?)?:? ${CODE}(?:,\\s*${CODE})+),? and (${CODE})` +
+    "(?=\\s*(?:or equivalent\\b|[.;)\\]]|$))",
+  "gi",
+);
+
 /**
  * Rewrites bracket shorthand into the plain list form the parser reads:
  * alternatives in brackets, renamed courses, and a slash or bracket that the
@@ -104,7 +112,7 @@ export function completeCampusDigits(text: string): string {
  */
 export function regroupBrackets(text: string): string {
   return (
-    separateFullYear(groupNumberedOptions(text))
+    separateFullYear(groupNumberedOptions(text)).replace(FINAL_CHOICE, "$1, $2")
       // "LIN104H5 (formerly LIN208H5)": either code counts
       .replace(new RegExp(`\\(\\s*formerly\\s+(${CODE})\\s*\\)`, "gi"), "/ $1")
       // "4.0 ENG credits (including ENG202H1, ENG203H1)" also needs those two
