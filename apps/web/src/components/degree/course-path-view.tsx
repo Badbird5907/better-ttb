@@ -741,7 +741,7 @@ function creditPillLabel(
   completed: CompletedCourses,
   weights: CreditWeights,
 ): string {
-  const earned = creditProgress(node.raw, Object.keys(completed), weights, undefined, completed, node.campus)?.earned ?? null;
+  const earned = creditProgress(node, Object.keys(completed), weights, undefined, completed)?.earned ?? null;
   if (earned !== null && canEvaluateCredits(node) && !node.besides) return `${formatCredits(earned)} earned`;
   return status === "met" ? "Satisfied" : "Not met";
 }

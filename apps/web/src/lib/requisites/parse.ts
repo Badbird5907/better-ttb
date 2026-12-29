@@ -28,7 +28,8 @@ export function parseRequisite(
 ): ParsedRequisite {
   // Cache the resolved wording, never the first catalogue's guess for a short code.
   const resolved = html && resolveAbbreviations(html, context);
-  const prior = context.kind !== "prereq" && /\badditional\b/i.test(html ?? "") ? context.prerequisitesText : null;
+  const additional = context.kind !== "prereq" && /\badditional\b/i.test(html ?? "");
+  const prior = additional && context.prerequisitesText ? resolveAbbreviations(context.prerequisitesText, context) : null;
   const key = [
     resolved ?? "\u0000__nullish__", context.kind, context.courseCode, context.corequisitesText, prior, !!context.catalogue,
   ].join("\u0000");
@@ -65,7 +66,7 @@ function computeParsedRequisite(
     const ruleCodes = scanCourseCodes(withoutUnaskedCourses(asked.join(" "))).filter((code) => !dropped.includes(code));
     const requirement = combineStatements(statements);
     const own = context.courseCode ? withoutCourse(requirement, context.courseCode) : requirement;
-    const campuses = new Set(courseCodes.map((code) => code.at(-1)).filter((digit) => /[135]/.test(digit!)));
+    const campuses = new Set(courseCodes.filter((code) => /[135]$/.test(code)).map((code) => code.slice(-1)));
     const campus = context.courseCode?.at(-1) ?? (campuses.size === 1 ? campuses.values().next().value : undefined);
     const root = own && withRulesBeside(own, campus, [], prerequisite);
     // Notes that name courses but no rule may still hide one.
@@ -275,11 +276,13 @@ function withRulesBeside(
   }
   if (!isGroupNode(node)) return node;
 
-  const children = node.children.map((child) =>
+  // Sibling references are also evaluated when setting courses aside.
+  const others = node.children.map((child) => child.type === "credits" && campus ? { ...child, campus } : child);
+  const children = others.map((child) =>
     withRulesBeside(
       child,
       campus,
-      node.type === "and" ? [...siblings, ...node.children.filter((other) => other !== child)] : siblings,
+      node.type === "and" ? [...siblings, ...others.filter((other) => other !== child)] : siblings,
       prerequisite,
     ),
   );

@@ -138,6 +138,9 @@ function expandCreditUnits(text: string): string {
     .replace(/\bincluding (first[ -]year [a-z]+ and\/or [a-z]+)\.?$/i, "including one $1 course")
     .replace(/(\d+(?:\.\d+)? full credits? in [a-z ]+), one of which must be at the ([A-D]-level)/gi,
       "$1, including 1.0 credit at the $2")
+    // "0.5 credit in X and 0.5 credit in Y, one of which..." applies to either half.
+    .replace(/((0\.5 credit) in [a-z ]+ and \2 in [a-z ]+), one of which must be at the ([A-D]-level)/gi,
+      "$1; $2 at the $3")
     .replace(/selected from first-year course offerings in the sciences \((\d\.\d credit) must be a ([A-Z, or]+) course\)/g,
       "in first-year sciences, including $1 in $2");
 }

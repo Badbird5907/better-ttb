@@ -307,7 +307,9 @@ describe("the scope of a rule", () => {
   });
 
   it("POL395H1 reads the minimum inside third-year standing", () => {
-    const status = check("POL395H1", "Available to students in their third year of study (who have completed at least 9.0 credits)");
+    const raw = "Available to students in their third year of study (who have completed at least 9.0 credits)";
+    const status = check("POL395H1", raw);
+    expect(parseRequisite(raw).root).toMatchObject({ children: [{ type: "credits" }, { type: "text" }] });
     expect(status(full(8))).toBe("unmet");
     expect(status(full(9))).toBe("unknown");
   });
@@ -380,4 +382,24 @@ it("CSC300H1 stays in suggestions with a check for a possible transfer", () => {
   expect(pick("CSC108H5")?.check).toContain("0.5 credit in CSC");
   expect(pick("CSC108H1")?.check).toBeNull();
   expect(pick("ENG140Y1")).toBeUndefined();
+});
+
+it("MUZD81H3 averages all matching courses, including lower levels", () => {
+  const status = check("MUZD81H3", "A minimum overall average of B+ in MUZ/VPM courses, and at least 1.0 full credit in music at the C-level.");
+  expect(status("MUZC01H3:80 MUZC21H3:80 MUZA80H3:60")).toBe("unmet");
+  expect(status("MUZC01H3:80 MUZC21H3:74")).toBe("met");
+  expect(status("MUZC01H3:80 MUZC21H3")).toBe("unknown");
+});
+
+it("FRED14H3 requires a C-level half even when both literature fields need review", () => {
+  const status = check("FRED14H3", "FREB50H3 and [0.5 credit in Quebec literature and 0.5 credit in French literature, one of which must be at the C-level]");
+  expect(status("FREB50H3 FREB60H3")).toBe("unmet");
+  expect(status("FREB50H3 FREB60H3 FREC20H3")).toBe("unknown");
+});
+
+it("LINB98H3 reserves local courses for a second qualifying minimum", () => {
+  const status = check("LINB98H3", "0.5 credit at the B-level in LIN and 0.5 additional credit at the B-level in LIN");
+  expect(status("LINB18H3 LIN200H1")).toBe("unknown");
+  expect(status("LINB18H3 LINB20H3")).toBe("met");
+  expect(status("LINB18H3")).toBe("unmet");
 });

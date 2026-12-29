@@ -127,7 +127,7 @@ function listStatus(
     const left = Object.fromEntries(Object.entries(completed).filter(([code]) => !taken.includes(code)));
     return besides.every((rule) => {
       if (rule.type === "credits" && hasIncludedMinimum(rule)) {
-        return creditProgress(rule.raw, Object.keys(completed), weights, new Set(taken), completed, rule.campus)?.status === "met";
+        return creditProgress(rule, Object.keys(completed), weights, new Set(taken), completed)?.status === "met";
       }
       return evaluateReq(rule, left, weights) === "met";
     });
@@ -150,24 +150,26 @@ function coursesDone(node: ReqNode, completed: CompletedCourses): string[] {
 
 function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: CreditWeights): ReqStatus {
   const progress = (used?: ReadonlySet<string>) =>
-    creditProgress(node.raw, Object.keys(completed), weights, used, completed, node.campus, node.includedCodes)?.status ?? "unknown";
+    creditProgress(node, Object.keys(completed), weights, used, completed)?.status ?? "unknown";
   const status = progress();
   const additional = isAdditional(node);
   const besides = node.besides ?? [];
   if (status === "unmet" || besides.length === 0) return status === "met" && additional ? "unknown" : status;
 
-  const cost = (codes: readonly string[]) => creditsTowards(node.raw, codes, weights);
+  const cost = (codes: readonly string[]) => creditsTowards(node, codes, weights);
   const used = new Set(besides.flatMap((rule) => coursesUsed(rule, completed, cost)));
   const alone = progress(used);
   // Without "additional", the calendar does not say if a course counts for both.
   if (!additional) return alone === status ? status : "unknown";
   if (alone !== "met") return alone;
 
-  const total = besides.every(
-    (rule) => rule.type !== "credits" || coversBoth(rule.raw, node.raw, Object.keys(completed), weights),
-  );
-  // "10.0 credits, INS201Y1, plus 2.0 additional INS credits" may mean 10.0 or 12.0 in all.
-  return total ? "met" : besides.every(({ type }) => type === "credits") ? "unmet" : "unknown";
+  for (const rule of besides) {
+    if (rule.type !== "credits") continue;
+    const total = coversBoth(rule, node, completed, weights);
+    // "10.0 credits, INS201Y1, plus 2.0 additional INS credits" may mean 10.0 or 12.0 in all.
+    if (total !== "met") return besides.every(({ type }) => type === "credits") ? total : "unknown";
+  }
+  return "met";
 }
 
 /** The completed courses that `node` needs, taking met options first and then the lowest `cost`. */

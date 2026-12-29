@@ -32,12 +32,17 @@ export interface CreditAmount {
   /** Minimum for each course used to reach the amount. */
   minGrade?: number;
   minAverage?: number;
+  /** Average over all matching courses, with no printed credit threshold. */
+  overallAverage?: boolean;
   /** "With a B+ grade" does not say whether every course needs the mark. */
   gradeOrAverage?: boolean;
   /** Count courses individually, regardless of their credit weight. */
   countCourses?: boolean;
   /** Arts & Science breadth or UTM distribution, as published for a course. */
   categories?: string[];
+  sciences?: boolean;
+  /** UTSC uses letter levels, even for pools with no subject. */
+  letterLevel?: boolean;
   /** A field such as Engineering has no single subject prefix. */
   openSubjects?: boolean;
   fields?: { names: string[]; codes: string[] };
@@ -299,16 +304,28 @@ function matchCourseCount(text: string): CreditAmount | null {
   return limited && AMOUNT_END.test(text.slice(amount.length)) ? amount : null;
 }
 
+const OVERALL_AVERAGE = new RegExp(
+  `^(?:[Aa] )?minimum overall average of (B\\+|\\d{2,3}%) in (${SUBJECT_LIST}) courses\\b`,
+);
+
 /** Reads the amount of credit at the start of `text`. */
 export function matchCredits(text: string, nested = false): CreditAmount | null {
   const fromRange = matchCourseFromRange(text);
   if (fromRange) return fromRange;
 
+  const overall = text.match(OVERALL_AVERAGE);
+  if (overall && AMOUNT_END.test(text.slice(overall[0].length))) {
+    const length = overall[0].length;
+    return {
+      credits: 0, overallAverage: true, minAverage: overall[1] === "B+" ? 77 : Number.parseInt(overall[1]!, 10),
+      pool: { subjects: overall[2]!.match(/[A-Z]{3,4}/g)! }, additional: false, complete: true, length, unitEnd: length,
+    };
+  }
   const prefix = text.match(/^(?:minimum |at least )?(\d{2,3})% (over|in) (?=\d+\.\d+ credits?\b|\d+\.\d+ [A-Z]{3} credits?\b)/i);
   if (prefix) {
     const amount = matchCredits(text.slice(prefix[0].length), nested);
     if (!amount) return null;
-    if (prefix[2] === "over") amount.minAverage = Number(prefix[1]);
+    if (prefix[2]?.toLowerCase() === "over") amount.minAverage = Number(prefix[1]);
     else if (amount.credits === 0.5) amount.minGrade = Number(prefix[1]);
     else return null;
     amount.length += prefix[0].length;
@@ -344,6 +361,7 @@ function finishAmount(text: string, amount: CreditAmount): void {
   for (let read = readQualifier(text, amount); read > 0; read = readQualifier(text, amount)) {
     amount.length += read;
   }
+  if (/[A-D]\s*-?\s*[Ll]evel\b/.test(text.slice(0, amount.length))) amount.letterLevel = true;
   // A mark on a larger amount could be an average unless it says "each".
   const grade = text.slice(amount.length).match(COURSE_GRADE);
   if (grade && (grade[2] || amount.credits === 0.5)) {
@@ -353,7 +371,7 @@ function finishAmount(text: string, amount: CreditAmount): void {
   const average = text.slice(amount.length).match(/^ with (?:a combined average of at least (\d{2,3})%|(?:at least )?a B\+ (average|grade))(?=$|[.;,)\]]| and )/i);
   if (average) {
     amount.minAverage = average[1] ? Number(average[1]) : 77;
-    if (average[2] === "grade") amount.gradeOrAverage = true;
+    if (average[2]?.toLowerCase() === "grade") amount.gradeOrAverage = true;
     amount.length += average[0].length;
   }
   const rest = text.slice(amount.length);
@@ -431,14 +449,15 @@ function readQualifier(text: string, amount: CreditAmount): number {
     return qualification[0].length;
   }
   if (amount.pool.subjects && /^, or other /i.test(rest)) {
-    const other = rest.slice(11).match(DISTRIBUTION);
+    const other = rest.slice(", or other ".length).match(DISTRIBUTION);
     if (other) {
       amount.openSubjects = true;
-      return 11 + other[0].length;
+      return ", or other ".length + other[0].length;
     }
   }
   const sciences = rest.match(/^ sciences\b/i);
   if (sciences && amount.pool.levels?.[0] === 100) {
+    amount.sciences = true;
     amount.categories = ["BR=4", "BR=5"];
     return sciences[0].length;
   }
@@ -739,7 +758,7 @@ export function withSubjectsOf(total: string, raw: string): string {
  */
 export function rulesUsingCredits(node: CreditsNode, siblings: readonly ReqNode[]): ReqNode[] {
   const amounts = creditRule(node.raw)?.amounts;
-  if (!amounts || node.includes) return [];
+  if (!amounts || node.includes || amounts[0]?.overallAverage) return [];
   if (amounts[0]!.additional) return rulesBeside(siblings);
 
   const limited = amounts.filter((amount) => !countsEveryCourse(amount));
@@ -759,22 +778,29 @@ function countsEveryCourse({ pool, additional }: CreditAmount): boolean {
   return !additional && !pool.subjects && !pool.levels && pool.minLevel === undefined && !pool.between;
 }
 
-/** What `codes` are worth to the most limited part of an amount, such as the VCC credit in "13.0 credits including 1.0 VCC credit". */
-export function creditsTowards(raw: string, codes: readonly string[], weights?: CreditWeights): number {
-  const amounts = creditRule(raw)?.amounts ?? [];
-  return creditsFor(codes.filter((code) => amounts.every(({ pool }) => accepts(pool, code))), weights);
+/** Prefer to set aside a course which does not contribute to this minimum. */
+export function creditsTowards(node: CreditsNode, codes: readonly string[], weights?: CreditWeights): number {
+  const amounts = creditRule(node.raw)?.amounts ?? [];
+  const checks = amounts.map((amount) => eligibility(amount, node, weights));
+  return creditsFor(codes.filter((code) => checks.every((match) => match(code))), weights);
 }
 
 /** Whether there are enough credits for both rules without counting a course twice. */
 export function coversBoth(
-  first: string,
-  second: string,
-  completed: Iterable<string>,
+  first: CreditsNode,
+  second: CreditsNode,
+  completed: Grades,
   weights?: CreditWeights,
-): boolean {
-  const amounts = [first, second].flatMap((raw) => creditRule(raw)?.amounts[0] ?? []);
-  const codes = [...completed].filter((code) => amounts.some(({ pool }) => accepts(pool, code)));
-  return creditsFor(codes, weights) >= amounts.reduce((sum, { credits }) => sum + credits, 0);
+): CreditProgress["status"] {
+  const amounts = [first, second].map((node) => creditRule(node.raw)?.amounts[0]);
+  const needed = amounts.reduce((sum, amount) => sum + (amount?.credits ?? 0), 0);
+  const checks = amounts.flatMap((amount, i) =>
+    amount ? [eligibility(amount, i === 0 ? first : second, weights, completed)] : [],
+  );
+  const codes = Object.keys(completed);
+  if (creditsFor(codes.filter((code) => checks.some((match) => match(code))), weights) >= needed) return "met";
+  const possible = codes.filter((code) => checks.some((match) => match(code) !== false));
+  return creditsFor(possible, weights) >= needed ? "unknown" : "unmet";
 }
 
 export function accepts({ subjects, levels, minLevel, between, excludes }: CreditPool, code: string): boolean {
@@ -808,80 +834,107 @@ export interface CreditProgress {
   earned: number | null;
 }
 
+type Grades = Readonly<Record<string, number | null>>;
+
+/** True counts towards both bounds. Undefined only counts towards the upper bound. */
+function eligibility(amount: CreditAmount, node: CreditsNode, weights?: CreditWeights, grades?: Grades) {
+  const { fields, pool, categories, minGrade } = amount;
+  const { subjects, ...limits } = pool;
+  const campus = amount.letterLevel ? "3" : (subjects || categories) && node.campus;
+  const direct = fields ? {
+    ...pool, subjects: [...fields.codes, ...fields.names.flatMap((field) => fieldSubjects(field, campus))],
+  } : pool;
+
+  return (code: string): boolean | undefined => {
+    const listed = amount.examples?.includes(code) || (fields && node.includedCodes?.includes(code));
+    const matches = accepts(direct, code) || (listed && accepts(limits, code));
+    if (!matches && !(amount.openSubjects && accepts(limits, code))) return false;
+    const mark = grades?.[code];
+    if (minGrade !== undefined && mark != null && mark < minGrade) return false;
+    // A transfer may count, but neither a matching prefix nor the other
+    // campus's distribution can establish an equivalence.
+    if (!listed && campus && !code.endsWith(campus)) return undefined;
+    if (categories) {
+      const category = inCategory(code, amount, categories, weights);
+      if (category !== true) return category;
+    }
+    return matches && (minGrade === undefined || mark != null) ? true : undefined;
+  };
+}
+
+function inCategory(code: string, amount: CreditAmount, categories: string[], weights?: CreditWeights) {
+  if (amount.sciences && /^(BIO|CHM|MAT|PHY)/.test(code)) return true;
+  if (categories.includes("Hum")) {
+    if (code.endsWith("3")) return undefined;
+    if (code.endsWith("1")) return weights?.matchesCategory?.(code, ["BR=1", "BR=2", "BR=3"]);
+  }
+  return weights?.matchesCategory?.(code, categories);
+}
+
+/** Can a student reach a weighted average over the required amount? */
+function averageStatus(
+  amount: CreditAmount,
+  minimum: number,
+  certain: string[],
+  possible: string[],
+  grades: Grades,
+  weights?: CreditWeights,
+): CreditProgress["status"] {
+  if (amount.overallAverage && (possible.length !== certain.length || !certain.length)) return "unknown";
+  const credits = amount.overallAverage ? creditsFor(certain, weights) : amount.credits;
+  if (!credits) return "unknown";
+  // Even counting the best marks first and allowing partial course
+  // weights, the minimum must be reachable. Missing marks may be 100.
+  let remaining = credits;
+  let points = 0;
+  const best = (code: string) => grades[code] ?? 100;
+  for (const code of possible.slice().sort((a, b) => best(b) - best(a))) {
+    const weight = Math.min(remaining, creditsFor([code], weights));
+    remaining -= weight;
+    points += weight * best(code);
+  }
+  if (points < minimum * credits) return "unmet";
+  // A mixed average is conclusive when there is only one set of courses
+  // to use. "A B+ grade" might require the mark in every course.
+  const enough = certain.filter((code) => (grades[code] ?? -1) >= minimum);
+  if (creditsFor(enough, weights) >= credits) return "met";
+  if (amount.gradeOrAverage || possible.length !== certain.length || creditsFor(possible, weights) !== credits ||
+      possible.some((code) => grades[code] == null)) return "unknown";
+  return "met";
+}
+
 /** Courses in `used` only count towards plain totals. */
 export function creditProgress(
-  raw: string,
+  source: string | CreditsNode,
   completed: Iterable<string>,
   weights?: CreditWeights,
   used: ReadonlySet<string> = new Set(),
-  grades: Readonly<Record<string, number | null>> = {},
-  campus?: string,
-  includedCodes?: readonly string[],
+  grades: Grades = {},
 ): CreditProgress | null {
-  const rule = creditRule(raw);
+  const node: CreditsNode = typeof source === "string" ? { type: "credits", raw: source } : source;
+  const rule = creditRule(node.raw);
   if (!rule) return null;
 
-  // Keep a lower and an upper bound. A missing mark or a field without
-  // a known prefix must neither satisfy a minimum nor rule it out.
+  // Each included minimum inherits the constraints of the pool above it.
   let certain = [...completed];
   let possible = certain;
   let met = rule.complete;
   let earned = 0;
-  // Letter levels always refer to UTSC, including a level without a subject.
-  const letterLevel = /[A-D]\s*-?\s*[Ll]evel\b/.test(raw);
   for (const amount of rule.amounts) {
-    const { credits, max = Infinity, pool, minGrade, categories } = amount;
-    const { subjects, ...otherLimits } = pool;
-    const { fields } = amount;
-    const direct = fields ? {
-      ...pool, subjects: [...fields.codes, ...fields.names.flatMap((field) => fieldSubjects(field, campus))],
-    } : pool;
-    const possiblePool = amount.openSubjects ? otherLimits : pool;
-    const local = letterLevel && (pool.levels || pool.minLevel) ? "3" : (subjects || categories) && campus;
-    // A transfer may count, but neither a matching prefix nor the other
-    // campus's distribution can establish an equivalence.
-    const category = (code: string) => {
-      if (local && !code.endsWith(local)) return undefined;
-      if (!categories) return true;
-      if (categories.includes("BR=4") && categories.includes("BR=5") && /^(BIO|CHM|MAT|PHY)/.test(code) &&
-          /first-year sciences/i.test(raw)) return true;
-      if (code.endsWith("3") && categories.includes("Hum")) return undefined;
-      const requested = code.endsWith("1") && categories.includes("Hum") ? ["BR=1", "BR=2", "BR=3"] : categories;
-      return weights?.matchesCategory?.(code, requested);
-    };
-    possible = possible.filter((code) =>
-      accepts(possiblePool, code) && category(code) !== false &&
-      (minGrade === undefined || grades[code] == null || grades[code] >= minGrade),
-    );
-    certain = certain.filter((code) =>
-      (accepts(direct, code) || ((amount.examples?.includes(code) || (fields && includedCodes?.includes(code))) &&
-        accepts(otherLimits, code))) && category(code) === true && (minGrade === undefined || (grades[code] ?? -1) >= minGrade),
-    );
+    const { credits, max = Infinity, minAverage } = amount;
+    const matches = eligibility(amount, node, weights, grades);
+    possible = possible.filter((code) => matches(code) !== false);
+    certain = certain.filter((code) => matches(code) === true);
     const available = (codes: string[]) => countsEveryCourse(amount) ? codes : codes.filter((code) => !used.has(code));
-    const tally = (codes: string[]) => amount.countCourses ? available(codes).length : creditsFor(available(codes), weights);
-    earned = tally(certain);
-    const potential = tally(possible);
+    const tally = (codes: string[]) => amount.countCourses ? codes.length : creditsFor(codes, weights);
+    earned = tally(available(certain));
+    const potential = tally(available(possible));
     if (potential < credits || earned > max) return { status: "unmet", earned: displayedCredits(rule, earned) };
     if (earned < credits || potential > max) met = false;
-    if (amount.minAverage !== undefined) {
-      const minimum = amount.minAverage;
-      const eligible = available(possible);
-      // Even counting the best marks first and allowing partial course
-      // weights, the minimum must be reachable. Missing marks may be 100.
-      let remaining = credits;
-      let points = 0;
-      const best = (code: string) => grades[code] ?? 100;
-      for (const code of eligible.sort((a, b) => best(b) - best(a))) {
-        const weight = Math.min(remaining, creditsFor([code], weights));
-        remaining -= weight;
-        points += weight * best(code);
-      }
-      if (points < minimum * credits) return { status: "unmet", earned: null };
-      // When choosing a subset or interpreting "grade" could affect the
-      // answer, only pass if enough courses individually clear the mark.
-      const high = available(certain).filter((code) => (grades[code] ?? -1) >= minimum);
-      if (creditsFor(high, weights) < credits && (amount.gradeOrAverage || potential !== credits ||
-          earned !== credits || eligible.some((code) => grades[code] == null))) met = false;
+    if (minAverage !== undefined) {
+      const status = averageStatus(amount, minAverage, available(certain), available(possible), grades, weights);
+      if (status === "unmet") return { status, earned: null };
+      if (status === "unknown") met = false;
     }
   }
   return { status: met ? "met" : "unknown", earned: displayedCredits(rule, earned) };
