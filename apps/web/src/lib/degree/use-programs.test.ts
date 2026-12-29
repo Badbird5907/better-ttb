@@ -107,8 +107,8 @@ describe("calendar catalogues", () => {
         new Set(),
       );
     expect(run(...base, "STA247H1", "MAT335H1", "MAT401H1")).toMatchObject({
-      totalClauses: 8,
-      metClauses: 8,
+      totalClauses: 9,
+      metClauses: 9,
       earnedCredits: 7.5,
       percent: 100,
     });

@@ -642,7 +642,6 @@ describe("whole alternatives in a list that also offers individual courses", () 
   it.each([
     ["ASMAJ0482", "MAT130H1 / MAT135H1 , MAT136H1 , ( MAT148H1 , MAT149H1 )/ MAT137Y1 , ( MAT158H1 , MAT159H1 )/ MAT157Y1 , PHY131H1 , PHY132H1"],
     ["ASMAJ1003", "JMB170Y1 / MAT130H1 / MAT135H1 / MAT136H1 / ( MAT148H1 , MAT149H1 )/ MAT137Y1 / ( MAT158H1 , MAT159H1 )/ MAT157Y1 / PHY131H1 / PHY132H1"],
-    ["ASSPE2082", "any combination of ( MAT130H1 / MAT135H1 , MAT136H1 )/ ( MAT148H1 , MAT149H1 / MAT137Y1 )/ ( MAT158H1 , MAT159H1 / MAT157Y1 ), PHY131H1 / PHY151H1 , PHY132H1 / PHY152H1 (see NOTE 1)"],
   ])("keeps each calculus pair intact in %s", (_id, options) => {
     const text = `1.0 credit from ${options}`;
     expect(statusOf(text, "MAT148H1 MAT158H1")).not.toBe("met");

@@ -289,6 +289,7 @@ describe("parseCompletionRequirements", () => {
     ).toEqual([
       ["First year", 2.5],
       ["Second year", 2.5],
+      ["Program minimums", null],
     ]);
   });
 
@@ -1043,14 +1044,14 @@ describe("calendar credit groups", () => {
     const run = (...codes: string[]) =>
       evaluateProgram(program, completedSet(...codes), new Set());
     expect(run("BIO100Y1", "BIO301H1", "CHM425H1")).toMatchObject({
-      metClauses: 3,
-      totalClauses: 3,
+      metClauses: 4,
+      totalClauses: 4,
       earnedCredits: 2,
     });
     expect(run("BIO100Y1", "BIO333H1", "PHL425H1").earnedCredits).toBe(1);
   });
 
-  it("does not turn approved alternatives or a punctuated program total into extra requirements", () => {
+  it("checks a punctuated minimum without charging extra for it or an approved alternative", () => {
     const program = programFrom(
       "<p>(0.5 credits, including 0.5 credit at the 300+ level).</p>" +
         "<p>Year 2 and Higher Years: 0.5 credit with an emphasis on writing: " +
@@ -1059,8 +1060,8 @@ describe("calendar credit groups", () => {
     const run = (...codes: string[]) =>
       evaluateProgram(program, completedSet(...codes), new Set());
     expect(run("WRR300H1")).toMatchObject({
-      totalClauses: 1,
-      metClauses: 1,
+      totalClauses: 2,
+      metClauses: 2,
       earnedCredits: 0.5,
     });
     expect(run("BIO300H1").earnedCredits).toBe(0);
@@ -1093,7 +1094,7 @@ describe("calendar credit groups", () => {
       new Set(),
     );
     expect(result).toMatchObject({
-      totalClauses: 2,
+      totalClauses: 3,
       totalCredits: 2.5,
       earnedCredits: 0.5,
     });
