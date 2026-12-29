@@ -1274,9 +1274,8 @@ function minorElectives(line: string, credits: number, tables: Table[], prose: s
     ];
   }
   const req = pick(rows, credits, preferred ? atMost(credits - minimum, rest) : undefined);
-  // An amount in the heading could be read as one more thing to complete, so
-  // there the line goes in a note.
-  return /\d FCE/.test(line) ? [clause(line, credits, req), note(line)] : [listed(line, credits, req)];
+  // The heading restates the same credit target and stays visible above the options.
+  return [listed(line, credits, req)];
 }
 
 /** Each possible prefix needs at least one selected course outside it. */
@@ -1340,7 +1339,13 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
   const notes: ProgramClause[] = [];
   for (const line of new Set(prose)) {
     const sharing = line.match(/no course counted for degree credit,? can be counted for more than one minor or certificate[.]/i);
+    // This sentence sometimes follows the timetable disclaimer in the same paragraph.
+    const approval = line.match(/Students must secure approval from their home department before selecting [^.]+\./i);
     if (sharing) notes.push(manual(sharing[0].replace(/^no/i, "No")));
+    // Even disjoint course sets cannot earn two mutually exclusive credentials.
+    else if (/^Students may only receive credit on their transcript for one of\b/i.test(line))
+      notes.push(manual(line));
+    else if (approval) notes.push(note(approval[0]));
     else if (/may be only used towards the Minor by/i.test(line)) notes.push(homeProgram(line, clauses));
     else if (/not all can have the same course prefix/i.test(line)) notes.push(mixedPrefixes(line, clauses));
     else if (/^Of the .*Advanced category|^At least 2 electives.*Advanced category/i.test(line))
@@ -1353,20 +1358,23 @@ function credential(id: string, html: string, tables: Table[], prose: string[]) 
       /not offered in|^Students pursuing .*minimum of 3 courses \(1\.5 FCE\)|^Departmental Thesis \(requires approval/i.test(
         line,
       ) ||
-      /^Note: (?:Only|Enrollment)|^Students may only receive|^If a student|^A (?:thesis|Biomedical Engineering Minor student)|^Either a /i.test(
+      /^Note: (?:Only|Enrollment)|^If a student|^A (?:thesis|Biomedical Engineering Minor student)|^Either a /i.test(
         line,
       ) ||
       // Conditions on the electives the app now matches with the list.
-      /^Some departments may require|^(?:Faculty of )?Arts and Science courses listed below/i.test(line) ||
+      /^Some departments may require|^(?:The )?(?:Faculty of )?Arts (?:and|&) Science courses listed below/i.test(line) ||
+      /only eligible for Free Elective|Technical Elective Substitutions|^Note (?:on|for) Electives:/i.test(line) ||
       /^If a Thesis|^Entry into|^\*|^#|^This minor program will no longer|^Courses requiring special|^Enrolment in/i.test(
         line,
       )
     ) {
-      // Some introductory paragraphs include the eligibility exception at the very end.
-      const condition = line
+      // An introductory paragraph can include both an exception and advice on overlapping courses.
+      const conditions = line
         .split(/(?<=\.) (?=[A-Z])/)
-        .find((sentence) => /except (?:students|those)|with the exception of students/i.test(sentence));
-      notes.push(note((condition ?? line).replace(/ Courses in italics are restricted.*$/i, "")));
+        .filter((sentence) =>
+          /except (?:students|those)|with the exception of students|will have to take additional courses/i.test(sentence),
+        );
+      notes.push(note((conditions.join(" ") || line).replace(/ Courses in italics are restricted.*$/i, "")));
     }
   }
   if (/courses in italics are restricted/i.test(plain(html))) {

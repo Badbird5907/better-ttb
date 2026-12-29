@@ -28,6 +28,42 @@ function plan(id: string, transcript = "", confirm: RegExp[] = []) {
 
 describe("Engineering certificates and minors", () => {
   it.each([
+    ["AECERJEDI", "WGS273H1 ESC203H1 HPS200H1", []],
+    ["AECERPHEN", "APS470H1 HST209H1 CHE416H1", []],
+    ["AECERMINR", "MIN120H1 MIN250H1 MIN330H1", [/^No course counted/]],
+    ["AECERNUC", "CHE566H1 CHE568H1 AER507H1", [/^No course counted/]],
+    ["AECERRRE", "CHE475H1 CIV544H1 FOR308H1", [/^No course counted/]],
+  ] as const)("%s notes home approval for electives outside the approved list once", (id, courses, checks) => {
+    const rule = "Students must secure approval from their home department before selecting any elective outside their departmental approved list.";
+    const done = plan(id, courses, [...checks]);
+    expect(done.rows.filter((c) => c.text.includes(rule)).map((c) => c.advisory)).toEqual([true]);
+    expect(done.percent).toBe(100);
+    expect(plan(id, courses.split(" ").slice(1).join(" "), [...checks]).percent).toBeLessThan(100);
+  });
+
+  it.each([
+    ["AECERMUST", "DMU111H1 ECE446H1 HMU111H1", [/^No course counted/, /remaining 0.5 FCE/]],
+    ["AEMINMUSP", "PMU299Y1 TMU130H1 ECE446H1 DMU313H1 HMU111H1", []],
+  ] as const)("%s keeps FE/EXT and technical substitution approval in one note", (id, courses, checks) => {
+    const done = plan(id, courses, [...checks]);
+    const notes = done.rows.filter((c) => /Free Elective \(FE\)|Technical Elective Substitutions/.test(c.text));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.advisory).toBe(true);
+    expect(notes[0]!.text).toContain("only eligible for Free Elective (FE) or Extra course status (EXT)");
+    expect(notes[0]!.text).toMatch(/ECE446 .*Technical Elective Substitutions \(TES\).*approval of the student's home department/);
+    expect(done.rows.some((c) => c.advisory && c.text.includes("final list of MUS electives eligible"))).toBe(true);
+    expect(done.percent).toBe(100);
+    expect(plan(id, courses.split(" ").slice(1).join(" "), [...checks]).percent).toBeLessThan(100);
+  });
+
+  it("keeps the AECERJEDI petition and AEMINAIEN Robotics overlap advice", () => {
+    const notes = (id: string) => plan(id).rows.filter((c) => c.advisory).map((c) => c.text).join(" ");
+    expect(notes("AECERJEDI")).toContain("count toward the certificate on a case-by-case basis");
+    expect(notes("AEMINAIEN")).toContain("Robotics Major will have to take additional courses");
+    expect(notes("AECERPHEN")).not.toContain("case-by-case");
+  });
+
+  it.each([
     ["AECERBUS", "CHE374H1 JRE300H1 JRE420H1"],
     ["AECERENTR", "TEP234H1 TEP432H1 CHE374H1"],
     ["AECERFORE", "MSE431H1 MIE304H1 APS440H1"],
@@ -44,6 +80,20 @@ describe("Engineering certificates and minors", () => {
     expect(before.get(rule).status).toBe("unknown");
     expect(before.percent).toBeLessThan(100);
     expect(plan(id, courses, [rule]).metClauses).toBe(before.metClauses + 1);
+  });
+
+  it.each([
+    ["AECERBUS", "CHE374H1 JRE300H1 JRE420H1"],
+    ["AECERENTR", "TEP234H1 TEP432H1 CHE249H1"],
+  ])("%s requires a separate transcript confirmation even with no shared courses", (id, courses) => {
+    const sharing = /^No course counted for degree credit/;
+    const transcript = /only receive credit on their transcript for one of .*Engineering Business Minor/;
+    const before = plan(id, courses, [sharing]);
+    expect(before.get(transcript).status).toBe("unknown");
+    expect(before.earnedCredits).toBe(1.5);
+    expect(before.percent).toBe(99);
+    expect(plan(id, courses, [transcript]).percent).toBe(99);
+    expect(plan(id, courses, [sharing, transcript]).percent).toBe(100);
   });
 
   it.each([
