@@ -3730,6 +3730,29 @@ function subjectRanges(clauses: ProgramClause[]): void {
   }
 }
 
+/** A program-wide ceiling can follow a separate, manual distribution
+ * check. Only the rows that select courses contribute to the ceiling. */
+function namedCourseCaps(sections: ProgramReqSection[]): ProgramClause[] {
+  const caps: ProgramClause[] = [];
+  for (const clause of sections.flatMap((section) => section.clauses)) {
+    if (!clause.advisory && !clause.coverageOf) continue;
+    const named = clause.text.match(PROGRAM_COURSE_CAP_RE);
+    if (!named) continue;
+    const courses = extractCourseCodes(named[2]!);
+    const req: Coverage = {
+      kind: "coverage", credits: Number(named[1]), courses, maximum: true, description: named[0],
+    };
+    const coverageOf = sections.flatMap((section, i) => section.clauses.flatMap((row, j) =>
+      row.advisory || row.coverageOf ? [] : [programClauseKey(i, j)]));
+    if (named[0] === clause.text) {
+      Object.assign(clause, { req, credits: null, advisory: false, coverageOf });
+    } else {
+      caps.push({ index: null, text: named[0], credits: null, courses, advisory: false, req, coverageOf });
+    }
+  }
+  return caps;
+}
+
 function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | null): void {
   const clauses = sections.flatMap((section) => section.clauses);
   const counted: Coverage[] = [];
@@ -3763,6 +3786,11 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
       if (/^(?:\(?[\d.]+(?:\s*(?:to|or|[-–])\s*[\d.]+)? (?:[A-Z]{3} )?credits?\b|\(?total\b|required courses \(|a total of |students must complete a total of |of these:|notes?: (?:at least |[\d.]+ credits? must be))/i.test(text) ||
           /\b(?:major|minor|specialist) \([\d.]+ credits including /i.test(text) ||
           PROGRAM_TOTAL_RE.test(text)) summaries.push(clause.text);
+      else if (/^(?:notes?: )?(?:no more than|only) /i.test(text)) {
+        // The rest of the note may describe unrelated rules or examples.
+        const cap = clause.text.match(PROGRAM_FIRST_YEAR_CAP_RE);
+        if (cap) summaries.push(cap[0]);
+      }
       continue;
     }
     const rules = levelMinimums(text.replace(NEXT_YEAR_MINIMUM_RE, ""));
@@ -3783,7 +3811,8 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
   }
   const caps: ProgramClause[] = [];
   for (const text of summaries) {
-    const cap = text.match(/\b(?:no more than|at most|(?:a )?maximum of) ([\d.]+) (?:credits?|FCEs?) at (?:the )?100[- ]level\b/i);
+    const cap = text.match(PROGRAM_FIRST_YEAR_CAP_RE)
+      ?? text.match(/\b(?:no more than|at most|(?:a )?maximum of) ([\d.]+) (?:credits?|FCEs?) at (?:the )?100[- ]level\b/i);
     if (cap) {
       const req: Coverage = { kind: "coverage", credits: Number(cap[1]), levels: [100], maximum: true, description: cap[0] };
       caps.push({ index: null, text: cap[0], credits: null, courses: [], advisory: false, req });
@@ -3808,7 +3837,7 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
       credits: null, courses: [], advisory: false, req: combine("allOf", missing),
     });
   }
-  extra.push(...caps);
+  extra.push(...caps, ...namedCourseCaps(sections));
   // Manual ticks on existing rows use section.clause positions.
   if (extra.length) sections.push({ label: "Program minimums", credits: null, clauses: extra });
 }
@@ -3917,8 +3946,14 @@ export function parseCompletionRequirements(
           sections.every((section) => section.clauses.every((clause) => clause.advisory)))
       ) {
         const normalized = normalizeCreditUnits(text);
+        // A first-year cap may follow this heading on the same line.
+        const intro = normalized.match(/^A total of ([\d.]+) credits?, meeting the following requirements: ?(.*)$/i);
+        if (intro && /^\.?$/.test(intro[2]!.replace(PROGRAM_FIRST_YEAR_CAP_RE, ""))) {
+          totalCredits = Number(intro[1]);
+          summary = true;
+        }
         // Archived introductions sometimes end with the program total after contact details.
-        const contact = normalized.match(/^Consult .+? (\(([\d.]+) credits?,? including [^()]+\))\.?$/i);
+        const contact = normalized.match(/^(?:Consult .+?|\S+@\S+) (\(([\d.]+) credits?(?:,? including [^()]+)?\))\.?$/i);
         if (contact && !courses.length) {
           totalCredits = Number(contact[2]);
           dropped = contact[1]!;
@@ -4115,6 +4150,7 @@ export function parseCompletionRequirements(
     }
   }
   for (const [i, clause] of clauses.entries()) {
+    if (clause.advisory) restoreYearAfterAdvice(clause);
     // A note repeating an earlier required choice does not require the
     // alternative as well. Keep a standalone note as a real requirement.
     if (clause.req?.kind === "chooseCredits" && /is required for the program, however if desired/i.test(clause.text) &&
@@ -4208,6 +4244,7 @@ export function parseCompletionRequirements(
   for (const section of sections) resolveCaps(section.clauses);
   resolveCampusApproval(clauses);
   for (const clause of clauses) preserveCourseCount(clause);
+  resolveSubjectEquivalents(clauses, totalCredits);
   resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
@@ -4255,6 +4292,40 @@ function markAsReference(clause: ProgramClause): void {
   clause.req = null;
 }
 
+/** A page break can leave a required year at the end of an advice
+ * paragraph. Never take courses from the recommendation. */
+function restoreYearAfterAdvice(clause: ProgramClause): void {
+  if (!/^(?:Consult |We recommend )/i.test(clause.text)) return;
+  const year = normalizeCreditUnits(clause.text).match(/\. (?:first|second|third|fourth) year \(([\d.]+) credits?\): (.+)$/i);
+  if (!year || !COURSE_CODE_IN_TEXT.test(year[2]!)) return;
+  const body = year[2]!;
+  const req = reparseClause(body);
+  clause.advisory = false;
+  clause.credits = Number(year[1]);
+  clause.req = req && /^[\s,;/().]*$/.test(body.replace(COURSE_CODE_GLOBAL, "")) &&
+    isSettled(req, body) && creditsForReq(req) === clause.credits ? req : { kind: "text", text: body };
+}
+
+/** A named equivalent joins the program's subject total, with the same
+ * level requirements and exclusions. It cannot replace a specific core. */
+function resolveSubjectEquivalents(clauses: ProgramClause[], total: number | null): void {
+  const first = clauses[0];
+  if (!first || !total || first.credits !== total) return;
+  const choice = asCreditChoice(first.req);
+  const pool = choice?.from[0];
+  if (!choice || choice.from.length !== 1 || pool?.kind !== "pool" || !pool.subject ||
+      pool.levels || pool.minLevel || pool.campus || pool.between) return;
+  for (const note of clauses) {
+    if (!note.advisory || !note.courses.length) continue;
+    const equivalent = note.text.match(/^(?:Notes?: )?For the purpose of program completion, (\S+) counts as an? (\w+) course\.(?: |$)/i);
+    if (!equivalent || !note.courses.includes(equivalent[1]!)) continue;
+    const subject = equivalent[2] === "English" ? "ENG" : equivalent[2];
+    if (subject !== pool.subject || courseSubject(equivalent[1]!) === subject) continue;
+    choice.from.push({ kind: "course", code: equivalent[1]! });
+    first.req = choice;
+  }
+}
+
 /** "Any 6 courses (3.0 credits)" asks for six separate choices. "Half courses
  * or the equivalent" and uncounted credit amounts still go by weight alone. */
 function preserveCourseCount(clause: ProgramClause): void {
@@ -4271,6 +4342,12 @@ function preserveCourseCount(clause: ProgramClause): void {
 }
 
 const CODE_LIST_SOURCE = `${COURSE_CODE_SOURCE}(?:\\s*(?:,(?:\\s*(?:and|or)\\b)?|/|\\band\\b|\\bor\\b)\\s*${COURSE_CODE_SOURCE})*`;
+const PROGRAM_FIRST_YEAR_CAP_RE =
+  /\b(?:no more than|only) ([\d.]+) (?:credits?|FCEs?) (?:at (?:the )?100[- ]level|of 100[- ]level courses) (?:may|can) (?:be used to fulfill? (?:the )?program requirements|count toward the program['’]s completion)(?=[.)]|$)/i;
+const PROGRAM_COURSE_CAP_RE = new RegExp(
+  "(?:^|(?<=\\. ))No more than (?:more than )?(\\d+(?:\\.\\d+)?) (?:credits?|FCEs?) from " +
+  `(${CODE_LIST_SOURCE}) may be used to fulfill? (?:the )?program requirements\\.?$`, "i",
+);
 const MAX_CREDITS_RE =
   /\b(?:up to|(?:no|not) more than|at most|(?:a )?maximum(?: of)?|only) (?:(?:one|an?) )?(\d+(?:\.\d+)?) (?:(?:(?:100-series )?[A-Z]{3} |cognate |transfer )?credits?|[A-Z]{3} course at the 100 level)\b/i;
 const OPTIONAL_LIST_RE = new RegExp(
@@ -4328,8 +4405,8 @@ function resolveCampusApproval(clauses: ProgramClause[]): void {
   }
 }
 
-/** After the minimum from each group, electives can come from either group.
- * Only the last part can include cognates or an approved substitute. */
+/** After the minimum from each group, electives can come from either group
+ * or, up to the stated limit, from cognates or approved substitutes. */
 function resolveCognates(clauses: ProgramClause[], total: number | null): void {
   const summary = clauses[0];
   if (!total || !summary?.advisory || !/see list of Cognate Courses/i.test(summary.text)) return;
@@ -4353,16 +4430,26 @@ function resolveCognates(clauses: ProgramClause[], total: number | null): void {
     return codes;
   });
   if (!options.length) return;
+  const electives = listedCredits(most, [...options, ...cognates.courses]);
   if (rest) {
-    summary.req = { kind: "chooseCredits", credits: rest, from: options.map(course) };
-    summary.credits = rest;
+    // A year course cannot be split across a half-credit slot and the
+    // cognate slot. In that case take one choice with a shared ceiling.
+    if (options.some((code) => (courseCreditWeight(code) ?? 0) > rest)) {
+      electives.credits += rest;
+      electives.limit = { credits: most, courses: cognates.courses };
+      // Even a confirmed substitution must leave enough ordinary group credit.
+      const credits = rest + groups.reduce((sum, row) => sum + row.credits!, 0);
+      summary.req = { kind: "coverage", credits, courses: options, description: summary.text };
+    } else {
+      summary.req = listedCredits(rest, options);
+      summary.credits = rest;
+    }
     summary.advisory = false;
   }
-  const from = [...options, ...cognates.courses].map(course);
   const approval = cognates.text.match(/or another .+ approved by .+$/i);
-  if (approval) from.push({ kind: "text", text: approval[0] });
-  cognates.req = { kind: "chooseCredits", credits: most, from };
-  cognates.credits = most;
+  if (approval) electives.from.push({ kind: "text", text: approval[0] });
+  cognates.req = electives;
+  cognates.credits = electives.credits;
   cognates.advisory = false;
 }
 
@@ -4905,6 +4992,26 @@ function resolveCategoryLists(clauses: ProgramClause[]): void {
       continue;
     }
     const text = normalizeCreditUnits(clause.text);
+    // Some editions put the entire menu below its numbered amount. Only
+    // strip headings named in that amount, even when two share a line.
+    const heading = text.match(/^([\d.]+) credits?(?: in ([A-Za-z ,]+ or [A-Za-z ]+))? from:$/i);
+    if (heading && clause.index && clause.req?.kind === "text") {
+      clause.credits = Number(heading[1]);
+      const names = heading[2]?.split(/, (?:or )?| or /) ?? [];
+      const options: ProgramReq[] = [];
+      for (const row of clauses.slice(i + 1)) {
+        if (!row.advisory || row.index || !row.courses.length) break;
+        let body = row.text;
+        for (const name of names) body = body.replace(name + ":", "");
+        if (!/^[\s,/.;]*$/.test(body.replace(COURSE_CODE_GLOBAL, ""))) break;
+        options.push(...clusterOptions(row));
+      }
+      if (options.length) {
+        clause.req = { kind: "chooseCredits", credits: clause.credits, from: options };
+        clause.courses = reqCodes(clause.req);
+      }
+      continue;
+    }
     const categories = text.match(/^([\d.]+) credits? from the following courses not already used to fulfill requirement \d+\. (Courses outside these lists, .+)$/i);
     const electives = text.match(/^([\d.]+) (?:additional )?(?:credits?|FCEs?) from the [a-z ]+ courses, with at least ([\d.]+) credits? from (?:the following )?courses with an? ([A-Z/]+) designator\. Students can choose courses from all (?:four |course )?groups\./i);
     if (!categories && !electives) continue;
