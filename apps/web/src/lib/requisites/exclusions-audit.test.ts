@@ -8,6 +8,7 @@ function catalog(entries: Record<string, string>, weights: Record<string, number
     code, sectionCode: "F", maxCredit: weights[code], cmCourseInfo: { exclusionsText },
   } as Course)));
   return {
+    notes: (code: string) => graph.nodes.get(code)?.exclusions.flatMap(({ rule }) => rule.type === "text" ? rule.text : []),
     blocked: (code: string, ...taken: string[]) => isRuledOut(graph, code, new Set(taken)),
     planned(code: string, sectionCode: SectionCode, pins: Record<string, SectionCode>, ...taken: string[]) {
       return isRuledOutForSection(graph, { code, sectionCode }, new Set([...taken, ...Object.keys(pins)]), new Map(Object.entries(pins)));
@@ -192,5 +193,44 @@ describe("independent study and project restrictions", () => {
     expect(blocked("BIO400Y5", "ROP299Y1")).toBe(false);
     expect(planned("FSC481Y5", "Y", { ROP299Y1: "Y" })).toBe(false);
     expect(planned("BIO400Y5", "Y", { BIO481Y5: "Y" })).toBe(false);
+  });
+});
+
+describe("categories that need more than a code", () => {
+  it("checks LGGA61H3's Chinese prefix without ruling out other EAS languages or the exception", () => {
+    const { blocked, notes } = catalog({
+      LGGA61H3: "All EAS, CHI and LGG Chinese courses except LGGA60H3 or (LGGA01H3).",
+      LGGA64H3: "EAS101Y1, CHI101H5. LGGB60H3, LGGB61H3, and all EAS/CHI 200- and higher-level Chinese language courses.",
+      LGGB60H3: "All EAS and CHI 200- and higher level Chinese language courses; all B- and higher level LGG Chinese language courses.",
+      HLTA20H3: "Any course in Physiology across the campuses.",
+    });
+    expect(blocked("LGGA61H3", "CHI403H5")).toBe(true);
+    expect(blocked("LGGA61H3", "EAS110Y1", "LGGA60H3", "LGGA01H3")).toBe(false);
+    expect(blocked("LGGA64H3", "LGGB60H3")).toBe(true);
+    expect(blocked("LGGB60H3", "CHI311H5", "EAS310Y1")).toBe(false);
+    expect(notes("LGGB60H3")).toContain("All EAS and CHI 200- and higher level Chinese language courses");
+    expect(notes("HLTA20H3")).toContain("Any course in Physiology across the campuses");
+  });
+
+  it("keeps language, internship, project and thesis wording alongside the printed examples", () => {
+    const { blocked, planned, notes } = catalog({
+      ARA212Y5: "(NMC210Y1 or NML210Y1) or higher, native speakers.",
+      ITA200Y5: "ITA201Y5 or ITA250Y1 or higher language level",
+      POL405Y5: "Other department's internship courses, including HIS498Y5 or ECO400Y5 or SOC480Y5 or JEG401Y5",
+      VIC493H1: "POL499Y1, RLG404H1/RLG405H1, UNI460H1, thesis seminars in other programs",
+      HMB496Y1: "Students are not permitted to do a HMB research project concurrently with another research project",
+    });
+    expect(blocked("ARA212Y5", "NML210Y1")).toBe(true);
+    expect(notes("ARA212Y5")).toContain("or higher, native speakers");
+    expect(blocked("ITA200Y5", "ITA250Y1")).toBe(true);
+    expect(notes("ITA200Y5")).toContain("or higher language level");
+    expect(blocked("POL405Y5", "HIS498Y5")).toBe(true);
+    expect(blocked("POL405Y5", "BIO400Y5", "FSC481Y5")).toBe(false);
+    expect(notes("POL405Y5")).toContain("Other department's internship courses, including");
+    expect(blocked("VIC493H1", "POL499Y1")).toBe(true);
+    expect(blocked("VIC493H1", "HIS476H1")).toBe(false);
+    expect(notes("VIC493H1")).toContain("thesis seminars in other programs");
+    expect(planned("HMB496Y1", "Y", { BCH374Y1: "Y" })).toBe(false);
+    expect(notes("HMB496Y1")?.[0]).toContain("concurrently with another research project");
   });
 });

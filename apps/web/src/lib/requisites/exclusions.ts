@@ -341,6 +341,9 @@ const lettersOf = (text: string) => text.toLowerCase().replace(/[^a-z]/g, "");
 
 const COMBINATION = new RegExp(`^(?:a combination of )?any (two|three) of:? *(${CODE_LIST})$`, "i");
 const PAIRED_LEVELS = /^All ([A-D])-level\/([1-4]00)-level and ([A-D])-level\/([1-4]00)-level ([A-Z]{3}) courses(?: or equivalents)? except (.+)$/;
+// CHI is a dedicated Chinese prefix. EAS and LGG also cover other languages.
+// A narrower "Chinese language courses" condition needs more than a prefix.
+const CHINESE_COURSES = /^All ([A-Z]{3}(?:(?:, | and |\/)[A-Z]{3})*) Chinese courses except (.+)$/;
 const AT_LEAST = /^(\d+\.\d+) ([A-Z]{3}) credits? or greater$/;
 const MORE_THAN = /^more than (\d+\.\d+) ([A-Z]{3}) courses?$/;
 const HIGHER = /^or higher level ([A-Z]{3}) course(?:,|$)/;
@@ -369,6 +372,14 @@ function readProse(prose: string, course: ExclusionContext, listed: readonly Exc
 
   const paired = pairedLevels(prose);
   if (paired) return [{ ...wording(prose), pool: paired }];
+
+  const chinese = prose.match(CHINESE_COURSES);
+  if (chinese && /\bCHI\b/.test(chinese[1]!)) {
+    const excludes = chinese[2]!.split(/ or |, /).map((item) => item.replace(/^\((.+)\)$/, "$1"));
+    if (excludes.every((code) => ONLY_A_COURSE.test(code))) {
+      return [{ ...wording(prose), pool: { subjects: ["CHI"], excludes } }];
+    }
+  }
 
   const amount = prose.match(AT_LEAST) ?? prose.match(MORE_THAN);
   if (amount && course.code) {
