@@ -13,7 +13,8 @@ import {
   calendarLabel,
   CURRENT_CALENDAR,
   isEngineeringProgram,
-  programInYear,
+  programEdition,
+  programKey,
   programYear,
   type CalendarYear,
 } from "@/lib/degree/calendar";
@@ -142,11 +143,11 @@ function ProgramCalendar({ program }: { program: DegreeProgram }) {
     setError(null);
     try {
       const catalog = await loadProgramCatalog(next);
-      const id = programInYear(program.id, next);
-      if (catalog.programs.some((entry) => entry.id === id)) {
-        setYear(program.id, next);
+      const edition = programEdition(program, next, catalog.programs);
+      if (edition) {
+        setYear(program.id, next, edition.id);
       } else {
-        setError(`No entry for ${program.code} in ${calendarLabel(next)}. Your calendar is unchanged.`);
+        setError(`No entry for ${program.code ?? program.name} in ${calendarLabel(next)}. Your calendar is unchanged.`);
       }
     } catch {
       setError(`Couldn’t load ${calendarLabel(next)}. Select it again to retry.`);
@@ -306,7 +307,7 @@ export function ProgramCard({
           )}
         </div>
 
-        {!engineering && program.code && (
+        {!engineering && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <ProgramCalendar key={program.id} program={program} />
           </div>
@@ -346,7 +347,7 @@ export function ProgramCard({
 
       {expanded && (
         <div className="space-y-3 border-t p-3">
-          {!engineering && programYear(program.id) !== CURRENT_CALENDAR && (
+          {/\.pdf#/.test(program.url) && (
             <p className="text-xs text-muted-foreground">
               Requirements extracted from the{" "}
               <a href={program.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -373,7 +374,7 @@ export function ProgramCard({
             <p className="text-sm text-muted-foreground">
               {engineering
                 ? "The checklist is unavailable for this program."
-                : program.id === "biological-physics-specialist"
+                : programKey(program.id) === "biological-physics-specialist"
                   ? "Add your Biological Physics stream to see its requirements. Choose Biochemistry, Physiology, Advanced Physics or Immunology."
                   : "The calendar lists no completion requirements for this program."}
             </p>

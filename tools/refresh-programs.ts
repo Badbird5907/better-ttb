@@ -17,6 +17,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { keepCheckKeys } from "../packages/shared/src/check-keys";
 import {
   completionIsFullyTyped,
   inferProgramType,
@@ -402,6 +403,13 @@ async function main(): Promise<void> {
 
   // Sorted by id so regenerated files produce reviewable diffs.
   programs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  // Students' manual checks were saved against the catalogue that ships today.
+  const shipped = JSON.parse(await readFile(DEFAULT_OUT, "utf8")) as ProgramCatalog;
+  const fresh = keepCheckKeys(shipped.programs, programs);
+  if (fresh > 0) {
+    log(`${fresh} requirements are new or reworded; saved checks on the old wording won't apply`);
+  }
 
   const catalog: ProgramCatalog = {
     version: 1,

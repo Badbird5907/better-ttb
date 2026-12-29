@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { calendarLabel, isEngineeringProgram, programCatalogKey, programKey, programYear } from "@/lib/degree/calendar";
+import { calendarLabel, CURRENT_CALENDAR, isEngineeringProgram, programCatalogKey, programInYear, programKey, programYear } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalogs } from "@/lib/degree/use-programs";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { useActivePlan } from "@/lib/use-active-plan";
@@ -97,8 +97,10 @@ function DegreePlanner({ home }: { home: Faculty }) {
   const [pendingProgram, setPendingProgram] = React.useState<DegreeProgram | null>(null);
   const removeProgram = useDegreePlanStore((state) => state.removeProgram);
   // A plain program link should open an existing card in its saved edition.
+  // Otherwise it means the newest calendar, like the picker.
   const deepLinkParam = search.program
-    ? savedIds.find((id) => programKey(id) === programKey(search.program!)) ?? search.program
+    ? savedIds.find((id) => programKey(id) === programKey(search.program!)) ??
+      (search.program.includes("@") ? search.program : programInYear(search.program, CURRENT_CALENDAR))
     : null;
   const years = selectedIds.map(programCatalogKey);
   if (deepLinkParam) years.push(programCatalogKey(deepLinkParam));
@@ -133,8 +135,9 @@ function DegreePlanner({ home }: { home: Faculty }) {
   }, [addProgram, selectedIds, posthog]);
 
   const requestProgram = React.useCallback((program: DegreeProgram) => {
-    // Archived editions can only be matched by program code.
-    if (program.code && !isEngineeringProgram(program.id)) setPendingProgram(program);
+    // Only Arts & Science has past calendars. Programs without a code are
+    // archived under their page name, so they have a year to choose too.
+    if (!isEngineeringProgram(program.id)) setPendingProgram(program);
     else showProgram(program.id);
   }, [showProgram]);
 

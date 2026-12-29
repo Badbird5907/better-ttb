@@ -12,6 +12,7 @@ import {
 import {
   CURRENT_CALENDAR,
   calendarLabel,
+  focusCodes,
   programKey,
   programYear,
   type CalendarYear,
@@ -177,14 +178,17 @@ export function ProgramPicker({
         )}
 
         {matches.map((program) => {
-          const saved = selected.get(programKey(program.id));
+          // A shared focus may be saved from a year that listed it by code.
+          const saved = [programKey(program.id), ...focusCodes(program)]
+            .map((key) => selected.get(key))
+            .find(Boolean);
           return (
             <ProgramRow
               key={program.id}
               program={program}
               added={saved === program.id}
               switching={!!saved && saved !== program.id}
-              onAdd={() => (saved ? setYearForProgram(saved, year) : onAdd(program))}
+              onAdd={() => (saved ? setYearForProgram(saved, year, program.id) : onAdd(program))}
             />
           );
         })}

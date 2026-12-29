@@ -1,4 +1,4 @@
-import type { ProgramType } from "@better-ttb/shared";
+import type { DegreeProgram, ProgramType } from "@better-ttb/shared";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
@@ -13,6 +13,18 @@ export const PROGRAM_TYPE_LABELS: Readonly<Record<ProgramType, string>> = {
   focus: "Focus",
   certificate: "Certificate",
 };
+
+/**
+ * What a name leaves out, such as "Major · Science". UTM and UTSC publish Arts
+ * and Science versions of a program under one name.
+ */
+export function programKind({ name, type, degree }: DegreeProgram): string {
+  const label = PROGRAM_TYPE_LABELS[type];
+  return [
+    name.includes(label) ? null : label,
+    degree && `${degree[0]!.toUpperCase()}${degree.slice(1)}`,
+  ].filter(Boolean).join(" · ");
+}
 
 /**
  * One hue per program type so a stack of cards is scannable. Emerald is
