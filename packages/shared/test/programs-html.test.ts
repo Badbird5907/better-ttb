@@ -65,11 +65,11 @@ describe("course codes written another way", () => {
     expect(completeCampusDigits("MATA22H3 or MAT240H")).toBe("MATA22H3 or (MAT240H1 / MAT240H5)");
     expect(completeCampusDigits("POLC94H3, POLC96H, POLC97H3")).toBe("POLC94H3, POLC96H3, POLC97H3");
   });
+
   it("goes by the codes of the same subject on a page that mixes campuses (2020-21 ASMIN2728)", () => {
     expect(completeCampusDigits("CAS201H1; CAS413H; RLG371H5")).toBe("CAS201H1; CAS413H1; RLG371H5");
     expect(completeCampusDigits("INS201Y1; ABS401H; RLG371H5")).toBe("INS201Y1; (ABS401H1 / ABS401H5); RLG371H5");
   });
-
 
   it("does not guess a campus without evidence or complete a code in a sentence", () => {
     for (const text of [
@@ -77,9 +77,9 @@ describe("course codes written another way", () => {
       "ITA340, ITA341H1",
       // SCSPE1645 and SCMAJ1076 name courses that do not count.
       "The following do not count: ENG100H, ENG185Y1",
+      "PHY136H will not be accepted in place of PHYA10H3",
       // 2019-20 ASMAJ1525 counts these three toward a rule stated in RLG courses.
       "(EAS324H, EAS325H, and EAS361Y are counted as RLG courses here). RLG205H1",
-      "PHY136H will not be accepted in place of PHYA10H3",
     ]) expect(completeCampusDigits(text)).toBe(text);
   });
 
@@ -278,5 +278,84 @@ describe("tables", () => {
   it("keeps the rows of a table that no clause points to as requirements", () => {
     expect(clausesOf(`<table>${row("A", link("EESA07H3"))}</table>`)[0])
       .toMatchObject({ text: "A-level: EESA07H3", advisory: false, courses: ["EESA07H3"] });
+  });
+});
+
+describe("what a clause is worth", () => {
+  const creditsOf = (html: string) => clausesOf(html).map((clause) => clause.credits);
+
+  it("is the total it prints, not that total on top of its courses", () => {
+    // 2022-23 ASMAJ0135
+    const html =
+      `<p>1. ${link("AMS200H1")} (formerly ${link("USA200H1")}) and ${link("AMS300H1")} ` +
+      `(formerly ${link("USA300H1")}) (total of 1.0 credit).</p>`;
+    expect(creditsOf(html)).toEqual([1]);
+    expect(progressOf(html, [], ["0.0"]).earnedCredits).toBe(1);
+    // 2021-22 ASSPE1253, 2024-25 ASMIN1552
+    expect(creditsOf(
+      "<p>2nd year required courses (2.0 credits): ESS241H1, ESS223H1/ENV233H, ESS262H1, GGR201H1</p>" +
+      "<p>Any one of: CHM210H1, CHM310H1, GGR314H1 (* if not taken above) (0.5 credit)</p>",
+    )).toEqual([2, 0.5]);
+  });
+
+  it("does not come from an amount that belongs to something else", () => {
+    // 2019-20 ASMAJ1469 ends a row with the heading of the next one.
+    expect(creditsOf("<p>TRN250Y1 Year 3 (2 FCEs)</p>")).not.toEqual([2]);
+    expect(creditsOf("<p>1. ESS241H1, ESS262H1</p><p>2. 1.0 credit from BIO120H1, BIO130H1 (0.5 credit)</p>"))
+      .toEqual([1, 1]);
+  });
+
+  // 2018-19 ASMIN1240 and ASMIN2728
+  const electives =
+    "<p>(1 full course or its equivalent)</p><p>1. SDS255H1/ SDS256H1</p><p>SDS Electives Group:</p>" +
+    "<p>ANT343H1, ANT366H1, CIN330Y1, CRI387H1 (formerly WDW387H1)</p>";
+
+  it("is unknown for an elective list worth more than the program", () => {
+    expect(creditsOf(electives)).toEqual([null, 0.5, null, null]);
+    expect(progressOf(electives, ["ANT343H1"], ["0.3"])).toMatchObject({ earnedCredits: 0.5, percent: 50 });
+    expect(creditsOf(electives.replace("1 full course", "4 full courses"))).toEqual([null, 0.5, null, 2.5]);
+    // 2018-19 ASMAJ1240 and 2020-21 ASMAJ1625 have no total in a place of its own.
+    const noTotal = (courses: string) => creditsOf(`<p>SDS255H1, SDS256H1</p><p>SDS Electives Group:</p><p>${courses}</p>`);
+    const subjects = ["ANT", "CIN", "CRI", "ENG", "FRE", "GGR", "HIS", "JAL", "JNH", "NEW", "PHL"];
+    expect(noTotal(subjects.map((subject) => `${subject}330Y1, ${subject}331Y1`).join(", "))).toEqual([1, null, null]);
+    expect(noTotal("ANT330Y1, ANT331Y1")).toEqual([1, null, 2]);
+  });
+
+  it("is unknown for lists the page calls suggestions (ASMAJ2745)", () => {
+    const page = (note: string) =>
+      `<p>1. ESS262H1</p><p>${note}</p><p>Biogeochemistry</p><p>ESS223H1/ENV233H, ESS311H1, ESS312H1</p>`;
+    const clusters = "The following clusters of courses are neither mutually exclusive nor meant to limit choice but";
+    // 2020-21, then 2018-19
+    for (const note of [
+      `${clusters} intended to show logical course complements. These are not POSt requirements.`,
+      `${clusters} intended to recommend logical course complements to the foundation and core courses.`,
+    ]) {
+      expect(creditsOf(page(note))).toEqual([0.5, null, null, null]);
+    }
+    expect(creditsOf(page("Students take all of these."))).toEqual([0.5, null, null, 1.5]);
+  });
+
+  it("is nothing for the lettered groups a page refers to (2021-22 ASSPE1253)", () => {
+    const groups =
+      "<p>Group 2A: ESS224H1, ESS241H1</p><p>Group 2B: ESS223H1/ENV233H, ESS312H1, GGR201H1</p>";
+    const html =
+      "<p>If you plan to become APGO certified, we suggest you consider the following courses; together they " +
+      `fulfill groups 2A and 2B of the APGO requirements:</p>${groups}`;
+    expect(clausesOf(html).slice(1).map((clause) => [clause.advisory, clause.credits]))
+      .toEqual([[true, null], [true, null]]);
+    expect(clausesOf(groups).map((clause) => [clause.advisory, clause.credits])).toEqual([[false, 1], [false, 1.5]]);
+  });
+
+  it("counts a list to choose among once, however its departments are separated (ERMAJ1056)", () => {
+    const html =
+      "<p>FRE382H5 and FRE380H5 / FRE383H5 ; 2.0 credits to be chosen among the FRE Language Teaching and " +
+      "Learning courses: FRE325H5 , FRE351H5 , FRE352H5 ; JFL389H5 , JFL454H5 ; JLP388H5 (formerly JFL388H5 ); " +
+      "1.5 credits to be chosen among the LTL Language Teaching and Learning courses: LTL380H5 , LTL382H5 , LTL383H5 .</p>";
+    expect(creditsOf(html)).toEqual([4.5]);
+    const fre = ["FRE382H5", "FRE380H5", "FRE325H5", "FRE351H5"];
+    const ltl = ["LTL380H5", "LTL382H5", "LTL383H5"];
+    expect(statuses(html, ...fre, "FRE352H5", "JFL389H5", ...ltl)).toEqual({ "0.0": "met" });
+    expect(statuses(html, ...fre, "FRE352H5", "JFL389H5")).toEqual({ "0.0": "partial" });
+    expect(statuses(html, ...fre, "JFL389H5", ...ltl)).toEqual({ "0.0": "partial" });
   });
 });

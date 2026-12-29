@@ -131,6 +131,7 @@ export function isEngineeringProgram(id: string): boolean {
 const COURSE_CODE_SOURCE = "[A-Z]{3,4}\\d{2,3}[HY]\\d";
 const COURSE_CODE_ANCHORED = new RegExp(`^${COURSE_CODE_SOURCE}$`);
 const COURSE_CODE_GLOBAL = new RegExp(COURSE_CODE_SOURCE, "g");
+const COURSE_CODE_IN_TEXT = new RegExp(COURSE_CODE_SOURCE);
 
 /** Credit weight implied by a course code's session-length letter. */
 export function courseCreditWeight(code: string): number | null {
@@ -373,11 +374,11 @@ function spellOutCourses(text: string): string {
 
 const SHORT_CODE_RE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
 
-/**
 /** The rest of a sentence about a list of courses, "..., EAS325H, and EAS361Y are counted". */
 const CODES_IN_PROSE_RE =
   /^(?:[\s,/]*(?:(?:and|or)\s+)?[A-Z]{3,4}\d{2,3}[HY]\d?)*\s+(?:will|is|are|cannot|recommended)\b/i;
 
+/**
  * Completes codes printed without their campus digit ("CDN307H"). The other
  * codes in the text settle which campus is meant, those of the same subject
  * first. UTSC numbers its own courses differently, so beside those "MAT240H" is
@@ -407,8 +408,8 @@ export function completeCampusDigits(text: string): string {
 /** Makes a course and the number it used to have one choice instead of two requirements. */
 function joinFormerCodes(text: string): string {
   const code = `(${COURSE_CODE_SOURCE})`;
-  return text
   const formerly = "(?:formerly|previously)";
+  return text
     // "JPE251H5 and JPE252H5 (formerly JPE250Y5)": one full course became two halves.
     .replace(
       new RegExp(`${code} and ${code} ?\\( ?${formerly} ([A-Z]{3,4}\\d{2,3}Y\\d) ?\\)`, "g"),
@@ -1539,11 +1540,37 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** The most a program can be worth: an honours degree. */
+const DEGREE_CREDITS = 20;
+
+const BRACKETED_TOTAL_RE =
+  /\((?:(?:a )?total of |no more than )?(\d+(?:\.\d+)?) credits?(?: in total)?\)/gi;
+
+/**
+ * The total a clause prints beside its courses, as a label ("Core courses (1.5
+ * credits): A and B") or at the end ("A and B (total of 1.0 credit)"). It says
+ * what the listed courses add up to, or how much of the list to take.
+ */
+function printedTotal(text: string, sum: number): number | null {
+  const plain = normalizeCreditUnits(text);
+  const [total, ...others] = plain.matchAll(BRACKETED_TOTAL_RE);
+  if (!total || others.length) return null;
+  const credits = Number(total[1]);
+  const before = plain.slice(0, total.index);
+  if (ANY_CREDITS_RE.test(before)) return null;
+  if (!COURSE_CODE_IN_TEXT.test(before)) return /[a-z]/i.test(before) ? credits : null;
+  // `sum` counts the printed amount too. If the courses are worth less than it,
+  // it is the heading of the rows below: "TRN250Y1 Year 3 (2 FCEs)".
+  const closes = /^\.?$/.test(plain.slice(total.index + total[0].length).trim());
+  return closes && credits <= sum - credits ? credits : null;
+}
+
 /**
  * Credits a clause contributes. Normally `creditsForReq`, except when the
- * clause uses "including" / "of which": those name a *subset* of the credits
- * already required, so the clause is worth the largest component rather than
- * the sum ("4.0 credits, including 1.0 credit at the 300+ level" is 4.0).
+ * clause prints its own total, or uses "including" / "of which": those name a
+ * *subset* of the credits already required, so the clause is worth the largest
+ * component rather than the sum ("4.0 credits, including 1.0 credit at the 300+
+ * level" is 4.0).
  */
 function creditsForClause(req: ProgramReq, text: string): number | null {
   const additional = text.match(ADDITIONAL_CREDITS_RE) ?? text.match(SUBJECT_CREDITS_RE);
@@ -1568,7 +1595,9 @@ function creditsForClause(req: ProgramReq, text: string): number | null {
     return max;
   }
 
-  return creditsForReq(req);
+  const sum = creditsForReq(req);
+  if (sum === null || req.kind !== "allOf") return sum;
+  return printedTotal(text, sum) ?? sum;
 }
 
 const SUBSET_TEXT_RE = /\b(?:including|of\s+which|which\s+must\s+include)\b/i;
@@ -1855,6 +1884,15 @@ export function parseCompletionRequirements(
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
     if (only?.kind === "chooseCredits") totalCredits = only.credits;
   }
+  // What a list of electives adds up to is not what the student has to earn. It
+  // is one if it is worth more than the program (or than a degree, if the page
+  // has no total), or if the page says "The following clusters of courses are
+  // neither mutually exclusive nor meant to limit choice" (ASMAJ2745).
+  let suggestions = false;
+  for (const clause of clauses) {
+    if (suggestions || (totalCredits ?? DEGREE_CREDITS) < (clause.credits ?? 0)) clause.credits = null;
+    suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
+  }
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -1940,7 +1978,7 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
   );
   for (const [i, heading] of clauses.entries()) {
     if (/\b(?:all required|must complete|mandatory)\b/i.test(heading.text)) continue;
-    const group = hasGroups && heading.text.match(/^(Group [A-Z0-9]|Cluster [A-Z]|List [A-Z]|Core Group)\b/);
+    const group = hasGroups && heading.text.match(/^(Group (?:[A-Z0-9]|\d[A-Z])|Cluster [A-Z]|List [A-Z]|Core Group)\b/);
     const title = heading.text.split(":", 1)[0]!.trim().toLowerCase();
     const key = group ? group[1]!.toLowerCase() : titles.has(title) ? title : null;
     const appendix = /^(?:\(sub-group: [^)]+\)|temporal requirement|(?:equivalent|methodology) courses)$/i.test(heading.text);
@@ -2163,6 +2201,12 @@ function withCompletedCodes(courses: string[], text: string): string[] {
 
 function reparseClause(text: string): ProgramReq | null {
   const trimmed = normalizeCreditUnits(normalizeCourseCodes(text.trim()))
+    // ERMAJ1056: "2.0 credits to be chosen among ...: A, B ; C ; 1.5 credits". One
+    // list, whose semicolons only separate departments, runs to the next amount.
+    .replace(
+      /\bcredits? to be chosen [^:;]*:.*?(?=;\s*\d+(?:\.\d+)? credits?\b|$)/gi,
+      (list) => list.replace(/;/g, ","),
+    )
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     // A permission-only alternative does not create another credit target.
     .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "")
