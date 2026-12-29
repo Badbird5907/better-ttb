@@ -285,6 +285,10 @@ function liftRemarks(line: string, kind: RequisiteKind): { text: string; remarks
 
     // "BCH242Y1 (Note: BCH210H1 may be acceptable with permission)" names
     // another option for the course beside it.
+    if (/^exceptions? for .+ may be made\b/i.test(body)) {
+      text = text.replace(group, `or ${protectProse(body)}`);
+      continue;
+    }
     if (ANOTHER_WAY_IN.test(body)) {
       text = text.replace(group, `/ ${protectProse(body.replace(NOTE, "").trim())}`);
       continue;
