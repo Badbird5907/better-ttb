@@ -1,5 +1,7 @@
 import { blankTitleCodes } from "@/lib/title-codes";
 
+import { blankLabels } from "./blank-labels";
+
 export type CourseOutcome = "passed" | "failed" | "dropped" | "in-progress";
 
 /**
@@ -36,7 +38,8 @@ export interface ImportEntry extends ParsedCourse {
   selectedByDefault: boolean;
 }
 
-type KnownCodes = Pick<ReadonlyMap<string, unknown>, "has" | "keys">;
+/** The codes in the timetable, each with its title. */
+type KnownCodes = Pick<ReadonlyMap<string, unknown>, "get" | "has" | "keys">;
 
 /** A code in the text, up to the row of text it begins. */
 interface CodeMatch {
@@ -89,8 +92,6 @@ const STATUS_OUTCOMES: Readonly<Record<string, CourseOutcome>> = {
 };
 const LETTER_GRADE = /^[A-F][+-]?$/;
 const NUMBER = /^\d{1,3}(?:\.\d+)?%?$/;
-// A number after one of these is part of a section, a term or a place.
-const NUMBERED_LABEL = /^(?:LEC|TUT|PRA|SEC|SECTION|FALL|WINTER|SUMMER|YEAR|ROOM)$/;
 const PASS_MARK = 50;
 
 const OUTCOME_RANK: Readonly<Record<CourseOutcome, number>> = {
@@ -110,8 +111,10 @@ export function parseCourseText(
   knownCodes: KnownCodes,
   faculty = "ARTSC",
 ): ParsedCourseText {
-  const source = blankTitleCodes(text.replace(/[\u00a0\u202f]/g, " "));
-  const rows = findCodes(source, knownCodes, faculty);
+  const source = blankLabels(blankTitleCodes(text.replace(/[\u00a0\u202f]/g, " ")));
+  const rows = findCodes(source, knownCodes, faculty).filter(
+    (row, index, all) => !isInTitle(row, all[index - 1]?.code, source, knownCodes),
+  );
   const results = readResults(source, rows, faculty);
   const courses = new Map<string, ParsedCourse>();
   const unmatched = new Set<string>();
@@ -217,6 +220,18 @@ function findCodes(source: string, knownCodes: KnownCodes, faculty: string): Cod
   });
 }
 
+/** Whether the title of the course before a code names it: "(APS162 transfer)". */
+function isInTitle(
+  { text, start }: CodeMatch,
+  course: string | null | undefined,
+  source: string,
+  knownCodes: KnownCodes,
+): boolean {
+  const title = String((course && knownCodes.get(course)) ?? "").toUpperCase();
+
+  return source[start - 1] === "(" && title.includes(`(${text} `);
+}
+
 function codesIn(subject: string, knownCodes: KnownCodes): string[] {
   return [...knownCodes.keys()].filter((code) => code.startsWith(subject));
 }
@@ -271,16 +286,20 @@ function readResults(
   rows: readonly CodeMatch[],
   faculty: string,
 ): CourseResult[] {
-  const leading = leadingNumbers(source, rows);
+  const leading = leadingResults(source, rows);
 
-  if (leading?.are === "marks") {
-    return leading.numbers.map(graded);
+  if (leading) {
+    return leading;
   }
 
-  const bodies = rows.map(({ end }, index) => {
+  const numbering = listNumbering(source, rows);
+  const bodies = rows.map(({ start, end }, index) => {
     const next = rows[index + 1];
-    const body = source.slice(end, next?.start);
-    const text = next && leading ? body.replace(LEADING_NUMBER, "") : body;
+    const line = lineBefore(source, start);
+    const rest = source.slice(end, next?.start);
+    // Otherwise the end of "(STA130H1 70)" looks like the "70)" of a list.
+    const body = line.lastIndexOf("(") > line.lastIndexOf(")") ? rest.replace(")", "") : rest;
+    const text = next && numbering ? body.replace(numbering, "") : body;
     // What is left of the next row's line belongs to that row.
     return next && text.includes("\n") ? text.slice(0, text.lastIndexOf("\n")) : text;
   });
@@ -311,43 +330,50 @@ function asExtra(result: CourseResult): CourseResult {
   return result.outcome === "passed" ? { ...result, question: "extra" } : result;
 }
 
-const LEADING_NUMBER = /(?:^|[\n,;|])\s*\(?(\d{1,3})([.):]?)[\s,–-]*$/;
+const LEADING_RESULT = new RegExp(
+  String.raw`(?:^|[\n,;|])\s*\(?(\d{1,3}|CR|${Object.keys(STATUS_OUTCOMES).join("|")})[\s,–-]*$`,
+  "i",
+);
+/** An item of a numbered list. It can follow a title or several courses. */
+const ITEM_NUMBER = /(?:^|[\s,;|])\(?(\d{1,3})[.):][\s,–-]*$/;
 
-/**
- * Numbers in front of every code either number the list or, as in "84 CSC148H1,
- * 41 MAT137Y1", are marks.
- */
-function leadingNumbers(
-  source: string,
-  rows: readonly CodeMatch[],
-): { are: "positions" | "marks"; numbers: number[] } | null {
-  const found = rows.flatMap((row, index) => {
-    const match = LEADING_NUMBER.exec(source.slice(rows[index - 1]?.end ?? 0, row.start));
+/** Results in front of every code, as in "84 CSC148H1, LWD MAT137Y1". */
+function leadingResults(source: string, rows: readonly CodeMatch[]): CourseResult[] | null {
+  const results = matchesBefore(source, rows, LEADING_RESULT).flatMap((cell) =>
+    isMark(cell) ? graded(toGrade(cell)) : (readStatus([cell.toUpperCase()]) ?? []),
+  );
+  // With one after the last code, each belongs to the code before it.
+  const last = readResult(source.slice(rows.at(-1)?.end));
 
-    return match ? { number: Number(match[1]), punctuated: match[2] !== "" } : [];
-  });
-  const [first] = found;
-  const last = rows.at(-1);
-
-  if (!first || !last || found.length < rows.length) {
-    return null;
-  }
-
-  const numbers = found.map(({ number }) => number);
-
-  if (
-    numbers.length > 1 &&
-    (first.number <= 1 || first.punctuated) &&
-    numbers.every((number, index) => number === first.number + index)
-  ) {
-    return { are: "positions", numbers };
-  }
-
-  return numbers.every((number) => number >= 10 && number <= 100) &&
-    !found.some(({ punctuated }) => punctuated) &&
-    !/\d/.test(source.slice(last.end))
-    ? { are: "marks", numbers }
+  return results.length === rows.length && last.grade === null && last.outcome === "passed"
+    ? results
     : null;
+}
+
+/** The pattern of the list numbers in front of codes, which can look like marks. */
+function listNumbering(source: string, rows: readonly CodeMatch[]): RegExp | null {
+  const isSequence = (numbers: readonly number[]) =>
+    numbers.every((number, index) => index === 0 || number === 1 || number === numbers[index - 1]! + 1);
+  const items = matchesBefore(source, rows, ITEM_NUMBER);
+  const numbers = items.filter((item) => item !== "").map(Number);
+
+  // The first number can be left out of what was copied.
+  if ((items[0] === "" ? numbers[0] === 2 : numbers.length > 1) && isSequence(numbers)) {
+    return ITEM_NUMBER;
+  }
+
+  const plain = matchesBefore(source, rows, LEADING_RESULT);
+
+  return /^[01]$/.test(plain[0] ?? "") && !plain.includes("") && isSequence(plain.map(Number))
+    ? LEADING_RESULT
+    : null;
+}
+
+/** What `pattern` captures in front of each code, or nothing. */
+function matchesBefore(source: string, rows: readonly CodeMatch[], pattern: RegExp): string[] {
+  return rows.map(
+    ({ start }, index) => pattern.exec(source.slice(rows[index - 1]?.end ?? 0, start))?.[1] ?? "",
+  );
 }
 
 /** `body` is the text between a course code and the next one. */
@@ -455,7 +481,7 @@ function readLine(line: string): CourseResult | null {
     cells.find((cell, index) => isMark(cell) && isLetterFor(toGrade(cell), cells[index + 1])) ??
     cells.slice(0, 1).find(isMark) ??
     /(?:^|[^\d.])(\d{1,3}(?:\.\d+)?)\s*%/.exec(line)?.[1] ??
-    (isMark(last) && !NUMBERED_LABEL.test(cells[end - 2] ?? "") ? last : undefined) ??
+    (isMark(last) ? last : undefined) ??
     // A lone digit can be a mark too, except that "MAT137Y1 1" gives its credits.
     (cells.length === 1 && /^[02-9]$/.test(cells[0]!) ? cells[0] : undefined);
 
@@ -475,7 +501,7 @@ function isMark(cell = ""): boolean {
 
 /** Reads a mark or status on a line of its own, below the code or its title. */
 function readCells(body: string): CourseResult | null {
-  const lines = body.split(/[\r\n]+/).slice(1).filter((line) => line.trim() !== "");
+  const lines = body.split(/[\r\n]+/).slice(1).filter((line) => cellsOf(line).length > 0);
   const isResult = (line: string) => {
     const [cell = "", ...others] = cellsOf(line);
 
@@ -514,7 +540,7 @@ function cellsOf(text: string): string[] {
     // "41/100" and "41/F" hold a mark, but "10/2025" and "CR/NCR" don't.
     .replace(/(?<=[\d%])\/(?:100\b|(?=[A-Z]))|(?<=[A-Z+-])\/(?=\d)/g, " ")
     .split(/[\s,;:|="()[\]]+/)
-    .map((cell) => cell.replace(/^[–—/-]+|[./]+$/g, ""))
+    .map((cell) => cell.replace(/^[–—/-]+|[./]+$|(?<=\d)[–—-]+$/g, ""))
     .filter((cell) => cell !== "");
 }
 

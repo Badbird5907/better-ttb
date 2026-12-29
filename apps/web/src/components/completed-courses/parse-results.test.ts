@@ -14,6 +14,9 @@ const CATALOG = new Map(
     "MIN450H1", "CDP1000H",
   ].map((code) => [code, code]),
 );
+// Only these two official titles name another course without "formerly".
+CATALOG.set("APS062H1", "Calculus I (APS162 transfer)");
+CATALOG.set("APS064H1", "Introduction to Chemistry from a Materials Perspective (APS164 Transfer)");
 
 const parse = (text: string, faculty?: string) => parseCourseText(text, CATALOG, faculty);
 const summary = (text: string, faculty?: string) =>
@@ -182,6 +185,7 @@ describe("codes inside a title", () => {
     ["SOC365H1 Gender Relations (formerly SOC365Y1) 41", 41, "failed"],
     ["POL222H1\tIntroduction to Quantitative Reasoning I (formerly POL 322H1)\t0.50\tNCR", null, "failed"],
     ["APS062H1\tCalculus I (APS162 transfer)\t0.50\t45\tF", 45, "failed"],
+    ["APS064H1\tIntroduction to Chemistry from a Materials Perspective (APS164\t0.50\t45\tF", 45, "failed"],
     // The same words cut short or without parentheses.
     ["SOC365H1\tGender Relations (formerly SOC365Y1\t0.50\t45\tF", 45, "failed"],
     ["STA304H1\tSurveys, replaces STA322H1 from 2020\t0.50\t45\tF", 45, "failed"],
@@ -207,6 +211,24 @@ describe("codes inside a title", () => {
     for (const note of ["(CHM135H1 transfer credit)", "(CHM135H1 transfer)"]) {
       expect(ticked(`CSC207H1, MAT137Y1 84 ${note}`)).toEqual(["CSC207H1", "MAT137Y1", "CHM135H1"]);
     }
+  });
+
+  it("lists courses that a student mentions in their own words", () => {
+    expect(summary("CSC207H1 84 (previously took STA130H1 70)")).toEqual([
+      ["CSC207H1", 84, "passed"],
+      ["STA130H1", 70, "passed"],
+    ]);
+    expect(summary("CSC207H1 84 (previously STA130H1 41)")).toEqual([
+      ["CSC207H1", 84, "passed"],
+      ["STA130H1", 41, "failed"],
+    ]);
+    expect(ticked("MAT137Y1 (previously took MAT135H1 and MAT136H1)")).toEqual([
+      "MAT137Y1", "MAT135H1", "MAT136H1",
+    ]);
+    expect(parse("CSC207H1, MAT137Y1 84 (CHM135 transfer)")).toMatchObject({
+      courses: [{ code: "CSC207H1" }, { code: "MAT137Y1", grade: 84 }],
+      unmatched: ["CHM135"],
+    });
   });
 
   // Courses can come without credits or a grade beside others that have them.
@@ -285,6 +307,34 @@ describe("marks without a credit weight between tabs or spaces", () => {
     expect(summary("ECE191H1\nSeminar\n0.15\nNCR")).toEqual([["ECE191H1", null, "failed"]]);
   });
 
+  it("reads statuses among marks written before their courses", () => {
+    expect(summary("84 CSC207H1, LWD STA130H1, NCR MAT137Y1, 41 RLG373H1")).toEqual([
+      ["CSC207H1", 84, "passed"],
+      ["STA130H1", null, "dropped"],
+      ["MAT137Y1", null, "failed"],
+      ["RLG373H1", 41, "failed"],
+    ]);
+  });
+
+  it("doesn't take the numbers of a list with several courses to an item for marks", () => {
+    for (const text of [
+      "1. CSC207H1, STA130H1 2. MAT137Y1, RLG373H1",
+      "CSC207H1, STA130H1 2. MAT137Y1, RLG373H1",
+      "9. CSC207H1 Software Design 10. STA130H1 Statistics 11. MAT137Y1, RLG373H1",
+    ]) {
+      expect(ticked(text)).toEqual(["CSC207H1", "STA130H1", "MAT137Y1", "RLG373H1"]);
+    }
+    expect(summary("1. CSC207H1 84, STA130H1 41 2. MAT137Y1 5.")).toEqual([
+      ["CSC207H1", 84, "passed"],
+      ["STA130H1", 41, "failed"],
+      ["MAT137Y1", 5, "failed"],
+    ]);
+    expect(summary("CSC207H1 5. STA130H1 84.")).toEqual([
+      ["CSC207H1", 5, "failed"],
+      ["STA130H1", 84, "passed"],
+    ]);
+  });
+
   it("reads marks written before their courses, but not list numbers", () => {
     expect(summary("84 CSC207H1\n41 STA130H1")).toEqual([
       ["CSC207H1", 84, "passed"],
@@ -317,6 +367,35 @@ describe("marks without a credit weight between tabs or spaces", () => {
     expect(parse(text).courses[0]?.grade).toBeNull();
   });
 
+  it.each([
+    "CSC207H1 Oct 12",
+    "CSC207H1 Sept. 23, 2024",
+    "CSC207H1 (2023 - 24)",
+    "CSC207H1 Fall '23",
+    "CSC207H1 Fall 23-24",
+    "CSC207H1 (grade 12)",
+    "CSC207H1 24 seats",
+    "CSC207H1 10:00",
+  ])("doesn't take a date, a school grade or a count for a mark: %s", (text) => {
+    expect(ticked(text)).toEqual(["CSC207H1"]);
+    expect(parse(text).courses[0]?.grade).toBeNull();
+    expect(ticked(`${text}\nSTA130H1`)).toEqual(["CSC207H1", "STA130H1"]);
+  });
+
+  it.each([
+    ["CSC207H1 Oct 12 41", 41],
+    ["CSC207H1 Dec 41", 41],
+    ["CSC207H1 2024 - 41", 41],
+    ["CSC207H1 Software Design since 1900 - 17", 17],
+    ["CSC207H1 Grade: 12", 12],
+    ["CSC207H1 grade 12 F", 12],
+    ["CSC207H1 grade 41", 41],
+    ["CSC207H1 (final grade 41)", 41],
+    ["CSC207H1 LEC 12 41", 41],
+  ])("still reads the mark in %s", (text, grade) => {
+    expect(summary(text)).toEqual([["CSC207H1", grade, "failed"]]);
+  });
+
   it("asks whether an F on its own is the term or the grade", () => {
     for (const text of ["CSC207H1 F, STA130H1 84", "CSC207H1\tSoftware Design\tF\tC\nSTA130H1\t84"]) {
       expect(ticked(text)).toEqual(["STA130H1"]);
@@ -325,6 +404,65 @@ describe("marks without a credit weight between tabs or spaces", () => {
     // Written against the code, or beside other terms, it's the term.
     expect(ticked("CSC207H1F, STA130H1-F")).toEqual(["CSC207H1", "STA130H1"]);
     expect(ticked("CSC207H1 F, STA130H1 S")).toEqual(["CSC207H1", "STA130H1"]);
+  });
+});
+
+describe("terms beside a mark", () => {
+  const ROWS = [
+    "CSC207H1\tTERM\tMARK",
+    "CSC207H1, TERM, MARK",
+    "CSC207H1 TERM MARK",
+    "CSC207H1 (TERM): MARK",
+    "CSC207H1\tSoftware Design\tTERM\tMARK",
+    "CSC207H1,Software Design,TERM,MARK",
+    "| CSC207H1 | Software Design | TERM | MARK |",
+    "CSC207H1\tSoftware Design\t0.50\tTERM\tMARK",
+    "CSC207H1\t0.50\tTERM\tMARK",
+    "CSC207H1\tSoftware Design\tTERM\tMARK\t0.50",
+    "CSC207H1\nSoftware Design\nTERM\nMARK",
+    "CSC207H1\tSoftware Design\tMARK\tTERM",
+    "CSC207H1, Software Design, MARK, TERM",
+    "CSC207H1 Software Design MARK TERM",
+    "CSC207H1 Software Design MARK (TERM)",
+    "CSC207H1: Software Design - MARK - TERM",
+    "MARK CSC207H1 TERM",
+  ];
+  const TERMS = [
+    "2024 Fall", "Fall 2024", "Fall", "Winter", "Fall/Winter 2024-25", "2024-2025 Fall/Winter",
+    "Fall 2024 - Winter 2025", "Winter '25", "F24", "20249", "2024-09", "Dec 2024", "Fall Term 2024",
+  ];
+
+  describe.each(ROWS)("in rows like %s", (row) => {
+    it.each(TERMS)("reads the result beside %s", (term) => {
+      const read = (mark: string) => summary(row.replace("TERM", term).replace("MARK", mark));
+      expect(read("41")).toEqual([["CSC207H1", 41, "failed"]]);
+      expect(read("84")).toEqual([["CSC207H1", 84, "passed"]]);
+      expect(read("NCR")).toEqual([["CSC207H1", null, "failed"]]);
+    });
+  });
+
+  it.each(["CSC207H1\tFall\t23", "CSC207H1, Fall, 23", "CSC207H1 2024 Fall 23", "CSC207H1 Fall 23%"])(
+    "takes a number for the mark in a column of its own or after a year: %s",
+    (text) => {
+      expect(summary(text)).toEqual([["CSC207H1", 23, "failed"]]);
+    },
+  );
+
+  it("goes by the other rows when a number could be the year or the mark", () => {
+    expect(ticked("CSC207H1 Fall 23\nSTA130H1 Winter 24")).toEqual(["CSC207H1", "STA130H1"]);
+    expect(summary("CSC207H1 Fall 23\nSTA130H1 Winter 88")).toEqual([
+      ["CSC207H1", 23, "failed"],
+      ["STA130H1", 88, "passed"],
+    ]);
+  });
+
+  it("reads each row of a table with a term column", () => {
+    const text = "Course\tTerm\tMark\nCSC207H1\t2024 Fall\t41\nMAT137Y1\t2024 Fall\t88";
+    expect(summary(text)).toEqual([
+      ["CSC207H1", 41, "failed"],
+      ["MAT137Y1", 88, "passed"],
+    ]);
+    expect(ticked(text)).toEqual(["MAT137Y1"]);
   });
 });
 
