@@ -1,0 +1,269 @@
+import type { ReqNode } from "./ast";
+import { accepts, matchCoursePool, type CreditPool } from "./credits";
+import { parseRequisite } from "./parse";
+import { evaluateReq } from "./satisfies";
+import { NO_REQUIREMENT, NOTE_TO_END, splitSentences, talksAboutCourses } from "./statements";
+import { htmlToLines, separateFullYear } from "./text";
+
+/**
+ * Reads which courses cannot be counted together. The calendar lists courses,
+ * pairs of courses and whole subjects, and limits some of them to a topic, a
+ * term or an order. Anything else stays as written and rules nothing out.
+ */
+
+export interface Exclusion {
+  /**
+   * A course, a group that only counts as a whole, or wording to show. A code
+   * without its campus digit, "CSC108H", is that course at any campus.
+   */
+  rule: ReqNode;
+  /** The courses that wording such as "Any PHY course" covers. */
+  pool?: CreditPool;
+  /** Set when it only counts if it was taken first. Taking it later is fine. */
+  first?: true;
+}
+
+// "VIS306H" leaves out the campus digit, and "VPHA46" the "H3".
+const WRITTEN_CODE = "(?:[A-Z]{3,4}\\d{2,3}[HY]\\d?|[A-Z]{3}[A-D]\\d{2})(?![A-Za-z0-9])";
+const COURSE = new RegExp(`^${WRITTEN_CODE}`);
+const ONLY_A_COURSE = new RegExp(`^${WRITTEN_CODE}$`);
+
+const LEAD_IN = /^(?:exclusions?\s*:|also\s+excluded\s+are|in\s+addition,?|any\s+of(?=\s+[A-Z]{3}))\s*/i;
+// "CSCA08H3 may not be taken after or concurrently with CSCA48H3"
+const NOT_AFTER =
+  /^(?:(this\s+course|[A-Z]{3,4}\d{2,3}[HY]\d?)\s+)?(?:may|can)\s*not\s+be\s+taken\s+(?:(?:with|concurrently)[\s-]+or\s+)?after\b[\s-]*(?:or\s+(?:concurrently\s+with|at\s+the\s+same\s+time\s+as)[\s:-]*)?/i;
+const TAKEN_FIRST =
+  /^\s*\(?\s*(?:if\s+)?taken\s+(?:previously|concurrently)(?:\s+or\s+(?:previously|concurrently))?\s*\)?/i;
+
+// "or equivalent" keeps its "or", so that it reads well on its own.
+const JOIN = /^\s*(?:[,/&+]\s*)?(?:(?:and\/or|and|or(?!\s+(?:equivalent|higher)\b))\b\s*)?/i;
+const JOIN_AT_END = /\s*(?:(?:[,/&+]|\s(?:and\/or|and|or)\b)\s*)+$/i;
+const TERM = /^(?:offered|taken|if|when|fall|winter|summer|20\d\d)\b/i;
+
+export function parseExclusions(html: string | null | undefined, courseCode?: string): Exclusion[] {
+  const exclusions = htmlToLines(html).flatMap((line) => {
+    const note = line.match(NOTE_TO_END);
+    const rules = (note ? line.slice(0, note.index! + note[1]!.length) : line)
+      .replace(/(?<![.;])\s+(?=Not\s+open\s+to\b)/g, "; ")
+      // "FSL200+ level courses"
+      .replace(/\b([A-Z]{3})(?=\d00\+)/g, "$1 ");
+    return [
+      ...splitSentences(rules).flatMap(splitParts).flatMap((part) => readPart(part, courseCode)),
+      ...(note ? [wording(note[2]!)] : []),
+    ];
+  });
+
+  const seen = new Set<string>();
+  return exclusions.filter(({ rule }) => {
+    const key = JSON.stringify(rule);
+    const repeated = seen.has(key) || (rule.type === "course" && isWrittenAs(rule.code, courseCode));
+    seen.add(key);
+    return !repeated;
+  });
+}
+
+function wording(text: string): Exclusion {
+  return { rule: { type: "text", text: text.trim() } };
+}
+
+/** Splits at semicolons outside brackets. */
+function splitParts(sentence: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  for (let i = 0; i <= sentence.length; i += bracketLength(sentence.slice(i)) || 1) {
+    if (i < sentence.length && sentence[i] !== ";") continue;
+    parts.push(sentence.slice(start, i).trim().replace(/\.$/, ""));
+    start = i + 1;
+  }
+  return parts;
+}
+
+function readPart(part: string, courseCode: string | undefined): Exclusion[] {
+  const text = separateFullYear(part.replace(LEAD_IN, ""));
+  if (!/[a-z0-9]/i.test(text) || NO_REQUIREMENT.test(text)) return [];
+
+  const notAfter = text.match(NOT_AFTER);
+  const isAboutThisCourse = !notAfter?.[1] || /^this/i.test(notAfter[1]) || isWrittenAs(notAfter[1], courseCode);
+  if (notAfter && isAboutThisCourse) {
+    return readList(text.slice(notAfter[0].length)).map((exclusion) => ({ ...exclusion, first: true }));
+  }
+  return notAfter || talksAboutCourses(text) ? [wording(text)] : readList(text);
+}
+
+// ---------------------------------------------------------------------------
+// Lists
+// ---------------------------------------------------------------------------
+
+interface Item {
+  rule: ReqNode;
+  start: number;
+  end: number;
+  /** What stands between it and the item before. */
+  join: string;
+}
+
+/** Reads "A, B/ C (Topic: ...) offered in Fall 2024, native speakers". */
+function readList(text: string): Exclusion[] {
+  const items = findItems(text);
+  const result: Exclusion[] = [];
+  let open: Item[] = [];
+
+  const close = (): void => {
+    result.push(...joinPairs(open).flatMap(({ rule }) => (rule.type === "or" ? rule.children : [rule])).map((rule) => ({ rule })));
+    open = [];
+  };
+
+  for (let index = -1; index < items.length; index += 1) {
+    const item = items[index];
+    const next = items[index + 1];
+    if (item) open.push(item);
+    let from = item?.end ?? 0;
+    const end = next?.start ?? text.length;
+
+    const takenFirst = item && text.slice(from, end).match(TAKEN_FIRST);
+    if (takenFirst) {
+      close();
+      result.forEach((exclusion) => (exclusion.first = true));
+      from += takenFirst[0].length;
+    }
+
+    const gap = text.slice(from, end);
+    const separator = gap.match(JOIN)![0];
+    const prose = gap.slice(separator.length).replace(next ? JOIN_AT_END : /$^/, "").trim();
+    if (!/[a-z0-9]/i.test(prose)) continue;
+
+    const isLimit = open.length > 0 && !/^\(?\s*or\b/i.test(prose) && (!separator.trim() || TERM.test(prose));
+    if (isLimit) {
+      const start = limitStart(open, prose);
+      const limited = open.splice(start);
+      close();
+      result.push(wording(text.slice(limited[0]!.start, from + gap.indexOf(prose) + prose.length)));
+      continue;
+    }
+
+    close();
+    // "placement in FSL120H1", "experience in courses like FRE491H5": the
+    // courses only help to describe something else.
+    const introduces = next && !JOIN_AT_END.test(gap);
+    if (introduces && !/\bincluding$/i.test(prose)) {
+      return [...result, ...readProse(text.slice(from + separator.length))];
+    }
+    result.push(...readProse(prose));
+  }
+
+  close();
+  return result;
+}
+
+/** Finds the courses, and the brackets that hold only courses. */
+function findItems(text: string): Item[] {
+  const items: Item[] = [];
+  let i = 0;
+
+  while (i < text.length) {
+    const isBracket = /[([]/.test(text[i]!);
+    const length = isBracket
+      ? bracketLength(text.slice(i))
+      : /[A-Za-z0-9]/.test(text[i - 1] ?? "")
+        ? 0
+        : (text.slice(i).match(COURSE)?.[0].length ?? 0);
+    const rule = length > 0 ? readGroup(text.slice(i, i + length)) : null;
+    if (rule) {
+      const join = text.slice(items.at(-1)?.end ?? i, i);
+      items.push({ rule, start: i, end: i + length, join: join.trim().toLowerCase() });
+    }
+    i += Math.max(length, 1);
+  }
+
+  return items;
+}
+
+/** Length of the bracket that opens `text`, or 0 when it never closes. Other text counts as 1. */
+function bracketLength(text: string): number {
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (/[([]/.test(text[i]!)) depth += 1;
+    else if (/[)\]]/.test(text[i]!)) depth -= 1;
+    if (depth === 0) return i + 1;
+  }
+  return 0;
+}
+
+/** Reads "(A, B)" and "(A and B)" as both, and "/" or "or" inside them as a choice. */
+function readGroup(text: string): ReqNode | null {
+  const body = text.replace(/^[([]\s*/, "").replace(/\s*[)\]]$/, "");
+  // "[1.0 credit from (STA218H5 or MGT218H5) or STA220H5]" is one list
+  const amount = body.match(/^\d\.\d credits? from\b/)?.[0];
+  if (amount) return parseRequisite(`${amount} (${body.slice(amount.length).replace(/[()]/g, "")})`).root;
+
+  const needs = body.split(/\s*[,+]\s*|\s+and\s+/).map((need) => need.split(/\s*\/\s*|\s+or\s+/));
+  if (!needs.flat().every((code) => ONLY_A_COURSE.test(code))) return null;
+  return group("and", needs.map((codes) => group("or", codes.map((code) => ({ type: "course", code })))));
+}
+
+function group(type: "and" | "or", children: ReqNode[]): ReqNode {
+  return children.length === 1 ? children[0]! : { type, children };
+}
+
+/**
+ * Puts "A+B" together, and the "A and B" inside a longer list: "MAT137H5 and
+ * MAT139H5, JMB170Y". Between the last two items "and" only ends the list.
+ */
+function joinPairs(items: readonly Item[]): Item[] {
+  const isMixed = items.slice(1).some(({ join }) => join !== "and");
+  const joined: Item[] = [];
+
+  items.forEach((item, index) => {
+    const previous = joined.at(-1);
+    const isPair = item.join === "+" || (item.join === "and" && isMixed && index < items.length - 1);
+    if (previous && isPair) {
+      joined[joined.length - 1] = { ...previous, rule: { type: "and", children: [previous.rule, item.rule] } };
+    } else {
+      joined.push(item);
+    }
+  });
+  return joined;
+}
+
+/**
+ * Index of the first course a limit covers. "NEW357H1/AFR357H1 (Special Topics:
+ * ...)" is one course under two codes, and a closing "if ..." also covers "or".
+ */
+function limitStart(items: readonly Item[], limit: string): number {
+  const covers = /^if\b/i.test(limit) ? /^(?:\/|&|and|or)$/ : /^(?:\/|&|and)$/;
+  let start = items.length - 1;
+  while (start > 0 && covers.test(items[start]!.join)) start -= 1;
+  return start;
+}
+
+/** Whole subjects, and wording that stays as written. */
+function readProse(prose: string): Exclusion[] {
+  const result: Exclusion[] = [];
+  let rest = prose;
+
+  for (let match = matchCoursePool(rest); match; match = matchCoursePool(rest)) {
+    result.push({ ...wording(rest.slice(0, match.length)), pool: match.pool, first: true });
+    rest = rest.slice(match.length).replace(/^[,\s]+/, "");
+  }
+  return rest ? [...result, wording(rest)] : result;
+}
+
+// ---------------------------------------------------------------------------
+// Checking courses
+// ---------------------------------------------------------------------------
+
+/** "CSC108H" can be CSC108H1 or CSC108H5, and "VPHA46" is VPHA46H3. */
+export function isWrittenAs(written: string, code: string | undefined): boolean {
+  return code !== undefined && waysToWrite(code).includes(written);
+}
+
+function waysToWrite(code: string): string[] {
+  return [code, code.slice(0, -1), code.slice(0, -2)];
+}
+
+/** Whether `taken` includes everything the exclusion names. */
+export function isExcludedBy({ rule, pool }: Exclusion, taken: ReadonlySet<string>): boolean {
+  if (pool) return [...taken].some((code) => accepts(pool, code));
+  const names = [...taken].flatMap(waysToWrite);
+  return evaluateReq(rule, Object.fromEntries(names.map((name) => [name, null]))) === "met";
+}

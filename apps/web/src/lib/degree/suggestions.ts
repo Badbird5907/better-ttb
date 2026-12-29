@@ -23,7 +23,7 @@ import {
 } from "@/lib/degree/breadth";
 import type { ReqNode } from "@/lib/requisites/ast";
 import type { CreditWeights } from "@/lib/requisites/credits";
-import { creditWeights, type RequisiteGraph } from "@/lib/requisites/graph";
+import { creditWeights, isRuledOut, type RequisiteGraph } from "@/lib/requisites/graph";
 import { evaluateReq, type CompletedCourses } from "@/lib/requisites/satisfies";
 import { TERM_LABELS } from "@/lib/term";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
@@ -193,7 +193,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     candidates.delete(best.code);
 
     for (const code of candidates.keys()) {
-      if (isRuledOut(graph, code, best.code)) {
+      if (isRuledOut(graph, code, counted)) {
         candidates.delete(code);
       }
     }
@@ -276,7 +276,7 @@ function findCandidates(
       counted.has(code) ||
       !courseCreditWeight(code) ||
       course.maxCredit === 0 ||
-      [...counted].some((taken) => isRuledOut(graph, code, taken))
+      isRuledOut(graph, code, counted)
     ) {
       continue;
     }
@@ -396,21 +396,6 @@ function unclearLeaf(node: ReqNode, completed: CompletedCourses, weights: Credit
 
   // A course already taken says more than wording like "or equivalent".
   return leaves.find((leaf) => leaf.type === "course") ?? leaves[0] ?? null;
-}
-
-/**
- * Whether `taken` rules out `code`. Either course can list the other, except
- * that CSC148H1 excluding CSC207H1 only means "not afterwards": CSC207H1 builds
- * on it.
- */
-function isRuledOut(graph: RequisiteGraph, code: string, taken: string): boolean {
-  const node = graph.nodes.get(code);
-
-  return (
-    (node?.exclusions.includes(taken) ?? false) ||
-    ((graph.nodes.get(taken)?.exclusions.includes(code) ?? false) &&
-      !node?.requisites.prereq?.courseCodes.includes(taken))
-  );
 }
 
 /** 1 for a first-year student, up to 4. */

@@ -30,11 +30,11 @@ export type Statement =
 const COURSES = new RegExp(CODE, "g");
 const HAS_COURSE = new RegExp(CODE);
 
-const NO_REQUIREMENT =
+export const NO_REQUIREMENT =
   /^(?:none|n\/a|no pre-?requisites?|this course has no pre-?requisites|open to all students)\s*(?:[.;,]\s*|$)/i;
 const HEADING = /^\W*(?:pre-?requisites?|co-?requisites?)\s*:\s*/i;
 const NOTE = /^\W*(?:notes?\b(?:\s*:|\s+that\b)|enrolment\s+procedures\s*:)/i;
-const NOTE_TO_END = /(^|\W)((?:notes?|enrolment\s+procedures)\s*:.*)$/i;
+export const NOTE_TO_END = /(^|\W)((?:notes?|enrolment\s+procedures)\s*:.*)$/i;
 
 // "Prerequisite for Faculty of Applied Science and Engineering students:",
 // "For Specialist:", "RC students:", "For FASE students,", "For Physics
@@ -87,7 +87,7 @@ const MORE_REQUIRED =
 /** A verb after the courses means the sentence talks about them, not lists them. */
 const TALKS_ABOUT = /\b(?:may|can|will|would|should|do|does|must|is|are)\b/i;
 
-function talksAboutCourses(text: string): boolean {
+export function talksAboutCourses(text: string): boolean {
   return TALKS_ABOUT.test(text.replace(/\([^()]*\)/g, ""));
 }
 
@@ -155,7 +155,7 @@ const ABBREVIATION = /\b(?:e\.g|i\.e|dr|prof|vs|no|st|incl|approx|min|etc|u\.s)$
 const NEXT_SENTENCE = /^\.\s+(?:[A-Z*([]|\d+\.\d credits?\b)/;
 
 /** Sentences outside brackets. Only a capital or bracket starts a new one. */
-function splitSentences(text: string): string[] {
+export function splitSentences(text: string): string[] {
   const sentences: string[] = [];
   let depth = 0;
   let start = 0;

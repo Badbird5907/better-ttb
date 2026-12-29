@@ -1,13 +1,15 @@
 import type { Course, SectionCode } from "@better-ttb/shared";
 
 import {
+  collectCourseCodes,
   isCourseNode,
   isGroupNode,
   type ParsedRequisite,
   type ReqNode,
 } from "./ast";
 import type { CreditWeights } from "./credits";
-import { extractCourseCodes, parseRequisite } from "./parse";
+import { isExcludedBy, isWrittenAs, parseExclusions, type Exclusion } from "./exclusions";
+import { parseRequisite } from "./parse";
 
 export type EdgeKind = "prereq" | "coreq" | "recprep";
 
@@ -26,8 +28,8 @@ export interface GraphNode {
   inCatalog: boolean;
   /** Parsed requisites from the preferred offering (F > S > Y). */
   requisites: Record<EdgeKind, ParsedRequisite | null>;
-  /** Flat code list parsed from exclusionsText. */
-  exclusions: string[];
+  /** What the course cannot be counted with, also from the preferred offering. */
+  exclusions: Exclusion[];
 }
 
 export interface RequisiteGraph {
@@ -131,7 +133,7 @@ export function buildRequisiteGraph(
       coreq: parseRequisite(info?.corequisitesText, { courseCode: code, kind: "coreq" }),
       recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };
-    node.exclusions = extractCourseCodes(info?.exclusionsText);
+    node.exclusions = parseExclusions(info?.exclusionsText, code);
   }
 
   // Second pass: build edges (so out-of-catalog placeholders can be created
@@ -188,6 +190,44 @@ export function descendants(
   return traverse(graph.edgesFrom, code, opts, (edge) => edge.to);
 }
 
+/**
+ * Whether the courses in `taken` rule out `code`. Either course can list the
+ * other, except that CSC209H1 excluding CSC469H1 only means "not afterwards":
+ * CSC469H1 builds on it.
+ */
+export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlySet<string>): boolean {
+  return (
+    exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken)) ||
+    [...taken].some((earlier) => lists(graph, earlier, code) && !comesAfter(graph, code, earlier))
+  );
+}
+
+function exclusionsOf(graph: RequisiteGraph, code: string): Exclusion[] {
+  return graph.nodes.get(code)?.exclusions ?? [];
+}
+
+/** Also true for half of a pair: BCH242Y1 covers both of "BCH210H1 and BCH311H1". */
+function lists(graph: RequisiteGraph, code: string, other: string): boolean {
+  return exclusionsOf(graph, code).some(
+    ({ rule, first }) => !first && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),
+  );
+}
+
+/**
+ * Whether `code` asks for `earlier`, or for a course in between that `earlier`
+ * lists as well. SPA101H1 lists every later course of its sequence.
+ */
+function comesAfter(graph: RequisiteGraph, code: string, earlier: string, seen = new Set<string>()): boolean {
+  seen.add(code);
+  const before = (graph.edgesTo.get(code) ?? []).filter((edge) => edge.kind === "prereq").map((edge) => edge.from);
+  return (
+    before.includes(earlier) ||
+    before.some(
+      (step) => !seen.has(step) && lists(graph, earlier, step) && comesAfter(graph, step, earlier, seen),
+    )
+  );
+}
+
 export function collectCourseLeaves(
   node: ReqNode | null,
 ): Array<{ code: string; minGrade?: number }> {
@@ -228,23 +268,21 @@ export function collectCourseLeaves(
   return leaves;
 }
 
+/** Courses named only inside a credit amount or in wording that stayed as text. */
+export function coursesInWording({ root, ruleCodes }: ParsedRequisite): string[] {
+  const inTree = new Set(collectCourseCodes(root));
+  return ruleCodes.filter((code) => !inTree.has(code));
+}
+
 // ---------------------------------------------------------------------------
 // Internals
 // ---------------------------------------------------------------------------
 
-/**
- * Course dependencies used for edges. For confident parses we use the AST
- * course leaves (carrying minGrade). When confidence is "none" we fall back to
- * every code outside the notes for better recall.
- */
+/** The courses to link. Those in the tree carry their minimum grade. */
 function edgeDependencies(
   parsed: ParsedRequisite,
 ): Array<{ code: string; minGrade?: number }> {
-  if (parsed.confidence === "none") {
-    return parsed.ruleCodes.map((code) => ({ code }));
-  }
-
-  return collectCourseLeaves(parsed.root);
+  return [...collectCourseLeaves(parsed.root), ...coursesInWording(parsed).map((code) => ({ code }))];
 }
 
 function pushEdge(

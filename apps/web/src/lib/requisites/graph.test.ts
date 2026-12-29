@@ -285,7 +285,7 @@ describe("buildRequisiteGraph", () => {
     expect(graph.edgesFrom.get("CSC311H1")?.map((edge) => edge.to)).toEqual(["CSC412H1"]);
   });
 
-  it("records flat exclusion codes on the node", () => {
+  it("records exclusions on the node", () => {
     const graph = buildRequisiteGraph([
       makeCourse({
         code: "CSC369H1",
@@ -293,9 +293,9 @@ describe("buildRequisiteGraph", () => {
       }),
     ]);
 
-    expect(graph.nodes.get("CSC369H1")?.exclusions).toEqual([
-      "CSC369H5",
-      "CSCC69H3",
+    expect(graph.nodes.get("CSC369H1")?.exclusions.map(({ rule }) => rule)).toEqual([
+      { type: "course", code: "CSC369H5" },
+      { type: "course", code: "CSCC69H3" },
     ]);
   });
 });

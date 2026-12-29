@@ -75,6 +75,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ProfRating } from "@/components/prof-rating";
 import { MiniPrereqTree } from "./mini-prereq-tree";
+import { ExclusionsView } from "./exclusions-view";
 import { RequisiteView } from "./requisite-view";
 
 interface BuildingRecord {
@@ -321,12 +322,11 @@ export function CourseDetailBody({
           graph={graph}
           onOpenCourse={onOpenCourse}
         />
-        <RequisiteView
-          title="Exclusions"
+        <ExclusionsView
           html={info?.exclusionsText ?? null}
+          courseCode={course.code}
           graph={graph}
           onOpenCourse={onOpenCourse}
-          flat
         />
         <RequisiteView
           title="Recommended preparation"

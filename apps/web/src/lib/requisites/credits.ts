@@ -14,7 +14,7 @@ import { CODE, CODE_LIST } from "./codes";
 export type CreditWeights = Pick<ReadonlyMap<string, number>, "get">;
 
 /** The courses an amount can come from. No limits means any course. */
-interface CreditPool {
+export interface CreditPool {
   subjects?: string[];
   levels?: number[];
   minLevel?: number;
@@ -211,6 +211,30 @@ function readPool(text: string, pool: CreditPool, offset: number): number {
   return offset + subjects[0].length;
 }
 
+const TAKEN_BEFORE = "\\s*,?\\s*taken\\s+(?:previously|concurrently)(?:\\s+or\\s+(?:previously|concurrently))?";
+const POOL_END = new RegExp(`^\\s*courses?\\b(?:${TAKEN_BEFORE})?`, "i");
+
+/**
+ * Reads every course of a subject, as exclusions name them: "Any PHY course
+ * taken previously or concurrently (except PHY100H1)", "FSL 200+ level courses".
+ */
+export function matchCoursePool(text: string): { pool: CreditPool; length: number } | null {
+  const pool: CreditPool = {};
+  let length = text.match(/^(?:any|all)\s+/i)?.[0].length ?? 0;
+  for (let read = 1; read > 0; length += read) {
+    const space = text.slice(length).match(/^\s*/)![0].length;
+    read = readPool(text.slice(length + space), pool, space);
+  }
+
+  const end = text.slice(length).match(POOL_END);
+  if (!end || !pool.subjects) return null;
+  length += end[0].length;
+  const excluded = text.slice(length).match(EXCLUDED);
+  if (!excluded) return { pool, length };
+  pool.excludes = excluded[0].match(new RegExp(CODE, "g"))!;
+  return { pool, length: length + excluded[0].length };
+}
+
 function letterLevel(letter: string): number {
   return (letter.charCodeAt(0) - 64) * 100;
 }
@@ -374,7 +398,7 @@ export function coversBoth(
   return creditsFor(codes, weights) >= amounts.reduce((sum, { credits }) => sum + credits, 0);
 }
 
-function accepts({ subjects, levels, minLevel, excludes }: CreditPool, code: string): boolean {
+export function accepts({ subjects, levels, minLevel, excludes }: CreditPool, code: string): boolean {
   const level = courseLevel(code) ?? 0;
   return (
     (!subjects || subjects.includes(courseSubject(code) ?? "")) &&
