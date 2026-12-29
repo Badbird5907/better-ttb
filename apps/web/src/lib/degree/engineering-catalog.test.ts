@@ -135,8 +135,8 @@ describe("2026–27 Engineering calendar", () => {
       expect(rules(id)).toMatch(/APS490Y1.*Biomedical Engineering minor/);
       expect(manual(id)).toContain("600 hours");
       expect(program(id).courseCodes).toContain("ECE344H1");
-      // Only the capstone is complete. Two kernel courses don't settle breadth or depth.
-      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(1);
+      // The capstone and a free ECE elective. Two kernel courses don't settle breadth or depth.
+      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(2);
       expect(progress(id, "ECE191H1", "ECE201H1").earnedCredits).toBe(0.3);
     },
   );
@@ -251,7 +251,8 @@ describe("2026–27 Engineering calendar", () => {
     expect(rules("AEESCBASER")).toMatch(/CHE374H1: .*prior to Fall 2025/);
     expect(progress("AEESCBASEJ", "CIV401H1").metClauses).toBe(1);
     expect(progress("AEESCBASEJ", "CIV301H1").metClauses).toBe(0);
-    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(0);
+    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(1);
+    expect(manual("AEESCBASER")).toContain("prior to Fall 2025");
     expect(rules("AEESCBASER")).toMatch(/Two \(2\) ECE Electives.*BME498Y1.*only one/);
     expect(rules("AEESCBASEP")).toMatch(/Group A Electives.*Winter Session.*Fall Session.*5\.75/);
   });

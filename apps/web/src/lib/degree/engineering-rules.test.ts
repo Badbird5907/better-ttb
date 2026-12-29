@@ -120,7 +120,8 @@ describe("Engineering course options", () => {
     // AEESCBASER Year 4: "Two (2) ECE Electives and Two (2) ECE or Technical Electives … and one of:
     // BME498Y1 (1.00), ESC472H1 (0.50)"; "Students who choose to take BME498Y1Y will take only one
     // (1) ECE or Technical Elective."
-    const judge = (...courses: string[]) => check("AEESCBASER", "Two (2) ECE Electives", courses);
+    // Settle the cohort choice, which otherwise also takes an ECE elective.
+    const judge = (...courses: string[]) => check("AEESCBASER", "Two (2) ECE Electives", ["CHE374H1", ...courses]);
     const ece = ["ECE427H1", "ECE435H1", "ECE417H1"];
     expect(judge("BME498Y1", ...ece)).toMatchObject({ status: "met", earnedCredits: 2.5 });
     expect(judge("BME498Y1", ...ece.slice(1)).status).toBe("partial");
@@ -217,7 +218,7 @@ describe("Engineering course options", () => {
     expect(check("AEESCBASEJ", "CIV401H1", ["CIV301H1"]).status).not.toBe("met");
     // AEESCBASER: students from before Fall 2025 take an elective "in place of CHE374H1", so
     // CHE374H1 alone doesn't say which rule applies.
-    expect(check("AEESCBASER", "CHE374H1", ["CHE374H1"]).status).toBe("partial");
+    expect(check("AEESCBASER", "Confirm that the selected course", ["CHE374H1"]).status).toBe("unknown");
   });
 
   it.each(["AECPEBASC", "AEELEBASC"])("limits who can use BME498Y1 as the %s capstone", (id) => {
@@ -299,10 +300,10 @@ describe("Engineering electives", () => {
     for (const rule of ["BREADTH", "MATH/SCIENCE", "DEPTH", "TECHNICAL ELECTIVE"])
       expect(clause(id, rule, all).progress?.status, rule).toBe("met");
     // Four kernel courses from Group C aren't "three from Group C and one from Group B".
-    expect(check(id, "BREADTH", [...breadth.slice(0, 3), "ECE342H1"]).status).toBe("partial");
+    expect(check(id, "BREADTH", [...breadth.slice(0, 3), "ECE342H1"]).status).not.toBe("met");
     expect(clause(id, "TECHNICAL", progress(id, [...breadth, ...depth, "ECE367H1"])).progress?.status).toBe("unmet");
     // Electrical swaps Group C for Group A.
-    expect(check("AEELEBASC", "BREADTH", breadth).status).toBe("partial");
+    expect(check("AEELEBASC", "BREADTH", breadth).status).not.toBe("met");
     expect(check("AEELEBASC", "BREADTH", ["ECE314H1", "ECE331H1", "ECE335H1", "ECE316H1"]).status).toBe("met");
   });
 
@@ -344,7 +345,7 @@ describe("Engineering electives", () => {
       "Fall: Technical Electives (Choose Three)"],
     // CHE566H1 is one of three options in Year 3 and a technical elective.
     ["AEESCBASEJ", "MIE407H1", ["CIV375H1", "CHE566H1", "CHE568H1"], ["One of: CHE566H1"], "Three (3) Technical Electives"],
-    // ESC384H1 is also in Group A. MAT334H1, taken in place of MAT389H1, isn't.
+    // ESC384H1 is also in Group A. MAT334H1 can replace MAT389H1 in either slot.
     ["AEESCBASEP", "PHY484H1",
       ["MAT334H1", "ESC384H1", "MAT301H1", "PHY392H1", "APS360H1", "PHY454H1", "ESS452H1", "ESS445H1", "PHY427H1"],
       ["At least one of: ESC384H1", "Three (3) Group A Electives", "Three (3) Electives from Group B"],
@@ -393,7 +394,7 @@ describe("Engineering electives", () => {
 
   it("doesn't offer a required course as an elective", () => {
     // AEESCBASEJ requires MIE515H1 and lists it with its electives.
-    const { clauses } = progress("AEESCBASEJ", ["MIE515H1", "AER507H1", "CHE451H1"]);
+    const { clauses } = progress("AEESCBASEJ", ["CIV401H1", "MIE515H1", "AER507H1", "CHE451H1"]);
     const used = Object.values(clauses).find((c) => c.matchedCourses.includes("AER507H1"));
     expect(used).toMatchObject({ status: "partial", matchedCourses: ["CHE451H1", "AER507H1"] });
   });

@@ -141,3 +141,86 @@ describe("Engineering conditions outside the selected courses", () => {
     expect(plan("AEMECBASC", "MIE422H1", [rule]).get(rule).status).toBe("met");
   });
 });
+
+describe("Engineering elective alternatives", () => {
+  it("AEESCBASEP accepts Year 3 substitutions in Group A, once per completed course", () => {
+    const base = "APM346H1 ECE318H1 ECE350H1 PHY452H1 PHY454H1 PHY456H1 PHY484H1 PHY485H1";
+    const group = /^Three .*Group A/;
+    for (const code of ["MAT334H1", "MAT389H1"]) {
+      const done = plan("AEESCBASEP", base + " " + code);
+      expect(done.get(group).status).toBe("met");
+      expect(done.get(/^At least one of/).status).toBe("met");
+      expect(done.get(/^Two .*Groups A or B/).status).toBe("met");
+    }
+    expect(plan("AEESCBASEP", base).get(group).status).not.toBe("met");
+  });
+
+  it("AEESCBASEF pairs the half-year thesis with a fifth technical elective", () => {
+    const electives = " APS360H1 MIE365H1 STA410H1 ECE421H1";
+    const thesis = /^ESC499Y1/;
+    expect(plan("AEESCBASEF", "ESC499H1" + electives).get(thesis).status).toBe("partial");
+    const done = plan("AEESCBASEF", "ESC499H1 CSC343H1" + electives);
+    expect(done.get(thesis)).toMatchObject({ status: "met", earnedCredits: 1 });
+    expect(done.get(/^Four .*Technical/).status).toBe("met");
+    expect(done.earnedCredits).toBe(3);
+    expect(plan("AEESCBASEF", "ESC499Y1" + electives).earnedCredits).toBe(3);
+  });
+
+  it.each(["ESC472H1 AER336H1", "BME498Y1"])("AEESCBASER pairs a half thesis with an extra elective beside %s", (capstone) => {
+    const base = capstone + " ESC499H1 ECE444H1 ECE454H1 APS360H1";
+    const thesis = /^ESC499Y1/;
+    const other = /^Two .*ECE Electives/;
+    const done = plan("AEESCBASER", base + " ECE568H1");
+    expect(done.get(thesis)).toMatchObject({ status: "met", earnedCredits: 1 });
+    expect(done.get(other)).toMatchObject({ status: "met", earnedCredits: 2.5 });
+    const short = plan("AEESCBASER", base);
+    expect([short.get(thesis).status, short.get(other).status]).not.toEqual(["met", "met"]);
+  });
+
+  it("AEESCBASEJ needs CIV401H1 or a fourth technical elective, never the Year 3 trigger alone", () => {
+    const base = "CIV301H1 CHE451H1 CHE565H1 MIE516H1";
+    const slot = /^CIV401H1:/;
+    expect(plan("AEESCBASEJ", "CIV301H1").earnedCredits).toBe(0);
+    expect(plan("AEESCBASEJ", base).get(slot).earnedCredits).toBe(0);
+    for (const code of ["CIV401H1", "ECE526H1"]) {
+      const done = plan("AEESCBASEJ", base + " " + code);
+      expect(done.get(slot)).toMatchObject({ status: "met", matchedCourses: [code] });
+      expect(done.get(/^Three .*Technical Electives/).status).toBe("met");
+      expect(done.get(/^Confirm .*cohort/).status).toBe("unknown");
+      expect(done.earnedCredits).toBe(2);
+    }
+  });
+
+  it("AEESCBASER checks the additional ECE elective in place of CHE374H1", () => {
+    const base = "ECE427H1 ECE444H1 ECE454H1 AER336H1 ESC472H1 ESC499Y1 ";
+    const slot = /^CHE374H1:/;
+    for (const extra of ["CHE374H1", "ECE568H1", "CHE374H1 ECE568H1"]) {
+      const done = plan("AEESCBASER", base + extra);
+      expect(done.get(slot)).toMatchObject({ status: "met", earnedCredits: 0.5 });
+      expect(done.get(/^Two .*ECE Electives/).status).toBe("met");
+      expect(done.get(/^Confirm .*cohort/).status).toBe("unknown");
+      expect(done.earnedCredits).toBe(4);
+    }
+    expect(plan("AEESCBASER", base).get(slot).status).not.toBe("met");
+  });
+
+  it("AEESCBASEA accepts a Winter Engineering technical elective and keeps the prerequisite check", () => {
+    const base = "AER407H1 AER506H1 AER525H1 AER406H1 ESC499H1 ECE314H1 AER372H1 ";
+    const done = plan("AEESCBASEA", base + "ECE463H1");
+    expect(done.get(/^Fall:/)).toMatchObject({ status: "met", earnedCredits: 3 });
+    expect(done.get(/any 400 or 500 level/).status).toBe("unknown");
+    for (const code of ["ECE311H1", "APM466H1", "HPS400H1"])
+      expect(plan("AEESCBASEA", base + code).get(/^Fall:/).status).toBe("partial");
+  });
+
+  it.each([
+    ["AECPEBASC", "ECE344H1 ECE345H1 ECE361H1 ECE302H1 ECE419H1 ECE421H1 ECE316H1 ECE367H1 ECE454H1 ECE552H1 ECE444H1 ECE461H1", "ECE568H1"],
+    ["AEELEBASC", "ECE314H1 ECE331H1 ECE335H1 ECE302H1 ECE430H1 ECE437H1 ECE311H1 ECE410H1 ECE367H1 ECE330H1 ECE412H1 ECE345H1", "ECE470H1"],
+  ])("%s can use a spare ECE course for the free elective", (id, base, spare) => {
+    const done = plan(id, base + " " + spare);
+    const rules = [/^BREADTH/, /^DEPTH/, /^MATH/, /^TECHNICAL/, /^FREE/];
+    for (const rule of rules) expect(done.get(rule).status).toBe("met");
+    expect(done.earnedCredits).toBe(6.5);
+    expect(plan(id, base).get(/^FREE/).status).not.toBe("met");
+  });
+});
