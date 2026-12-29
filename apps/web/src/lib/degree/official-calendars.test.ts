@@ -104,6 +104,17 @@ describe("Arts & Science subject pools", () => {
     }
   });
 
+  it("uses the local MAT or APM replacement for MAT246H1 only after MAT157Y1", () => {
+    const program = groups["Arts & Science"]!.find((p) => p.id === "ASSPE2599")!;
+    const row = (...codes: string[]) => progressWith(program, codes).clauses["1.5"]!;
+    expect(row("MAT137Y1", "MAT301H1").effectiveReq).toBeUndefined();
+    expect(row("MAT157Y1", "MAT301H1").effectiveReq).toMatchObject({
+      kind: "allOf",
+      items: expect.arrayContaining([expect.objectContaining({ kind: "pool", campus: "1", subjects: ["MAT", "APM"] })]),
+    });
+    expect(row("MAT157Y1", "MAT301H5").matchedCourses).not.toContain("MAT301H5");
+  });
+
   it("keeps named Mississauga options in Financial Economics", () => {
     const program = groups["Arts & Science"]!.find((p) => p.id === "ASSPE2722")!;
     expect(progressWith(program, ["ECO440H5", "ECO460H5"]).earnedCredits).toBe(1);

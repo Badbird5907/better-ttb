@@ -499,18 +499,13 @@ function programState(
     section.clauses.forEach((clause, clauseIndex) => {
       const key = programClauseKey(sectionIndex, clauseIndex);
 
-      if (!clause.req || clause.advisory) {
-        return;
-      }
-
-      const elective = isElectiveList(
-        clause.req,
-        entry.program.completion?.totalCredits ?? null,
-      );
-      namedCourses(clause.req, !elective, named);
+      const req = progress.clauses[key]?.effectiveReq ?? clause.req;
+      if (!req || clause.advisory) return;
+      const elective = isElectiveList(req, progress.totalCredits);
+      namedCourses(req, !elective, named);
 
       if (progress.clauses[key]?.status !== "met") {
-        open.push({ key, req: clause.req, elective });
+        open.push({ key, req, elective });
       }
     });
   });

@@ -186,7 +186,7 @@ function substitutions(rows: ProgramClause[], parser: Parser): void {
         r.req.items.some((item) => item.kind === "course" && item.code === insteadOf));
       if (core) core.substitution = {
         whenCompleted: whenCompleted!, insteadOf: insteadOf!,
-        replacement: { kind: "pool", credits: 0.5, levels: [Number(level)], subjects: [a!, b!], description: instead[0] },
+        replacement: { kind: "pool", credits: 0.5, levels: [Number(level)], subjects: [a!, b!], description: `${level}-level ${a} or ${b} course` },
       };
     }
     const note = row.text.match(/^(.+?) is (?:strongly )?recommended .*?Students taking one of these (?:[A-Z]{3} )?courses can have it count in lieu of (?:a )?0\.5 300-level (?:([A-Z]{3}) )?course required for this program/);

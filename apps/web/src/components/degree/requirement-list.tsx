@@ -190,12 +190,13 @@ function ClauseRow({
 }): React.ReactElement {
   const bodyId = React.useId();
   const [showSteps, setShowSteps] = React.useState(false);
+  const req = progress?.effectiveReq ?? clause.req;
   const { heading, view } = React.useMemo(
     () =>
-      clause.req === null
+      req === null
         ? { heading: null, view: null }
-        : buildReqView(clause.req),
-    [clause.req],
+        : buildReqView(req),
+    [req],
   );
 
   if (clause.advisory) {

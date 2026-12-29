@@ -3892,7 +3892,9 @@ export function scopeProgramPools(completion: ProgramCompletion, campus: "1" | "
   for (const section of completion.sections) {
     for (const clause of section.clauses) {
       if (!clause.req) continue;
-      for (const pool of openPools(clause.req)) {
+      const pools = openPools(clause.req);
+      if (clause.substitution) pools.push(...openPools(clause.substitution.replacement));
+      for (const pool of pools) {
         if (!namesSubject(pool) || pool.campus || pool.between || pool.utscLevel) continue;
         // A Scarborough clause can expressly include numeric levels from
         // another campus, e.g. "any D-level or 400-level CHM course".
@@ -6802,6 +6804,8 @@ export function completionIsFullyTyped(completion: ProgramCompletion): boolean {
 export type ClauseStatus = "met" | "partial" | "unmet" | "unknown";
 
 export interface ClauseProgress {
+  /** A transcript-dependent rule to show in place of the printed default. */
+  effectiveReq?: ProgramReq;
   status: ClauseStatus;
   earnedCredits: number;
   requiredCredits: number | null;
@@ -7722,6 +7726,7 @@ export function evaluateRequirement(
 /** One counted clause with a requirement that can claim courses. */
 interface Entry {
   key: string;
+  adjusted?: true;
   overrideKey: string;
   sharedCourse?: ProgramClause["sharedCourse"];
   variableTotal?: true;
@@ -8230,6 +8235,7 @@ export function evaluateProgram(
         ? clause.alternativeCheckKey : checkKeys.get(key)!;
       totalClauses += 1;
 
+      const original = clause.req;
       if (clause.creditRoute) {
         clause = applyCreditRoute(clause, (code) => code in completed && weightOf(code, completed) === 1);
       }
@@ -8286,6 +8292,7 @@ export function evaluateProgram(
         entry.req = { kind: "chooseCredits", credits, from: [req] };
         entry.cap = credits;
       }
+      if (entry.req !== original) entry.adjusted = true;
       (hasCoverage(req) ? coverage : entries).push(entry);
       if (req.kind === "oneOf" && /^Old curriculum: .*New curriculum:/i.test(clause.text)) {
         curriculum = entry;
@@ -8348,6 +8355,7 @@ export function evaluateProgram(
 
     clauses[entry.key] = {
       overrideKey: entry.overrideKey,
+      ...(entry.adjusted && { effectiveReq: entry.req }),
       status: manual ? "met" : clauseStatus(status),
       earnedCredits: clauseEarned,
       requiredCredits: required,

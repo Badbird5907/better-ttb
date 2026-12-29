@@ -18,8 +18,8 @@ exports[`saved checks > stay on the same rules in '2019-20' 1`] = `
 
 exports[`saved checks > stay on the same rules in '2020-21' 1`] = `
 {
-  "hash": "fe5e36c579d0",
-  "rows": 3168,
+  "hash": "b20ccce1cb19",
+  "rows": 3169,
   "year": "2020-21",
 }
 `;

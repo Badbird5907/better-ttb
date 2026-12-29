@@ -99,6 +99,17 @@ const codes = (...input: Parameters<typeof suggest>) => suggest(...input).map(({
 const pin = (courseCode: string, sectionCode: SectionCode) => ({ courseCode, sectionCode, chosen: {} });
 
 describe("eligibility for the suggested offering", () => {
+  it("suggests the substitute when MAT157Y1 rules out MAT246H1", () => {
+    const html = "<p>1. MAT223H1, MAT246H1</p><p>Notes:</p><p>Students with MAT157Y1 cannot take MAT246H1 (it is an exclusion). " +
+      "Such students can instead substitute any 300-level MAT or APM course to meet the MAT246H1 requirement.</p>";
+    const courses = [course("MAT246H1", "F"), course("MAT301H1", "F")];
+    // A third-year student is eligible for upper-year elective suggestions.
+    const done = ["MAT223H1", "MAT224H1", "ECO101H1", "ECO102H1", "PHY131H1", "PHY132H1",
+      "CSC110Y1", "CSC111H1", "ECO206Y1", "ECO208Y1", "ECO227Y1", "MAT237Y1", "HIS101Y1"];
+    expect(codes(courses, html, { done: [...done, "MAT137Y1"] })).toEqual(["MAT246H1"]);
+    expect(codes(courses, html, { done: [...done, "MAT157Y1"] })).toEqual(["MAT301H1"]);
+  });
+
   it("uses the winter rules for the pick and the courses that lead to it", () => {
     const courses = [
       course("CSC207H1", "F", { prereq: "CSC148H1" }),
