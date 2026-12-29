@@ -256,9 +256,12 @@ describe("parseCompletionRequirements", () => {
     expect(clause.credits).toBe(4);
     const req = clause.req as Extract<ProgramReq, { kind: "allOf" }>;
     expect(req.kind).toBe("allOf");
-    expect(req.items).toContainEqual(
-      expect.objectContaining({ kind: "pool", credits: 1, minLevel: 300 }),
-    );
+    // The calendar names no subject code, so the level minimum stays as text.
+    // As a pool it would take 1.0 credit of any department's courses.
+    expect(req.items).toEqual([
+      expect.objectContaining({ kind: "pool", credits: 4 }),
+      { kind: "text", text: "including 1.0 credit at the 300+ level" },
+    ]);
   });
 
   it("strips zero-width spaces from clause text", () => {
@@ -557,8 +560,9 @@ describe("evaluateProgram", () => {
     const first = progress.clauses[programClauseKey(0, 0)]!;
     const second = progress.clauses[programClauseKey(0, 1)]!;
     expect(first.matchedCourses).toEqual(["PHL200Y1"]);
-    expect(second.matchedCourses).not.toContain("PHL200Y1");
-    // The second clause names a level but no subject, so it claims nothing.
+    // "Additional philosophy courses" names no subject code to match against.
+    expect(second.matchedCourses).toEqual([]);
+    expect(second.status).toBe("unknown");
     expect(progress.earnedCredits).toBe(1);
   });
 
@@ -1262,7 +1266,7 @@ describe("current calendar requirements and reference lists", () => {
     expect(clausesOf(program.completion!)[4]).toMatchObject({ advisory: true, req: null });
   });
 
-  it("unions repeated group headings and keeps qualified references out of unrestricted choices", () => {
+  it("unions repeated group headings and keeps the level minimum of a group reference", () => {
     const clauses = clausesOf(parseCompletionRequirements(
       "<p>1. 1.0 credit from: Group A</p>" +
       "<p>2. 2.0 credits from Group B (including at least 1.0 credit at the 300+ level)</p>" +
@@ -1272,7 +1276,8 @@ describe("current calendar requirements and reference lists", () => {
     ));
     expect(clauses[0]!.courses).toEqual(["ANT210H1", "ANT215H1", "CHM317H1"]);
     expect(evaluateRequirement(clauses[0]!.req!, ["ANT210H1", "CHM317H1"])).toBe("met");
-    expect(clauses[1]!.courses).toEqual([]);
+    expect(clauses[1]!.req).toMatchObject({ credits: 2, minimums: [{ level: 300, credits: 1 }] });
+    expect(clauses[1]!.courses).toEqual(["ANT320H1", "ANT321H1"]);
     expect(clauses.slice(2).every((c) => c.advisory)).toBe(true);
   });
 

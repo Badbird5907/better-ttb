@@ -849,9 +849,9 @@ describe("calendar wording, from the page to the result", () => {
     expect(JSON.stringify(subject.completion!.sections[0]!.clauses[0]!.req)).toMatch(/"text":"students/i);
   });
 
-  it("shows a clause it can't read in the calendar's own words (SCMAJNME)", () => {
-    const wording = "1.0 additional credit at the C-level in MDS courses:";
-    const [clause] = calendar(`<p>${wording}</p>`).completion!.sections[0]!.clauses;
+  it("shows a clause it can't read in the calendar's own words", () => {
+    const wording = "Calculus (MAT148H1, MAT149H1/ MAT137Y1), or else a course the department approves.";
+    const [clause] = calendar(`<p>1. ${wording}</p>`).completion!.sections[0]!.clauses;
     expect(clause!.req).toEqual({ kind: "text", text: wording });
   });
 

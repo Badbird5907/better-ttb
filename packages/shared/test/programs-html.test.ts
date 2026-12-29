@@ -284,10 +284,11 @@ describe("tables", () => {
   });
 
   it("leaves a rule it cannot match to the table for the student to check", () => {
-    const rule = (text: string) => clausesOf(plain.replace(/^<p>.*?<\/p>/, `<p>2. ${text}</p>`))[0]!.req!.kind;
-    expect(rule("0.5 credit at the A-level from the list of electives in Table 1 below.")).toBe("text");
-    expect(rule("0.5 credit at the B-level from Table 1, with permission.")).toBe("text");
-    expect(rule("0.5 credit at the B-level from Table 2.")).toBe("text");
+    const rule = (text: string) =>
+      statuses(plain.replace(/^<p>.*?<\/p>/, `<p>2. ${text}</p>`), "AFSB51H3", "SOCD55H3", "EESA07H3")["0.0"];
+    expect(rule("0.5 credit at the A-level from the list of electives in Table 1 below.")).toBe("unknown");
+    expect(rule("0.5 credit at the B-level from Table 1, with permission.")).toBe("unknown");
+    expect(rule("0.5 credit at the B-level from Table 2.")).toBe("unknown");
   });
 
   it("keeps the rows of a table that no clause points to as requirements", () => {
@@ -325,10 +326,13 @@ describe("what a clause is worth", () => {
     "<p>(1 full course or its equivalent)</p><p>1. SDS255H1/ SDS256H1</p><p>SDS Electives Group:</p>" +
     "<p>ANT343H1, ANT366H1, CIN330Y1, CRI387H1 (formerly WDW387H1)</p>";
 
-  it("is unknown for an elective list worth more than the program", () => {
-    expect(creditsOf(electives)).toEqual([null, 0.5, null, null]);
-    expect(progressOf(electives, ["ANT343H1"], ["0.3"])).toMatchObject({ earnedCredits: 0.5, percent: 50 });
-    expect(creditsOf(electives.replace("1 full course", "4 full courses"))).toEqual([null, 0.5, null, 2.5]);
+  it("is unknown for an elective list, whatever it adds up to", () => {
+    for (const html of [electives, electives.replace("1 full course", "4 full courses")]) {
+      expect(creditsOf(html)).toEqual([null, 0.5, null, null]);
+      // The list offers courses to other rules and is not a rule itself.
+      expect(clausesOf(html)[3]).toMatchObject({ advisory: true });
+      expect(progressOf(html, ["ANT343H1", "SDS255H1"])).toMatchObject({ earnedCredits: 0.5, totalClauses: 1 });
+    }
     // 2018-19 ASMAJ1240 and 2020-21 ASMAJ1625 have no total in a place of its own.
     const noTotal = (courses: string) => creditsOf(`<p>SDS255H1, SDS256H1</p><p>SDS Electives Group:</p><p>${courses}</p>`);
     const subjects = ["ANT", "CIN", "CRI", "ENG", "FRE", "GGR", "HIS", "JAL", "JNH", "NEW", "PHL"];
