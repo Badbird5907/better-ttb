@@ -33,7 +33,7 @@ export default function StartPlanDialog({ source, onClose, returnFocusRef }: {
           <DialogTitle>{importing ? "Import from ACORN" : "Start from curriculum"}</DialogTitle>
           <DialogDescription>
             {importing
-              ? "Match your assigned sections to Arts & Science and Engineering courses."
+              ? "Match your assigned sections to courses across all three campuses."
               : "Choose your program and year. We’ll add the program to Degree and pin its required courses."}
           </DialogDescription>
         </DialogHeader>

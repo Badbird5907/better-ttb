@@ -317,8 +317,11 @@ function manualReason(code: string, index: BreadthIndex, isSuggested: boolean): 
     return `Listed under categories ${either.join(" and ")}, but a half credit counts toward only one. Choose which.`;
   }
 
-  if (index.listed.has(code)) {
-    return "This is this year’s category. Change it if yours was different.";
+  const listed = index.listed.get(code);
+  if (listed) {
+    return listed.length
+      ? "This is this year’s category. Change it if yours was different."
+      : "No Arts & Science category listed. Check the calendar for the year you took it.";
   }
 
   if (index.weights?.has(code)) {

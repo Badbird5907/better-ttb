@@ -99,7 +99,7 @@ export const web = await TanStackStart("web", {
       allowedSenderAddresses: [...new Set([feedbackFrom, ...(AUTH_EMAIL_FROM ? [AUTH_EMAIL_FROM] : [])])],
     }),
   },
-  crons: ["*/15 * * * *"],
+  crons: ["*/10 * * * *"],
   domains: [
     {
       domainName: "ttb.evanyu.dev",

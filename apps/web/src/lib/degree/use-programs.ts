@@ -73,7 +73,7 @@ function archivedProgram(
   };
 }
 
-const CATALOG_KEYS: readonly CatalogKey[] = [...CALENDAR_YEARS, "engineering"];
+const CATALOG_KEYS: readonly CatalogKey[] = [...CALENDAR_YEARS, "engineering", "utm", "utsc"];
 
 async function fetchCatalog(year: CatalogKey): Promise<Catalog> {
   if (!CATALOG_KEYS.includes(year)) throw new Error("Unsupported calendar year");

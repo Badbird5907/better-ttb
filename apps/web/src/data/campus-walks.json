@@ -1,0 +1,193 @@
+{
+  "UTM-CC": {
+    "UTM-CC": 0,
+    "UTM-DH": 543,
+    "UTM-DV": 442,
+    "UTM-IB": 340,
+    "UTM-KN": 361,
+    "UTM-MN": 565
+  },
+  "UTM-DH": {
+    "UTM-CC": 543,
+    "UTM-DH": 0,
+    "UTM-DV": 499,
+    "UTM-IB": 258,
+    "UTM-KN": 418,
+    "UTM-MN": 300
+  },
+  "UTM-DV": {
+    "UTM-CC": 442,
+    "UTM-DH": 499,
+    "UTM-DV": 0,
+    "UTM-IB": 463,
+    "UTM-KN": 86,
+    "UTM-MN": 583
+  },
+  "UTM-IB": {
+    "UTM-CC": 340,
+    "UTM-DH": 258,
+    "UTM-DV": 463,
+    "UTM-IB": 0,
+    "UTM-KN": 383,
+    "UTM-MN": 254
+  },
+  "UTM-KN": {
+    "UTM-CC": 361,
+    "UTM-DH": 418,
+    "UTM-DV": 86,
+    "UTM-IB": 383,
+    "UTM-KN": 0,
+    "UTM-MN": 503
+  },
+  "UTM-MN": {
+    "UTM-CC": 565,
+    "UTM-DH": 300,
+    "UTM-DV": 583,
+    "UTM-IB": 254,
+    "UTM-KN": 503,
+    "UTM-MN": 0
+  },
+  "UTSC-AA": {
+    "UTSC-AA": 0,
+    "UTSC-AC": 149,
+    "UTSC-BV": 103,
+    "UTSC-EV": 345,
+    "UTSC-HL": 155,
+    "UTSC-HW": 187,
+    "UTSC-IA": 500,
+    "UTSC-IC": 258,
+    "UTSC-KW": 215,
+    "UTSC-SW": 252,
+    "UTSC-SY": 241
+  },
+  "UTSC-AC": {
+    "UTSC-AA": 149,
+    "UTSC-AC": 0,
+    "UTSC-BV": 95,
+    "UTSC-EV": 434,
+    "UTSC-HL": 19,
+    "UTSC-HW": 181,
+    "UTSC-IA": 589,
+    "UTSC-IC": 347,
+    "UTSC-KW": 177,
+    "UTSC-SW": 246,
+    "UTSC-SY": 352
+  },
+  "UTSC-BV": {
+    "UTSC-AA": 103,
+    "UTSC-AC": 95,
+    "UTSC-BV": 0,
+    "UTSC-EV": 389,
+    "UTSC-HL": 101,
+    "UTSC-HW": 182,
+    "UTSC-IA": 544,
+    "UTSC-IC": 302,
+    "UTSC-KW": 210,
+    "UTSC-SW": 247,
+    "UTSC-SY": 273
+  },
+  "UTSC-EV": {
+    "UTSC-AA": 345,
+    "UTSC-AC": 434,
+    "UTSC-BV": 389,
+    "UTSC-EV": 0,
+    "UTSC-HL": 441,
+    "UTSC-HW": 532,
+    "UTSC-IA": 167,
+    "UTSC-IC": 88,
+    "UTSC-KW": 560,
+    "UTSC-SW": 597,
+    "UTSC-SY": 442
+  },
+  "UTSC-HL": {
+    "UTSC-AA": 155,
+    "UTSC-AC": 19,
+    "UTSC-BV": 101,
+    "UTSC-EV": 441,
+    "UTSC-HL": 0,
+    "UTSC-HW": 187,
+    "UTSC-IA": 596,
+    "UTSC-IC": 353,
+    "UTSC-KW": 184,
+    "UTSC-SW": 252,
+    "UTSC-SY": 358
+  },
+  "UTSC-HW": {
+    "UTSC-AA": 187,
+    "UTSC-AC": 181,
+    "UTSC-BV": 182,
+    "UTSC-EV": 532,
+    "UTSC-HL": 187,
+    "UTSC-HW": 0,
+    "UTSC-IA": 687,
+    "UTSC-IC": 445,
+    "UTSC-KW": 85,
+    "UTSC-SW": 65,
+    "UTSC-SY": 326
+  },
+  "UTSC-IA": {
+    "UTSC-AA": 500,
+    "UTSC-AC": 589,
+    "UTSC-BV": 544,
+    "UTSC-EV": 167,
+    "UTSC-HL": 596,
+    "UTSC-HW": 687,
+    "UTSC-IA": 0,
+    "UTSC-IC": 243,
+    "UTSC-KW": 715,
+    "UTSC-SW": 752,
+    "UTSC-SY": 597
+  },
+  "UTSC-IC": {
+    "UTSC-AA": 258,
+    "UTSC-AC": 347,
+    "UTSC-BV": 302,
+    "UTSC-EV": 88,
+    "UTSC-HL": 353,
+    "UTSC-HW": 445,
+    "UTSC-IA": 243,
+    "UTSC-IC": 0,
+    "UTSC-KW": 473,
+    "UTSC-SW": 509,
+    "UTSC-SY": 354
+  },
+  "UTSC-KW": {
+    "UTSC-AA": 215,
+    "UTSC-AC": 177,
+    "UTSC-BV": 210,
+    "UTSC-EV": 560,
+    "UTSC-HL": 184,
+    "UTSC-HW": 85,
+    "UTSC-IA": 715,
+    "UTSC-IC": 473,
+    "UTSC-KW": 0,
+    "UTSC-SW": 150,
+    "UTSC-SY": 354
+  },
+  "UTSC-SW": {
+    "UTSC-AA": 252,
+    "UTSC-AC": 246,
+    "UTSC-BV": 247,
+    "UTSC-EV": 597,
+    "UTSC-HL": 252,
+    "UTSC-HW": 65,
+    "UTSC-IA": 752,
+    "UTSC-IC": 509,
+    "UTSC-KW": 150,
+    "UTSC-SW": 0,
+    "UTSC-SY": 282
+  },
+  "UTSC-SY": {
+    "UTSC-AA": 241,
+    "UTSC-AC": 352,
+    "UTSC-BV": 273,
+    "UTSC-EV": 442,
+    "UTSC-HL": 358,
+    "UTSC-HW": 326,
+    "UTSC-IA": 597,
+    "UTSC-IC": 354,
+    "UTSC-KW": 354,
+    "UTSC-SW": 282,
+    "UTSC-SY": 0
+  }
+}

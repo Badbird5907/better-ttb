@@ -88,6 +88,7 @@ describe("linkageImpact", () => {
     expect(impact).toEqual({
       clears: ["TUT"],
       autoPicks: [{ teachMethod: "TUT", sectionName: "TUT0201" }],
+      conflict: null,
     });
   });
 
@@ -118,6 +119,7 @@ describe("linkageImpact", () => {
     expect(impact).toEqual({
       clears: ["TUT"],
       autoPicks: [{ teachMethod: "TUT", sectionName: "TUT0202" }],
+      conflict: null,
     });
   });
 
@@ -151,6 +153,7 @@ describe("linkageImpact", () => {
     expect(impact).toEqual({
       clears: ["TUT"],
       autoPicks: [{ teachMethod: "TUT", sectionName: "TUT0202" }],
+      conflict: null,
     });
   });
 });

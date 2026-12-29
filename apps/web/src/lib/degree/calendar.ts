@@ -1,5 +1,7 @@
 import { isEngineeringProgram, type DegreeProgram } from "@better-ttb/shared";
 
+import type { Faculty } from "@/stores/term";
+
 import { CALENDAR_YEARS } from "./calendar-years";
 
 export { CALENDAR_YEARS, isEngineeringProgram };
@@ -68,8 +70,19 @@ export function programEdition(
   return listed.length === 1 ? listed[0] : undefined;
 }
 
-export type CatalogKey = CalendarYear | "engineering";
+export type CatalogKey = CalendarYear | "engineering" | "utm" | "utsc";
+
+export function facultyCatalog(faculty: Faculty, year: CalendarYear = CURRENT_CALENDAR): CatalogKey {
+  return ({ ARTSC: year, APSC: "engineering", ERIN: "utm", SCAR: "utsc" } as const)[faculty];
+}
+
+export function programFaculty(id: string): Faculty {
+  if (isEngineeringProgram(id)) return "APSC";
+  if (/^ER[A-Z0-9-]+$/.test(id)) return "ERIN";
+  if (/^SC[A-Z0-9-]+$/.test(id)) return "SCAR";
+  return "ARTSC";
+}
 
 export function programCatalogKey(id: string): CatalogKey {
-  return isEngineeringProgram(id) ? "engineering" : programYear(id);
+  return facultyCatalog(programFaculty(id), programYear(id));
 }

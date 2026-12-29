@@ -5,8 +5,9 @@ import * as L from "leaflet";
 import { millisofdayToHHMM } from "@better-ttb/shared";
 import * as React from "react";
 
+import { useTermStore } from "@/stores/term";
 import { useResolvedTheme } from "@/lib/use-theme";
-import type { DayItinerary, ItineraryMarker, ItineraryTransfer } from "@/lib/itinerary";
+import { transferMarkerIndices, type DayItinerary, type ItineraryMarker, type ItineraryTransfer } from "@/lib/itinerary";
 import { fetchWalkRoute } from "@/lib/route-client";
 
 interface CampusMapProps {
@@ -63,6 +64,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
   const routeLayerRef = React.useRef<L.LayerGroup | null>(null);
   const tileLayerRef = React.useRef<L.TileLayer | null>(null);
   const resolvedTheme = useResolvedTheme();
+  const faculty = useTermStore(state => state.faculty);
 
   // Per-transfer polylines + endpoint markers, rebuilt whenever the itinerary
   // changes. Kept in refs (not state) so the hover effect can restyle them
@@ -127,7 +129,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
     markerRefs.current = [];
 
     if (itinerary.markers.length === 0) {
-      map.setView(ST_GEORGE_CENTER, DEFAULT_ZOOM);
+      map.setView(faculty === "ERIN" ? [43.5497, -79.6636] : faculty === "SCAR" ? [43.785, -79.1876] : ST_GEORGE_CENTER, DEFAULT_ZOOM);
       return;
     }
 
@@ -153,7 +155,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
     // Cancel any in-flight route fetches when the day/term (itinerary) changes.
     const controller = new AbortController();
 
-    itinerary.transfers.forEach((transfer, transferIndex) => {
+    itinerary.transfers.forEach((transfer) => {
       const from: L.LatLngTuple = [transfer.from.coordinates.lat, transfer.from.coordinates.lng];
       const to: L.LatLngTuple = [transfer.to.coordinates.lat, transfer.to.coordinates.lng];
 
@@ -161,17 +163,14 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
       // permanently, if the routing endpoint fails).
       const fallback = L.polyline([from, to], { dashArray: "6 8" }).addTo(routeLayer);
 
-      // Markers collapse consecutive same-building stops and transfers are the
-      // building changes between them, so transfer N always bridges marker N and
-      // marker N+1 in chronological order.
       const entry: TransferEntry = {
         severity: transfer.severity,
         fallbackLine: fallback,
-        fromMarkerIdx: transferIndex,
-        toMarkerIdx: transferIndex + 1,
+        ...transferMarkerIndices(itinerary.markers, transfer),
       };
       transferEntriesRef.current.push(entry);
 
+      if (transfer.walkMin === null) return;
       void fetchWalkRoute(transfer.from.buildingCode, transfer.to.buildingCode, controller.signal)
         .then((route) => {
           if (controller.signal.aborted || !route || route.coordinates.length < 2) {
@@ -208,7 +207,7 @@ export function CampusMap({ itinerary, hoveredTransferIndex }: CampusMapProps) {
     return () => {
       controller.abort();
     };
-  }, [itinerary, posthog]);
+  }, [itinerary, posthog, faculty]);
 
   // Hover isolation and theme colours: deliberately separate from the route-fetch
   // effect so neither triggers a refetch or a layer rebuild. Restyles existing

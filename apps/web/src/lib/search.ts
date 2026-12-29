@@ -5,6 +5,7 @@ import type {
   Section,
   SectionCode,
 } from "@better-ttb/shared";
+import { courseLevel } from "@better-ttb/shared";
 import MiniSearch from "minisearch";
 
 import { sectionTopic } from "@/lib/meeting-notes";
@@ -33,6 +34,23 @@ export const ENGINEERING_ELECTIVES: Readonly<Record<string, string>> = {
   NSC: "Natural Science",
 };
 const ENGINEERING_ELECTIVE_CODES = Object.keys(ENGINEERING_ELECTIVES);
+
+/**
+ * UTM distribution and UTSC breadth: the timetable's code, then the calendar's
+ * name. Saved answers hold a category's position, so keep the order.
+ */
+export const CAMPUS_CATEGORIES = {
+  ERIN: { Hum: "Humanities", Sci: "Science", SSc: "Social Science" },
+  SCAR: {
+    Arts: "Arts, Literature & Language",
+    HisPhil: "History, Philosophy & Cultural Studies",
+    SocBeh: "Social & Behavioural Sciences",
+    NatSci: "Natural Sciences",
+    Quant: "Quantitative Reasoning",
+  },
+} as const;
+
+export type CreditCampus = keyof typeof CAMPUS_CATEGORIES;
 
 export interface CourseSearchFilters {
   /** Default browsing scope. Shared pickers leave this at "all". */
@@ -150,7 +168,7 @@ export function searchCourses(
   scheduleFit?: (course: Course) => boolean,
 ): Course[] {
   const trimmedQuery = query.trim();
-  const code = /^(?:[a-z]{3}|[a-z]{3,4}\s*\d{1,4}(?:[hy]\d?)?)$/i.test(trimmedQuery)
+  const code = /^(?:[a-z]{3}|(?:[a-z]{3,4}|[a-z]{3}\s+[a-d])\s*\d{1,4}(?:[hy]\d?)?)$/i.test(trimmedQuery)
     ? trimmedQuery.replace(/\s+/g, "").toUpperCase()
     : null;
   const candidates = trimmedQuery
@@ -243,7 +261,8 @@ export function courseSearchId(course: Course): string {
 export function getCourseLevel(course: Course): string | null {
   // Graduate placeholders such as CDP1000H are not 100-level courses.
   const number = course.code.match(/^[A-Z]{3}([1-9]\d{2,3})[HY]/)?.[1];
-  return number ? number.slice(0, 1).padEnd(number.length, "0") : null;
+  if (number) return number.slice(0, 1).padEnd(number.length, "0");
+  return /^[A-Z]{3}[A-D]\d{2}[HY]3$/.test(course.code) ? String(courseLevel(course.code)) : null;
 }
 
 // The organization granting elective credit can differ from the teaching faculty.
@@ -274,7 +293,39 @@ export function getEngineeringElectives(course: Course): string[] {
   return ENGINEERING_ELECTIVE_CODES.filter((code) => codes.has(code));
 }
 
-export function getCourseBreadthCodes(course: Course): string[] {
+/**
+ * What a campus's calendar says about its own course. Empty when it says "None";
+ * null when it says nothing or another campus teaches the course.
+ */
+export function getCalendarCredits(course: Course, faculty: CreditCampus): string[] | null {
+  const info = course.faculty.code === faculty ? course.cmCourseInfo : null;
+  const listed = ((faculty === "ERIN" ? info?.distributionRequirements : info?.breadthRequirements) ?? [])
+    .map((name) => name.trim().toLowerCase());
+  const codes = Object.entries(CAMPUS_CATEGORIES[faculty])
+    .filter(([, name]) => listed.includes(name.toLowerCase()))
+    .map(([code]) => code);
+
+  return codes.length > 0 || listed.includes("none") ? codes : null;
+}
+
+export function getCampusCredits(course: Course, faculty: CreditCampus): string[] {
+  if (course.maxCredit === 0) return [];
+
+  // The calendar is official. Timetable tags can be wrong or missing, but only
+  // they cover other campuses' courses and ones the calendar leaves blank.
+  const listed = getCalendarCredits(course, faculty);
+  if (listed) return listed;
+
+  const tags = new Set<unknown>();
+  for (const { org, breadthTypes } of course.breadths) {
+    if (!isRecord(org) || org.code !== faculty || !Array.isArray(breadthTypes)) continue;
+    for (const type of breadthTypes) if (isRecord(type)) tags.add(type.code);
+  }
+  return Object.keys(CAMPUS_CATEGORIES[faculty]).filter((code) => tags.has(code));
+}
+
+export function getCourseBreadthCodes(course: Course, faculty: Faculty = "ARTSC"): string[] {
+  if (faculty === "SCAR" || faculty === "ERIN") return getCampusCredits(course, faculty);
   if (course.maxCredit === 0) return [];
 
   const codes = new Set<string>();
@@ -379,7 +430,11 @@ function matchesBreadth(course: Course, breadthCodes: readonly string[]): boolea
     return true;
   }
 
-  const courseBreadths = getCourseBreadthCodes(course);
+  const courseBreadths = [
+    ...getCourseBreadthCodes(course),
+    ...getCampusCredits(course, "ERIN"),
+    ...getCampusCredits(course, "SCAR"),
+  ];
   return breadthCodes.some((breadth) => courseBreadths.includes(breadth));
 }
 
@@ -407,7 +462,7 @@ function matchesDays(course: Course, days: readonly DayNumber[]): boolean {
   return course.sections.some(
     (section) =>
       section.cancelInd !== "Y" &&
-      section.meetingTimes.some((meeting) => days.includes(meeting.start.day)),
+      section.meetingTimes.some((meeting) => !meeting.reservedTest && days.includes(meeting.start.day)),
   );
 }
 

@@ -79,6 +79,8 @@ export function meetingLocationLabel(
   }
 
   const code = building.buildingCode.trim();
+  if (code === "UTM-SH") return "Sheridan College";
+  if (code === "UTSC-ZO") return "Toronto Zoo";
   const room = meetingRoomNumber(building);
 
   if (code || room) {
@@ -88,4 +90,16 @@ export function meetingLocationLabel(
   return isOnlineOnlySection(section)
     ? ONLINE_LOCATION_LABEL
     : UNKNOWN_LOCATION_LABEL;
+}
+
+// St. George retains its historical keys so its door and routing tables stay valid.
+export function buildingCampus(code: string) {
+  // Keep the scoped keys for cached schedules, but these sites require transit.
+  if (code === "UTM-SH") return "Sheridan";
+  if (code === "UTSC-ZO") return "Toronto Zoo";
+  return code.startsWith("UTM-") ? "UTM" : code.startsWith("UTSC-") ? "UTSC" : "UTSG";
+}
+
+export function crossesCampuses(from: string, to: string) {
+  return Boolean(from && to && buildingCampus(from) !== buildingCampus(to));
 }

@@ -76,7 +76,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import buildings from "@/data/buildings.json";
+import { buildingsData as buildings } from "@/lib/buildings";
 import {
   blockedWindowsFromRules,
   ensureBlockedTimesRule,
@@ -94,6 +94,7 @@ import {
   detectLinkageViolationSectionKeys,
   findPlanSelectionIssues,
   getActivePlanCourses,
+  hasInterCampusCommute,
   pinnedKey,
   planForTerm,
   planSelectedFromTimetableSections,
@@ -650,12 +651,19 @@ function TimetableRoute() {
     const walkByName = new Map<string, WalkFromPreviousBlock | null>();
 
     for (const option of options) {
+      const meeting = activeMeetingsForTerm(option, term).find(
+        (time) =>
+          time.start.day === block.day &&
+          time.start.millisofday === block.startMillis &&
+          time.end.millisofday === block.endMillis,
+      );
       walkByName.set(
         option.name,
         walkFromPreviousBlock(
           enrolledBlocks,
           block,
-          buildingCodeForSlot(option, block, term),
+          meeting?.building.buildingCode ?? "",
+          meeting?.alternateWeeks,
         ),
       );
     }
@@ -742,12 +750,20 @@ function TimetableRoute() {
     const hasDisallowed = (entry: Term) =>
       termData[entry].blocks.some((block) => block.disallowed);
 
+    if (hasInterCampusCommute(termData[term].blocks)) {
+      list.push({ key: "commute", text: "You have classes on different campuses on the same day. Check transit times between classes. Travel between campuses is excluded from walking estimates." });
+    }
+
     if (catalogError) {
       list.push({ key: "catalog", text: "Couldn't check for course updates, so seats and times may be out of date." });
     }
 
     if (status === "empty") {
       list.push({ key: "empty", text: "Course data isn't available for this plan yet." });
+    }
+
+    for (const pair of termData[term].possibleConflicts) {
+      list.push({ key: `possible-${pair}`, text: `${pair} may overlap. Check the dates in the course syllabi.` });
     }
 
     if (hasConflict(term)) {
@@ -1495,23 +1511,14 @@ function describeLinkageImpact(
     planSelectedSections,
   );
 
-  if (impact.clears.length === 0) {
-    return null;
+  const notes = impact.clears.map((method) => {
+    const pick = impact.autoPicks.find((entry) => entry.teachMethod === method);
+    return pick ? `switches ${method} to ${pick.sectionName}` : `clears ${chosen[method] ?? method}`;
+  });
+  if (impact.conflict) {
+    notes.push(`Conflicts with ${impact.conflict.courseCode} ${impact.conflict.section.name}`);
   }
-
-  return impact.clears
-    .map((clearedTeachMethod) => {
-      const autoPick = impact.autoPicks.find(
-        (entry) => entry.teachMethod === clearedTeachMethod,
-      );
-
-      if (autoPick) {
-        return `switches ${clearedTeachMethod} to ${autoPick.sectionName}`;
-      }
-
-      return `clears ${chosen[clearedTeachMethod] ?? clearedTeachMethod}`;
-    })
-    .join(" · ");
+  return notes.join(" · ") || null;
 }
 
 function formatInstructors(section: Section): string {
@@ -1520,21 +1527,6 @@ function formatInstructors(section: Section): string {
     .filter(Boolean);
 
   return names.length > 0 ? names.join(", ") : "Instructor TBA";
-}
-
-function buildingCodeForSlot(
-  section: Section,
-  block: TimetableBlock,
-  term: Term,
-): string {
-  return (
-    activeMeetingsForTerm(section, term).find(
-      (meeting) =>
-        meeting.start.day === block.day &&
-        meeting.start.millisofday === block.startMillis &&
-        meeting.end.millisofday === block.endMillis,
-    )?.building.buildingCode.trim() ?? ""
-  );
 }
 
 function compareWalkOptions(

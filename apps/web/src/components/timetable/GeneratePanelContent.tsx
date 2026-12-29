@@ -333,6 +333,16 @@ function CandidateCard({
       </div>
 
       <WeekGrid blocks={blocks} compact />
+      {candidate.pairingAdvice?.map((advice) => (
+        <p key={advice} className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+          {advice}
+        </p>
+      ))}
+      {candidate.possibleConflicts?.map((pair) => (
+        <p key={pair} className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+          {pair} may overlap. Check the dates.
+        </p>
+      ))}
 
       {facts.length > 0 && (
         <p className="mt-2 text-xs tabular-nums text-muted-foreground">

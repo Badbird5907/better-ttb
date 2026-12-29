@@ -71,3 +71,13 @@ it("offers a course that overlaps itself in the official timetable, with a warni
 it("does not warn when the sections of a course fit together", () => {
   expect(panelFor([wednesday("LEC0101", 17), wednesday("TUT0101", 15)])).not.toContain("overlap");
 });
+
+it("shows pairing advice alongside a selectable generated option", () => {
+  const html = panelFor([
+    wednesday("LEC01", 10),
+    { ...wednesday("PRA0001", 13), recommendedPartner: "TUT0001" },
+    { ...wednesday("TUT0002", 19), recommendedPartner: "PRA0002" },
+  ]);
+  expect(html).toContain("1 option");
+  expect(html).toContain("recommends pairing PRA0001 with TUT0001 or PRA0002 with TUT0002.");
+});

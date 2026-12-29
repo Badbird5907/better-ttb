@@ -79,6 +79,21 @@ describe("filterPrograms", () => {
     expect(matches[0]?.name).toBe("Ecology & Evolutionary Biology Specialist");
   });
 
+  it("finds and lists a co-op program with its subject", () => {
+    const index = buildProgramIndex([
+      program("Co-op Computer Science", "major", { code: "SCMAJ1688C" }),
+      program("City Studies", "major", { code: "SCMAJCIT" }),
+      program("Computer Science", "major", { code: "SCMAJ1688" }),
+    ]);
+    const codes = (query: string) =>
+      filterPrograms(index, query, "all", 50).matches.map(({ code }) => code);
+
+    expect(codes("cs major")).toContain("SCMAJ1688C");
+    expect(codes("computer sci")).toEqual(["SCMAJ1688", "SCMAJ1688C"]);
+    expect(codes("co-op cs")).toEqual(["SCMAJ1688C"]);
+    expect(codes("")).toEqual(["SCMAJCIT", "SCMAJ1688", "SCMAJ1688C"]);
+  });
+
   it("matches on the post code", () => {
     const { matches, total } = filterPrograms(INDEX, "asmin0641", "all", 50);
 

@@ -1,9 +1,9 @@
 # Scraper rollout and recovery
 
 Apply catalog migrations through `0008_catalog_manifest.sql` before deploying
-the new Worker. An ARTSC run keeps its original filter through completion.
+the new Worker. Resumed runs keep their original division filter through completion.
 Migration 0007 abandons any in-progress combined run because earlier pages may
-already be mixed. The next fresh run starts at page 1 with ARTSC and APSC.
+already be mixed. Fresh runs start at page 1 with ARTSC, APSC, ERIN and SCAR.
 
 Combined runs upload a unique compressed blob per attempt. Migration 0008 lets
 the Worker activate its manifest in D1 in the same update that completes the
@@ -28,14 +28,17 @@ the feed shrank, continue posting `{}` to start a new pass at page 1.
 
 1. With the same sessions throughout, use authenticated `GET /api/admin/scrape`
    (bearer `ADMIN_TOKEN`). Match `manifest.active.etag` (`catalog-<id>`) to a
-   completed run in `recent`. For a guarded combined pass, expect
-   `divisions = ARTSC,APSC` and `lease_generation > 0`.
+   completed run in `recent`. For a fresh run, expect
+   `divisions = ARTSC,APSC,ERIN,SCAR` and `lease_generation > 0`. Older combined
+   checkpoints can still report `divisions = ARTSC,APSC`. Rebuild in step 3
+   if you need all four divisions immediately.
 2. Fetch `GET /api/catalog` with decompression. Check that the ETag matches
-   the active version, both faculty codes occur in `courses[].faculty.code`,
-   and the distinct course ID count, array length, `total` and manifest total
+   the active version and that `courses[].faculty.code` includes every division
+   requested by the run. For a fresh run, verify ARTSC, APSC, ERIN and SCAR.
+   The distinct course ID count, array length, `total` and manifest total must
    agree. Counts alone cannot prove coverage. If a pre-guard combined run
-   overlapped a rollback, compare its IDs with the same sessions from both
-   timetable feeds or rebuild it even if the counts match.
+   overlapped a rollback, compare its IDs with the same sessions from each
+   requested division or rebuild it even if the counts match.
 3. To rebuild, restore the guarded Worker and send authenticated
    `POST /api/admin/scrape` with `{"reset":true}` once. On HTTP 409 wait for the
    lease to clear and retry the reset. After acceptance, POST `{}` until

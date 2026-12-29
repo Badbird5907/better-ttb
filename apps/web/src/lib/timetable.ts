@@ -1,6 +1,8 @@
 import {
   detectConflicts,
   meetingsConflict,
+  meetingsMayConflict,
+  possibleConflicts,
   type CandidateTimetable,
   type CourseInput,
 } from "@better-ttb/generator";
@@ -13,9 +15,13 @@ import type {
   TeachMethod,
 } from "@better-ttb/shared";
 import {
+  buildingCampus,
+  isNonGeographicMeetingBuilding,
   meetingLocationLabel,
   parseSessionCode,
   sectionAllowedByLinkage,
+  selectionSatisfiesLinkage,
+  visitWalks,
 } from "@better-ttb/shared";
 
 import { isSectionWaitlisted } from "@/lib/section-status";
@@ -41,7 +47,10 @@ export interface TimetableBlock {
   teachMethod: TeachMethod;
   sectionName: string;
   room: string;
+  alternateWeeks?: MeetingTime["alternateWeeks"];
   buildingCode: string;
+  /** Room options can share a campus even when no single walking destination is known. */
+  roomCampus?: ReturnType<typeof buildingCampus>;
   day: DayNumber;
   startMillis: number;
   endMillis: number;
@@ -244,12 +253,31 @@ export function selectedSectionsFromCandidate(
   });
 }
 
+function commonRoomCampus(rooms: MeetingTime["building"]["roomOptions"]) {
+  let campus: ReturnType<typeof buildingCampus> | undefined;
+  for (const room of rooms ?? []) {
+    const code = room.buildingCode.trim();
+    if (!code || isNonGeographicMeetingBuilding(room)) return;
+    const next = buildingCampus(code);
+    if (campus && campus !== next) return;
+    campus = next;
+  }
+  return campus;
+}
+
 export function buildTermBlocks(
   selectedSections: readonly SelectedTimetableSection[],
   term: Term,
   options: { preview?: boolean; disallowedSectionKeys?: ReadonlySet<string> } = {},
-): { blocks: TimetableBlock[]; unscheduled: UnscheduledSection[] } {
-  const conflictSectionKeys = detectTermConflictSectionKeys(selectedSections, term);
+): { blocks: TimetableBlock[]; unscheduled: UnscheduledSection[]; possibleConflicts: string[] } {
+  const entries = selectedSections
+    .filter(({ course }) => courseAppliesToTerm(course.sectionCode, term))
+    .map(({ course, section, key }) => ({
+      key,
+      courseCode: course.code,
+      section: { ...section, meetingTimes: meetingsForTerm(section, term) },
+    }));
+  const conflictSectionKeys = detectTermConflictSectionKeys(entries);
   const disallowedSectionKeys = options.disallowedSectionKeys ?? new Set<string>();
   const blocks: TimetableBlock[] = [];
   const unscheduled: UnscheduledSection[] = [];
@@ -276,6 +304,8 @@ export function buildTermBlocks(
     meetings.forEach((meeting, index) => {
       const location = meetingLocationLabel(meeting.building, selectedSection.section, " ");
       const recurrence = meetingRecurrenceLabel(meeting, true);
+      const buildingCode = isNonGeographicMeetingBuilding(meeting.building) ? "" : meeting.building.buildingCode.trim();
+      const roomCampus = !buildingCode && commonRoomCampus(meeting.building.roomOptions);
       blocks.push({
         id: `${selectedSection.key}:${index}`,
         sectionKey: selectedSection.key,
@@ -286,7 +316,9 @@ export function buildTermBlocks(
         sectionName: selectedSection.section.name,
         // The grid uses this display line for both the block and its tooltip.
         room: recurrence ? `${recurrence} · ${location}` : location,
-        buildingCode: meeting.building.buildingCode.trim(),
+        ...(meeting.alternateWeeks && { alternateWeeks: meeting.alternateWeeks }),
+        buildingCode,
+        ...(roomCampus && { roomCampus }),
         day: meeting.start.day,
         startMillis: meeting.start.millisofday,
         endMillis: meeting.end.millisofday,
@@ -299,7 +331,21 @@ export function buildTermBlocks(
     });
   });
 
-  return { blocks, unscheduled };
+  return { blocks, unscheduled, possibleConflicts: possibleConflicts(entries) };
+}
+
+export function hasInterCampusCommute(blocks: readonly TimetableBlock[]): boolean {
+  // Count campus changes only between classes that can meet in the same week.
+  const campus = (block: TimetableBlock) =>
+    block.buildingCode ? buildingCampus(block.buildingCode) : block.roomCampus;
+  for (const day of new Set(blocks.map(block => block.day))) {
+    const stops = blocks.filter(block => block.day === day && campus(block));
+    const changes = visitWalks(stops, block => block.alternateWeeks, (from, to) =>
+      Number(campus(from) !== campus(to)),
+    );
+    if (changes > 0) return true;
+  }
+  return false;
 }
 
 export function computeCreditTotals(
@@ -439,22 +485,30 @@ export function isManualMeeting(meeting: MeetingTime): boolean {
 }
 
 export function meetingRecurrenceLabel(meeting: MeetingTime, compact = false): string {
+  if (meeting.reservedTest) return "Reserved for tests on select dates";
   if (isManualMeeting(meeting)) return "Manual dates";
+  if (meeting.weeklyStart === null) return "Dates unconfirmed";
+  if (meeting.alternateWeeks) {
+    const { start, teachingWeek } = meeting.alternateWeeks;
+    if (teachingWeek) return `Biweekly from teaching week ${teachingWeek}`;
+    if (!start) return meeting.alternateWeeks.campus ? "Biweekly (weeks unknown)" : "Biweekly";
+    return `Biweekly from ${compact ? "" : "the week of "}${SHORT_DATE.format(new Date(start))}`;
+  }
   if (meeting.repetitionTime === "FIRST_AND_THIRD_WEEK") {
     return compact ? "Weeks 1 & 3" : "Biweekly (weeks 1 & 3)";
   }
   if (meeting.repetitionTime === "SECOND_AND_FOURTH_WEEK") {
     return compact ? "Weeks 2 & 4" : "Biweekly (weeks 2 & 4)";
   }
-  if (meeting.alternateWeeks) {
-    const { start } = meeting.alternateWeeks;
-    if (!start) return "Biweekly";
-    return `Biweekly from ${compact ? "" : "the week of "}${SHORT_DATE.format(new Date(start))}`;
-  }
   return compact ? "" : "Weekly";
 }
 
 export function activeMeetingsForTerm(section: Section, term: Term): MeetingTime[] {
+  return meetingsForTerm(section, term).filter((meeting) => !meeting.reservedTest);
+}
+
+/** Course details and possible conflicts also need the occasional test slots. */
+export function meetingsForTerm(section: Section, term: Term): MeetingTime[] {
   return section.meetingTimes.filter(
     (meeting) =>
       meeting.end.millisofday > meeting.start.millisofday &&
@@ -489,8 +543,19 @@ export function sectionConflictsWithPlan(
   sectionCode: SectionCode,
   courseKeyToSkip: string,
   selected: readonly PlanSelectedSection[],
+  certainty: "certain" | "possible" = "certain",
 ): PlanSelectedSection | null {
-  for (const other of selected) {
+  const overlapsAt = certainty === "certain" ? meetingsConflict : meetingsMayConflict;
+  // A switch replaces the old section and can clear a linked partner. Only
+  // activities that remain selected can fill the candidate's opposite weeks.
+  const chosen = selected.some((entry) =>
+    entry.courseKey === courseKeyToSkip && entry.section.name === candidate.name,
+  );
+  const retained = chosen ? selected : selected.filter((entry) =>
+    entry.courseKey !== courseKeyToSkip ||
+    (entry.teachMethod !== candidate.teachMethod && selectionSatisfiesLinkage([candidate, entry.section])),
+  );
+  for (const other of retained) {
     if (other.courseKey === courseKeyToSkip) {
       continue;
     }
@@ -503,11 +568,11 @@ export function sectionConflictsWithPlan(
         continue;
       }
 
-      const candidateMeetings = activeMeetingsForTerm(candidate, term);
-      const otherMeetings = activeMeetingsForTerm(other.section, term);
+      const candidateMeetings = meetingsForTerm(candidate, term);
+      const otherMeetings = meetingsForTerm(other.section, term);
 
       const overlaps = candidateMeetings.some((left) =>
-        otherMeetings.some((right) => meetingsConflict(left, right)),
+        otherMeetings.some((right) => overlapsAt(left, right, retained, retained)),
       );
 
       if (overlaps) {
@@ -603,23 +668,9 @@ export function colorForCourse(courseCode: string): string {
 }
 
 function detectTermConflictSectionKeys(
-  selectedSections: readonly SelectedTimetableSection[],
-  term: Term,
+  entries: readonly { key: string; section: Section }[],
 ): Set<string> {
-  const sections = selectedSections
-    .filter((selectedSection) =>
-      courseAppliesToTerm(selectedSection.course.sectionCode, term),
-    )
-    .map((selectedSection) => ({
-      key: selectedSection.key,
-      section: {
-        ...selectedSection.section,
-        name: selectedSection.key,
-        meetingTimes: activeMeetingsForTerm(selectedSection.section, term),
-      },
-    }))
-    .filter((entry) => entry.section.meetingTimes.length > 0);
-  const conflicts = detectConflicts(sections.map((entry) => entry.section));
+  const conflicts = detectConflicts(entries.map(({ key, section }) => ({ ...section, name: key })));
   const keys = new Set<string>();
 
   conflicts.forEach((conflict) => {

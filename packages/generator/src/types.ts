@@ -146,6 +146,10 @@ export interface CandidateTimetable {
   score: number;
   metrics: RuleMetric[];
   extras: CandidateExtras;
+  /** Section pairs that could overlap depending on the unpublished dates. */
+  possibleConflicts?: string[];
+  /** Advice for named tutorial/practical combinations outside the recommended pairs. */
+  pairingAdvice?: string[];
 }
 
 export interface GenerationStats {

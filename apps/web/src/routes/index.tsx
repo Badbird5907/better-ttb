@@ -95,7 +95,7 @@ import {
   type Plan,
   usePlanStore,
 } from "@/stores/plan";
-import { type Faculty, useTermStore } from "@/stores/term";
+import { isFaculty, type Faculty, useTermStore } from "@/stores/term";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -253,6 +253,15 @@ function Home() {
   );
   const results = bothTerms ? matches : inTerm;
   const narrowed = debouncedQuery.trim().length > 0 || hasActiveFilters(filters);
+  const otherTermLink = !bothTerms && otherTermOnly > 0 && (narrowed || !results.length) ? (
+    <button
+      type="button"
+      className="shrink-0 rounded-sm text-xs font-medium whitespace-nowrap text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:text-sm"
+      onClick={() => setTerm(otherTerm(term))}
+    >
+      {otherTermOnly.toLocaleString()} only in {TERM_LABELS[otherTerm(term)].toLowerCase()}
+    </button>
+  ) : null;
 
   React.useEffect(() => {
     setActiveIndex(0);
@@ -261,11 +270,11 @@ function Home() {
     const breadths = new Set<string>();
 
     catalog?.courses.forEach((course) => {
-      getCourseBreadthCodes(course).forEach((breadth) => breadths.add(breadth));
+      getCourseBreadthCodes(course, faculty).forEach((breadth) => breadths.add(breadth));
     });
 
     return [...breadths].sort(compareBreadthCodes);
-  }, [catalog]);
+  }, [catalog, faculty]);
   const creditOptions = React.useMemo(() => {
     const credits = new Set<number>();
 
@@ -488,6 +497,13 @@ function Home() {
                 filters={filters}
                 canCheckSchedule={canCheckSchedule}
                 faculty={faculty}
+                scope={scope}
+                onBrowseFaculty={(next) =>
+                  setFilters((current) => ({ ...current, faculty: next }))
+                }
+                bothTerms={bothTerms}
+                onBothTermsChange={setBothTerms}
+                otherTermLink={results.length ? otherTermLink : null}
                 departments={departments}
                 levels={levels}
                 breadthOptions={breadthOptions}
@@ -512,15 +528,8 @@ function Home() {
                 results={results}
                 faculty={faculty}
                 scope={scope}
-                onBrowseFaculty={(next) =>
-                  setFilters((current) => ({ ...current, faculty: next }))
-                }
                 bothTerms={bothTerms}
-                onBothTermsChange={setBothTerms}
-                otherTermOnly={
-                  !bothTerms && (narrowed || !results.length) ? otherTermOnly : 0
-                }
-                onShowOtherTerm={() => setTerm(otherTerm(term))}
+                otherTermLink={otherTermLink}
                 activePlan={activePlan}
                 activeIndex={activeIndex}
                 onRetry={() => void loadCatalog(activePlan.sessions)}
@@ -607,11 +616,23 @@ function Home() {
   );
 }
 
+interface BrowseControls {
+  scope: CourseSearchFilters["faculty"];
+  onBrowseFaculty: (faculty: Faculty) => void;
+  bothTerms: boolean;
+  onBothTermsChange: (bothTerms: boolean) => void;
+}
+
 function SearchPanel({
   query,
   filters,
   canCheckSchedule,
   faculty,
+  scope,
+  onBrowseFaculty,
+  bothTerms,
+  onBothTermsChange,
+  otherTermLink,
   departments,
   levels,
   breadthOptions,
@@ -622,11 +643,12 @@ function SearchPanel({
   onToggleArrayFilter,
   onInstructorChange,
   onBooleanFilterChange,
-}: {
+}: BrowseControls & {
   query: string;
   filters: CourseSearchFilters;
   canCheckSchedule: boolean;
   faculty: Faculty;
+  otherTermLink: React.ReactNode;
   departments: CatalogDepartment[];
   levels: string[];
   breadthOptions: string[];
@@ -644,23 +666,33 @@ function SearchPanel({
   const activeFilterCount = countActiveFilters(filters);
 
   return (
-    <div className="space-y-2 px-4 pt-4 pb-2">
-      <Command
-        label="Search courses"
-        className="h-10 rounded-md border [&_[data-slot=command-input-wrapper]]:h-full [&_[data-slot=command-input-wrapper]]:border-b-0"
-      >
-        <CommandInput
-          autoFocus
-          data-course-search
-          value={query}
-          onValueChange={onQueryChange}
-          onKeyDown={onSearchKeyDown}
-          placeholder="Search by code, title or description"
-          className="h-10"
-        />
-      </Command>
+    <div className="@container space-y-2 border-b px-4 pt-4 pb-2">
+      <div className="flex h-10 items-center rounded-md border bg-popover">
+        <Command
+          label="Search courses"
+          className="min-w-0 flex-1 [&_[data-slot=command-input-wrapper]]:h-full [&_[data-slot=command-input-wrapper]]:border-b-0"
+        >
+          <CommandInput
+            autoFocus
+            data-course-search
+            value={query}
+            onValueChange={onQueryChange}
+            onKeyDown={onSearchKeyDown}
+            placeholder={otherTermLink ? "Search courses" : "Search by code, title or description"}
+            className="h-10 min-w-0"
+          />
+        </Command>
+        {otherTermLink && <div className="pe-3">{otherTermLink}</div>}
+      </div>
 
-      <div className="-mx-2 flex flex-wrap items-center">
+      <FilterBar
+        scope={scope}
+        onBrowseFaculty={onBrowseFaculty}
+        bothTerms={bothTerms}
+        onBothTermsChange={onBothTermsChange}
+        count={activeFilterCount}
+        onClear={onClearFilters}
+      >
         <FilterChip label="Department" count={filters.departments.length}>
           <DepartmentOptions
             departments={departments}
@@ -674,7 +706,7 @@ function SearchPanel({
             {levels.map((level) => (
               <CheckRow
                 key={level}
-                label={`${level}-level`}
+                label={faculty === "SCAR" && ["100", "200", "300", "400"].includes(level) ? `${String.fromCharCode(64 + Number(level) / 100)}-level (${level})` : `${level}-level`}
                 checked={filters.levels.includes(level)}
                 onCheckedChange={() => onToggleArrayFilter("levels", level)}
               />
@@ -717,8 +749,8 @@ function SearchPanel({
           </FilterGroup>
         </FilterChip>
 
-        {faculty === "ARTSC" ? (
-          <FilterChip label="Breadth" count={filters.breadthCodes.length}>
+        {faculty !== "APSC" ? (
+          <FilterChip label={faculty === "ERIN" ? "Distribution" : "Breadth"} count={filters.breadthCodes.length}>
             <div className="space-y-1">
               {breadthOptions.map((breadth) => (
                 <CheckRow
@@ -746,7 +778,7 @@ function SearchPanel({
               ))}
             </FilterGroup>
             <p className="text-xs text-muted-foreground">
-              Courses from either faculty can count toward these requirements.
+              Courses across campuses can count toward these requirements.
             </p>
           </FilterChip>
         )}
@@ -813,13 +845,60 @@ function SearchPanel({
             />
           </div>
         </FilterChip>
+      </FilterBar>
+    </div>
+  );
+}
 
-        {activeFilterCount > 0 && (
-          <Button type="button" variant="ghost" size="sm" onClick={onClearFilters}>
-            Clear {activeFilterCount === 1 ? "filter" : "filters"}
+// The plan sidebar can make the search pane narrow even on a desktop.
+const CompactFilters = React.createContext(false);
+
+function FilterBar({
+  scope,
+  onBrowseFaculty,
+  bothTerms,
+  onBothTermsChange,
+  count,
+  onClear,
+  children,
+}: BrowseControls & {
+  count: number;
+  onClear: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="-ms-2 flex items-center text-sm font-medium whitespace-nowrap text-muted-foreground">
+      {scope === "all" ? (
+        <span className="px-2">
+          All<span className="sr-only @min-[22rem]:not-sr-only"> campuses</span>
+        </span>
+      ) : (
+        <BrowseFacultyMenu value={scope} onChange={onBrowseFaculty} />
+      )}
+      <div className="hidden items-center @min-[46rem]:flex">
+        {children}
+        {count > 0 && (
+          <Button variant="ghost" size="icon-sm" onClick={onClear} aria-label="Clear filters" title="Clear filters">
+            <X />
           </Button>
         )}
       </div>
+      <div className="@min-[46rem]:hidden">
+        <FilterChip label="Filters" count={count}>
+          <CompactFilters.Provider value={true}>
+            {children}
+          </CompactFilters.Provider>
+          {count > 0 && (
+            <Button className="mt-2 w-full" variant="outline" size="sm" onClick={onClear}>
+              Clear filters
+            </Button>
+          )}
+        </FilterChip>
+      </div>
+      <label className="ms-auto flex min-h-8 cursor-pointer items-center gap-2 ps-2 text-xs font-normal hover:text-foreground @sm:text-sm">
+        Both terms
+        <Switch checked={bothTerms} onCheckedChange={onBothTermsChange} />
+      </label>
     </div>
   );
 }
@@ -875,6 +954,18 @@ function FilterChip({
   count: number;
   children: React.ReactNode;
 }) {
+  if (React.useContext(CompactFilters)) {
+    return (
+      <details className="group border-b last:border-b-0">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          {label}{count > 0 && ` (${count})`}
+          <ChevronDown className="ms-auto size-4 opacity-60 group-open:rotate-180" />
+        </summary>
+        <div className="pb-3">{children}</div>
+      </details>
+    );
+  }
+
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -882,11 +973,17 @@ function FilterChip({
           type="button"
           variant="ghost"
           size="sm"
-          className={cn("gap-1 px-2", count === 0 && "text-muted-foreground")}
+          className={cn(
+            "gap-1 px-1 has-[>svg]:px-1 @min-[50rem]:px-2 @min-[50rem]:has-[>svg]:px-2",
+            count > 0 ? "text-foreground" : "text-muted-foreground",
+          )}
         >
           {label}
-          {count > 0 && <span className="tabular-nums">({count})</span>}
-          <ChevronDown className="size-3.5 opacity-60" />
+          {count > 0 ? (
+            <span className="min-w-4 rounded-full bg-muted px-1 text-xs tabular-nums">{count}</span>
+          ) : (
+            <ChevronDown className="size-3.5 opacity-60" />
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -982,11 +1079,8 @@ function CourseResults({
   results,
   faculty,
   scope,
-  onBrowseFaculty,
   bothTerms,
-  onBothTermsChange,
-  otherTermOnly,
-  onShowOtherTerm,
+  otherTermLink,
   activePlan,
   activeIndex,
   onRetry,
@@ -1000,12 +1094,8 @@ function CourseResults({
   results: Course[];
   faculty: Faculty;
   scope: CourseSearchFilters["faculty"];
-  onBrowseFaculty: (faculty: Faculty) => void;
   bothTerms: boolean;
-  onBothTermsChange: (bothTerms: boolean) => void;
-  /** Matching courses that can only be taken in the other term. */
-  otherTermOnly: number;
-  onShowOtherTerm: () => void;
+  otherTermLink: React.ReactNode;
   activePlan: Plan;
   activeIndex: number;
   onRetry: () => void;
@@ -1047,16 +1137,6 @@ function CourseResults({
   }, [activeIndex, results.length]);
 
   const termName = TERM_LABELS[term].toLowerCase();
-  const otherTermName = TERM_LABELS[otherTerm(term)].toLowerCase();
-  const otherTermLink = (
-    <button
-      type="button"
-      className="font-medium text-foreground underline underline-offset-4"
-      onClick={onShowOtherTerm}
-    >
-      {otherTermOnly.toLocaleString()} only in {otherTermName}
-    </button>
-  );
 
   if (status === "loading" || status === "idle") {
     return <CourseResultsSkeleton />;
@@ -1075,38 +1155,13 @@ function CourseResults({
 
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="flex min-h-9 items-center gap-3 border-b px-4 pb-2 text-xs text-muted-foreground sm:text-sm">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
-          <span aria-live="polite">
-            {results.length.toLocaleString()}{" "}
-            {bothTerms ? (
-              results.length === 1 ? "result" : "results"
-            ) : (
-              <>
-                {termName}
-                <span className="sr-only sm:not-sr-only">
-                  {results.length === 1 ? " course" : " courses"}
-                </span>
-              </>
-            )}
-            {" · "}
-            {scope === "all" ? (
-              "Both faculties"
-            ) : (
-              <BrowseFacultyMenu value={scope} onChange={onBrowseFaculty} />
-            )}
-          </span>
-          {results.length > 0 && otherTermOnly > 0 && otherTermLink}
-        </div>
-        <label className="flex shrink-0 cursor-pointer items-center gap-2">
-          Both terms
-          <Switch checked={bothTerms} onCheckedChange={onBothTermsChange} />
-        </label>
-      </div>
+      <span className="sr-only" role="status">
+        {results.length.toLocaleString()} {bothTerms ? "" : termName} {results.length === 1 ? "course" : "courses"}
+      </span>
       {results.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center text-sm text-muted-foreground">
           <p>No {bothTerms ? "" : `${termName} `}courses match.</p>
-          {otherTermOnly > 0 && otherTermLink}
+          {otherTermLink}
         </div>
       ) : (
         <div
@@ -1171,7 +1226,7 @@ function CourseResultRow({
   onPin: () => void;
   onUnpin: () => void;
 }) {
-  const breadths = faculty === "ARTSC" ? getCourseBreadthCodes(course) : [];
+  const breadths = faculty !== "APSC" ? getCourseBreadthCodes(course, faculty) : [];
   const electives = faculty === "APSC" ? getEngineeringElectives(course) : [];
   const full = course.primaryFull || !hasAvailableSpace(course);
   const waitlistedCount = course.sections.filter(isSectionWaitlisted).length;
@@ -1196,7 +1251,7 @@ function CourseResultRow({
           <span className="truncate">{course.name}</span>
           {course.faculty.code !== faculty && (
             <Badge variant="secondary" className="rounded-md px-1.5 py-0">
-              {course.faculty.code === "APSC" || course.faculty.code === "ARTSC" ? (
+              {isFaculty(course.faculty.code) ? (
                 <FacultyLabel faculty={course.faculty.code} />
               ) : (
                 course.faculty.name
@@ -1773,9 +1828,6 @@ function CatalogEmptyState({
 function CourseResultsSkeleton() {
   return (
     <div className="flex min-h-0 flex-col">
-      <div className="flex min-h-9 items-center border-b px-4 pb-2">
-        <Skeleton className="h-4 w-28" />
-      </div>
       <div className="overflow-hidden">
         {Array.from({ length: 12 }).map((_, index) => (
           <div

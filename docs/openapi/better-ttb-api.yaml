@@ -692,6 +692,11 @@ components:
           type:
             - string
             - 'null'
+        note:
+          type:
+            - string
+            - 'null'
+          description: HTML course note from the calendar.
         levelOfInstruction: {type: string, example: undergraduate}
         breadthRequirements:
           type: array

@@ -602,7 +602,7 @@ describe("D1-backed catalog scraper", () => {
     await runScrapeChunk({ sessions: ["20269"] }, deps);
     expect(requests).toEqual([
       { divisions: ["ARTSC"], page: 2 },
-      { divisions: ["ARTSC", "APSC"], page: 1 },
+      { divisions: ["ARTSC", "APSC", "ERIN", "SCAR"], page: 1 },
     ]);
     const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));

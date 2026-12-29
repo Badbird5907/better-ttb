@@ -12,8 +12,8 @@ export type {
   TightTransfer,
   TimetableConflict,
 } from "./types";
-export { detectConflicts, meetingsConflict } from "./conflicts";
-export { generate, unavoidableClashes } from "./engine";
+export { detectConflicts, meetingsConflict, meetingsMayConflict, possibleConflicts } from "./conflicts";
+export { countClashes, generate, unavoidableClashes } from "./engine";
 export { walkMinutes, minutesToMillis } from "./time";
 
 export const DEFAULT_RULES = [

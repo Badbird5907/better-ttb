@@ -1,7 +1,7 @@
 import type { Course, Section, TeachMethod } from "@better-ttb/shared";
 import { selectionSatisfiesLinkage } from "@better-ttb/shared";
 
-import { meetingsConflict } from "./conflicts";
+import { meetingsConflict, possibleConflicts } from "./conflicts";
 import {
   buildEvaluationContext,
   evaluateRules,
@@ -98,6 +98,7 @@ export function generate(
     candidatesByFingerprint.set(fingerprint, candidate);
   };
 
+  const hasHardRules = config.rules.some((rule) => rule.mode === "hard");
   const dfs = (depth: number, selectedSections: SelectedSection[]) => {
     if (stoppedForBudget) {
       return;
@@ -138,11 +139,12 @@ export function generate(
       }
 
       const nextSelectedSections = [...selectedSections, ...choice.selectedSections];
-      const context = buildEvaluationContext(nextSelectedSections, config.buildings, config.walkSeconds);
-
-      if (violatesHardRules(config.rules, context, { partial: true })) {
-        stats.pruned += 1;
-        continue;
+      if (hasHardRules && depth + 1 < orderedPlans.length) {
+        const context = buildEvaluationContext(nextSelectedSections, config.buildings, config.walkSeconds);
+        if (violatesHardRules(config.rules, context, { partial: true })) {
+          stats.pruned += 1;
+          continue;
+        }
       }
 
       dfs(depth + 1, nextSelectedSections);
@@ -310,7 +312,8 @@ export function unavoidableClashes(course: Course): number {
 
     if (!group) {
       if (selectionSatisfiesLinkage(chosen)) {
-        fewest = clashes;
+        // A third section can turn two possible overlaps into definite ones.
+        fewest = Math.min(fewest, countClashes(chosen));
       }
       return;
     }
@@ -332,11 +335,12 @@ export function unavoidableClashes(course: Course): number {
 }
 
 /** How many pairs of a course's own chosen sections overlap. */
-function countClashes(sections: readonly Section[]): number {
+export function countClashes(sections: readonly Section[]): number {
+  const selection = sections.map(section => ({ section }));
   return sections.reduce(
     (total, section, index) =>
       total +
-      sections.slice(index + 1).filter((other) => sectionsHaveMeetingConflict(section, other))
+      sections.slice(index + 1).filter((other) => sectionsHaveMeetingConflict(section, other, selection))
         .length,
     0,
   );
@@ -349,21 +353,14 @@ function hasConflictBetweenSelections(
 ): boolean {
   for (const existingSection of existing) {
     for (const addedSection of added) {
-      if (selectedSectionsConflict(existingSection, addedSection)) {
+      if (termsIntersect(existingSection.sectionCode, addedSection.sectionCode) &&
+          sectionsHaveMeetingConflict(existingSection.section, addedSection.section, existing, added)) {
         return true;
       }
     }
   }
 
   return false;
-}
-
-function selectedSectionsConflict(first: SelectedSection, second: SelectedSection): boolean {
-  if (!termsIntersect(first.sectionCode, second.sectionCode)) {
-    return false;
-  }
-
-  return sectionsHaveMeetingConflict(first.section, second.section);
 }
 
 function termsIntersect(
@@ -388,7 +385,25 @@ function makeCandidate(
       sectionName: selectedSection.section.name,
     }));
 
+  const warnings = selectedSections.some(({ section }) =>
+    section.meetingTimes.some((meeting) => meeting.reservedTest || meeting.alternateWeeks?.campus),
+  ) ? possibleConflicts(selectedSections) : [];
+  const pairingAdvice: string[] = [];
+  for (const { inputIndex, courseCode, section } of selectedSections) {
+    if (section.teachMethod !== "PRA" || !section.recommendedPartner) continue;
+    const tutorial = selectedSections.find((entry) =>
+      entry.inputIndex === inputIndex && entry.teachMethod === "TUT",
+    )?.section;
+    if (tutorial?.recommendedPartner && tutorial.name !== section.recommendedPartner) {
+      pairingAdvice.push(
+        `${courseCode} recommends pairing ${section.name} with ${section.recommendedPartner} or ${tutorial.recommendedPartner} with ${tutorial.name}.`,
+      );
+    }
+  }
+
   return {
+    ...(warnings.length && { possibleConflicts: warnings }),
+    ...(pairingAdvice.length && { pairingAdvice }),
     selections,
     score,
     metrics,
@@ -458,7 +473,9 @@ function findPairwiseInfeasible(
 }
 
 function compareCandidates(first: CandidateTimetable, second: CandidateTimetable): number {
-  return second.score - first.score || candidateKey(first).localeCompare(candidateKey(second));
+  return second.score - first.score ||
+    (first.pairingAdvice?.length ?? 0) - (second.pairingAdvice?.length ?? 0) ||
+    candidateKey(first).localeCompare(candidateKey(second));
 }
 
 function candidateKey(candidate: CandidateTimetable): string {
@@ -490,7 +507,7 @@ function selectionFingerprint(selectedSection: SelectedSection): string {
     .map(
       (meeting) =>
         `${meeting.sessionCode}:${meeting.start.day}@${meeting.start.millisofday}-${meeting.end.millisofday}` +
-        `#${meeting.building.buildingCode}~${meeting.repetitionTime}@${meeting.alternateWeeks?.start}`,
+        `#${meeting.building.buildingCode}~${meeting.repetitionTime}@${meeting.weeklyStart ?? meeting.alternateWeeks?.teachingWeek ?? meeting.alternateWeeks?.start}`,
     )
     .sort()
     .join(",");
@@ -548,10 +565,15 @@ function normalizeNonNegativeInteger(value: number | undefined, fallback: number
   return Math.max(0, Math.floor(value));
 }
 
-export function sectionsHaveMeetingConflict(first: Section, second: Section): boolean {
+export function sectionsHaveMeetingConflict(
+  first: Section,
+  second: Section,
+  existing?: readonly Pick<SelectedSection, "section">[],
+  added?: readonly Pick<SelectedSection, "section">[],
+): boolean {
   for (const firstMeeting of activeMeetings(first)) {
     for (const secondMeeting of activeMeetings(second)) {
-      if (meetingsConflict(firstMeeting, secondMeeting)) {
+      if (meetingsConflict(firstMeeting, secondMeeting, existing, added)) {
         return true;
       }
     }

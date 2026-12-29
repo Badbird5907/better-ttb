@@ -23,7 +23,7 @@ const BLOCKED_CONTENT_TAGS = [
   "math",
 ];
 
-type Calendar = "artsci" | "engineering";
+type Calendar = "artsci" | "engineering" | "utm" | "utsc";
 export function sanitizeHtml(html: string | null | undefined, calendar?: Calendar): string {
   if (!html) {
     return "";
@@ -107,7 +107,7 @@ function extractHref(attributes: string, calendar?: Calendar): string | null {
 
   const decoded = decodeEntities(href.trim());
 
-  if (calendar && /^\/course\/[a-z0-9-]+$/i.test(decoded)) {
+  if (calendar && /^\/(?:course\/[a-z0-9-]+|co-operative-programs|degree-requirements)$/i.test(decoded)) {
     return `https://${calendar}.calendar.utoronto.ca${decoded}`;
   }
 

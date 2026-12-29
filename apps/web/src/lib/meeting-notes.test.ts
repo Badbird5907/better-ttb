@@ -380,7 +380,7 @@ describe("classes that meet in alternate weeks only according to the course note
     expect(applyAlternateWeekNotes(source)).toBe(source);
   });
 
-  it("keeps TTB's own biweekly code and distrusts dates left over from another year", () => {
+  it("treats UTSC's code as biweekly and distrusts dates left over from another year", () => {
     const note =
       "Tutorials for this course are offered every other week, starting the week of January 22nd.";
     const coded = course(
@@ -390,7 +390,9 @@ describe("classes that meet in alternate weeks only according to the course note
       note,
       "SCAR",
     );
-    expect(applyAlternateWeekNotes(coded)).toBe(coded);
+    expect(only(applyAlternateWeekNotes(coded), "TUT0001").alternateWeeks).toMatchObject({
+      start: null, weeks: null,
+    });
 
     // January 22, 2027 is a Friday, so it cannot be the Monday of a week.
     const weekly = course("ANTA01H3", "S", [section("TUT0001", [meeting(3, 9, 10, WINTER_2027)])], note);

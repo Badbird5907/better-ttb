@@ -13,6 +13,7 @@ import {
   calendarLabel,
   CURRENT_CALENDAR,
   isEngineeringProgram,
+  programCatalogKey,
   programEdition,
   programKey,
   programYear,
@@ -189,6 +190,8 @@ export function ProgramCard({
 
   const { creditWeights, progress, projection } = useProgramEvaluation(program, graph);
   const engineering = isEngineeringProgram(program.id);
+  const edition = programCatalogKey(program.id);
+  const calendar = edition === "engineering" || edition === "utm" || edition === "utsc" ? edition : "artsci";
   const completion = program.completion;
 
   const [expanded, setExpanded] = React.useState(defaultExpanded);
@@ -313,7 +316,7 @@ export function ProgramCard({
           )}
         </div>
 
-        {!engineering && (
+        {calendar === "artsci" && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <ProgramCalendar key={program.id} program={program} />
           </div>
@@ -369,7 +372,7 @@ export function ProgramCard({
               <div
                 className={RAW_HTML_CLASSES}
                 dangerouslySetInnerHTML={{
-                  __html: sanitizeHtml(program.enrolmentRawHtml, engineering ? "engineering" : "artsci"),
+                  __html: sanitizeHtml(program.enrolmentRawHtml, calendar),
                 }}
               />
             </Disclosure>
@@ -479,7 +482,7 @@ export function ProgramCard({
                     "rounded-md border bg-muted/30 p-3",
                   )}
                   dangerouslySetInnerHTML={{
-                    __html: sanitizeHtml(completion.rawHtml, "artsci"),
+                    __html: sanitizeHtml(completion.rawHtml, calendar),
                   }}
                 />
               )}

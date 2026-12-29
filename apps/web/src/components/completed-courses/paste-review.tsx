@@ -36,7 +36,7 @@ export function PasteReview({
   unmatched: readonly string[];
   namesByCode: ReadonlyMap<string, string>;
   isSelected: (entry: ImportEntry) => boolean;
-  onSelectedChange: (code: string, selected: boolean) => void;
+  onSelectedChange: (entry: ImportEntry, selected: boolean) => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -65,9 +65,11 @@ export function PasteReview({
           disabled={selected.length === 0}
           onClick={onConfirm}
         >
-          {selected.length > 0 && newCount === 0
-            ? `Add ${pluralize(selected.length, "grade")}`
-            : `Add ${pluralize(newCount, "course")}`}
+          {selected.some((entry) => entry.previousGrade !== undefined)
+            ? "Save changes"
+            : selected.length > 0 && newCount === 0
+              ? `Add ${pluralize(selected.length, "grade")}`
+              : `Add ${pluralize(newCount, "course")}`}
         </Button>
       </div>
 
@@ -92,7 +94,7 @@ export function PasteReview({
                 entry={entry}
                 name={namesByCode.get(entry.code) ?? null}
                 selected={isSelected(entry)}
-                onSelectedChange={(next) => onSelectedChange(entry.code, next)}
+                onSelectedChange={(next) => onSelectedChange(entry, next)}
               />
             </li>
           ))}
@@ -144,7 +146,9 @@ function ReviewRow({
         entry.question ? QUESTION_LABELS[entry.question] : OUTCOME_LABELS[entry.outcome],
         entry.grade === null
           ? null
-          : `${entry.kind === "grade" ? "Add " : ""}${entry.grade}%`,
+          : entry.previousGrade !== undefined
+            ? `Replace ${entry.previousGrade}% with ${entry.grade}%`
+            : `${entry.kind === "grade" ? "Add " : ""}${entry.grade}%`,
       ]
         .filter(Boolean)
         .join(", ");

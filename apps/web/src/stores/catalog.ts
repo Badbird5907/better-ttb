@@ -9,6 +9,7 @@ import type {
 } from "@better-ttb/shared";
 import { create } from "zustand";
 
+import { scopeBuildings } from "@/lib/campus";
 import { normalizeEngineeringMeetings } from "@/lib/engineering-meetings";
 import { applyAlternateWeekNotes } from "@/lib/meeting-notes";
 import { extractLiveCourse } from "@/lib/live-course";
@@ -24,7 +25,7 @@ export interface CatalogArtifact {
   courses: Course[];
   divisionalEnrolmentIndicators?: DivisionalEnrolmentIndicators;
   // Client-only metadata travels with the cached body across 304s and refreshes.
-  engineeringSource?: "live" | "preview";
+  campusSource?: "live" | "preview";
 }
 
 export interface CatalogDepartment {
@@ -50,6 +51,11 @@ interface CatalogState {
 
 const catalogLoads = new Map<string, Promise<void>>();
 const courseRefreshes = new Map<string, Promise<CourseRefreshResponse>>();
+
+// Older tabs can cache unpublished offerings under the published ETag.
+function catalogCacheKey(sessionsKey: string): string {
+  return `v2:${sessionsKey}`;
+}
 
 export class CourseRefreshRequestError extends Error {
   constructor(
@@ -138,7 +144,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       );
       try {
         await putCatalogCache<CatalogArtifact>({
-          key: sessionsKey,
+          key: catalogCacheKey(sessionsKey),
           etag: latest.etag,
           body: nextCatalog,
           updatedAt: new Date().toISOString(),
@@ -259,28 +265,32 @@ async function loadCatalog(
     } else {
       body = parseCatalogArtifact(await response.json());
       // Only the complete server snapshot can establish live coverage.
-      // Cached bodies may already include an individual APSC delta.
-      if (import.meta.env.VITE_PREVIEW_CATALOG && body.courses.some((c) => c.faculty.code === "APSC")) {
-        body.engineeringSource = "live";
+      if (import.meta.env.VITE_PREVIEW_CATALOG && ["APSC", "ERIN", "SCAR"].every(code => body.courses.some(c => c.faculty.code === code))) {
+        body.campusSource = "live";
       }
       etag = response.headers.get("ETag");
       deltaCursor = { updatedAt: body.scrapedAt, id: "" };
     }
 
     let deltaError: string | null = null;
-    if (import.meta.env.VITE_PREVIEW_CATALOG && !body.engineeringSource) {
+    if (import.meta.env.VITE_PREVIEW_CATALOG && !body.campusSource) {
       try {
         const response = await fetch(import.meta.env.VITE_PREVIEW_CATALOG);
         if (!response.ok) throw new Error(`Preview request failed with HTTP ${response.status}`);
-        const extra = parseCatalogArtifact(await response.json());
+        // The expanded JSON exceeds the static asset size limit in previews.
+        const snapshot = response.body && import.meta.env.VITE_PREVIEW_CATALOG.endsWith(".gz")
+          ? new Response(response.body.pipeThrough(new DecompressionStream("gzip")))
+          : response;
+        const extra = parseCatalogArtifact(await snapshot.json());
         if (extra.sessions.join(",") === body.sessions.join(",") && extra.courses.length > 0) {
-          // A previous delta or refresh may already have newer data for an offering.
-          const courses = mergeCourses(body.courses, extra.courses, "keep");
+          const courses = mergeCourses(body.courses, extra.courses, "supplement");
           courses.sort((a, b) => a.code.localeCompare(b.code));
-          body = { ...body, courses, engineeringSource: "preview" };
+          body = { ...body, courses, campusSource: "preview" };
+          // A previous failed preview may have skipped updates for these offerings.
+          deltaCursor = { updatedAt: body.scrapedAt, id: "" };
         }
       } catch {
-        deltaError = "Couldn’t load the Engineering preview. Showing the live catalog.";
+        deltaError = "Couldn’t load the campus preview. Showing the live catalog.";
       }
     }
     try {
@@ -291,7 +301,7 @@ async function loadCatalog(
       deltaError = error instanceof Error ? error.message : String(error);
     }
     await putCatalogCache<CatalogArtifact>({
-      key,
+      key: catalogCacheKey(key),
       etag,
       body,
       updatedAt: new Date().toISOString(),
@@ -348,7 +358,7 @@ async function readCachedCatalog(
   deltaCursor: CatalogDeltaCursor | null;
 } | null> {
   try {
-    const cached = await getCatalogCache<CatalogArtifact>(key);
+    const cached = await getCatalogCache<CatalogArtifact>(catalogCacheKey(key));
 
     if (!cached) {
       return null;
@@ -405,7 +415,7 @@ function coursesForPlanning(source: Course[]): Course[] {
       placement = { ...course };
       courses.push(placement);
     } else {
-      courses.push(applyAlternateWeekNotes(normalizeEngineeringMeetings(course)));
+      courses.push(scopeBuildings(applyAlternateWeekNotes(normalizeEngineeringMeetings(course))));
     }
   }
   return courses;
@@ -459,7 +469,7 @@ async function requestCourseRefresh(
     if (
       import.meta.env.VITE_PREVIEW_CATALOG &&
       response.status === 404 &&
-      course.faculty.code === "APSC"
+      course.faculty.code !== "ARTSC"
     ) {
       const result = await fetch(
         `/api/course/${encodeURIComponent(course.code)}?sectionCode=${course.sectionCode}`,
@@ -532,7 +542,7 @@ function parseCatalogUpdatesResponse(value: unknown): CatalogUpdatesResponse {
 function mergeCourses(
   base: readonly Course[],
   updates: readonly Course[],
-  onConflict: "replace" | "keep" = "replace",
+  mode: "update" | "supplement" = "update",
 ): Course[] {
   if (updates.length === 0) {
     return [...base];
@@ -546,7 +556,7 @@ function mergeCourses(
       index = merged.findIndex((candidate) => sameOffering(candidate, update));
     }
     if (index >= 0) {
-      if (onConflict === "keep") continue;
+      if (mode === "supplement") continue;
       const previous = merged[index];
       // A refresh can return just one session for a merged PEY placement.
       merged[index] = previous && isPlacement(previous) && isPlacement(update)
@@ -556,7 +566,9 @@ function mergeCourses(
         byId.delete(previous.id);
       }
       byId.set(update.id, index);
-    } else {
+    } else if (mode === "supplement") {
+      // D1 writes each page before a scrape completes. Only a published
+      // snapshot or the full preview can introduce new offerings.
       byId.set(update.id, merged.length);
       merged.push(update);
     }

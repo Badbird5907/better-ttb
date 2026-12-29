@@ -14,6 +14,10 @@ Engineering elective tags are in `breadths` under `org.code === "APSC"` with `br
 
 The [Engineering Calendar program feed](https://engineering.calendar.utoronto.ca/jsonapi/node/programs) is separate from the timetable API. The degree importer reads the curriculum tables in `field_completion_req` and identifies programs by `field_post_code`. Students can keep both faculties’ programs in one workspace.
 
+UTM distribution and UTSC breadth come from `cmCourseInfo` in the timetable, then from the campus's tag in `breadths`. Only completed codes absent from the timetable use the local [UTM](https://utm.calendar.utoronto.ca/jsonapi/node/courses) and [UTSC](https://utsc.calendar.utoronto.ca/jsonapi/node/courses) calendar index. Run `node tools/refresh-campus-credits.mjs` from the repo root to refresh `apps/web/src/lib/degree/campus-categories.json`. The tool follows both feeds’ pagination before replacing the file. The browser makes no calendar requests.
+
+The index groups courses by `field_distribution_requirements` or `field_breadth_requirements`, matching UTSC’s “and” to the timetable’s “&”. UTM’s `field_credit` must agree with the H/Y weight. UTSC has no credit field, so we use H/Y and exclude co-op and the two zero-credit biology projects listed in [SCMAJ0215](https://utsc.calendar.utoronto.ca/major-program-human-biology-science-scmaj0215). Explicit zero credit or “None” earns nothing. Students place courses with multiple categories, missing data or unrecognized labels by hand. A saved choice for a missing course takes precedence over the current calendar category, which may differ from the year the student took it.
+
 The scraper runs in D1-backed chunks:
 
 - Store progress, leases, failures, and timestamps in `scrape_runs`; only one running row is allowed per session set.
@@ -24,7 +28,7 @@ The scraper runs in D1-backed chunks:
 
 No rate limit was observed in testing, but bursts should stay modest. Avoid proxying bulk user traffic live when a nightly artifact is enough.
 
-The Cloudflare cron trigger is declared in `alchemy.run.ts` and handled by `apps/web/src/server.ts`. It resumes active work every 15 minutes. The next pass is eligible four hours after the previous successful pass started.
+The Cloudflare cron trigger is declared in `alchemy.run.ts` and handled by `apps/web/src/server.ts`. It resumes active work every 10 minutes. The next pass is eligible four hours after the previous successful pass started.
 
 ## Catalog publication and deltas
 
@@ -39,7 +43,9 @@ Every scraper page updates complete course JSON in D1. `GET
 pages of up to 500. Both the delta feed and catalog publication stop each D1
 query at 8 MB of serialized course data. Publication pages by
 `(code, section_code, id)` inside a single scrape run and streams the pages into
-gzip. Clients merge deltas with the base catalog and persist them in IndexedDB.
+gzip. Clients use deltas to refresh offerings already in their catalog and
+persist the updates in IndexedDB. New offerings appear with a complete snapshot
+or preview supplement, so an interrupted scrape cannot add a partial campus.
 
 `POST /api/course/{code}` performs a shared durable refresh. It replaces the
 entire course payload—including rooms, times, instructors, section topology,

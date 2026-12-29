@@ -9,10 +9,10 @@ import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BUILDING_INDEX } from "@/lib/buildings";
-import { formatMinutes } from "@/lib/candidate-metrics";
 import {
   buildDayItinerary,
   daysWithClasses,
+  formatTransfer,
   type DayItinerary,
   type ItineraryTransfer,
 } from "@/lib/itinerary";
@@ -227,6 +227,7 @@ function WalkPanel({
         <h2 className="text-sm font-semibold">{formatDay(itinerary.day)} walks</h2>
         <p className="text-xs text-muted-foreground">
           {itinerary.markers.length} {itinerary.markers.length === 1 ? "stop" : "stops"} ·{" "}
+          {itinerary.markers.some((marker) => marker.stops.some((stop) => stop.alternateWeeks)) && "Up to "}
           {Math.round(itinerary.totalWalkMinutes)} min on foot
         </p>
       </div>
@@ -312,15 +313,7 @@ function TransferRow({
         )}
       >
         {(tight || warn) && <TriangleAlert className="size-3.5" aria-hidden="true" />}
-        {transfer.gapMin < 0
-          ? "These classes overlap"
-          : `${Math.round(transfer.walkMin)} min walk, ${
-              Math.round(transfer.gapMin) === 0
-                ? // Back-to-back listed times still leave the 10-min UofT grace window.
-                  `${formatMinutes(transfer.graceGapMin)} break (UofT time)`
-                : `${formatMinutes(transfer.gapMin)} break`
-            }${tight ? " · won't make it" : ""}`}
-        {warn && " · tight"}
+        {formatTransfer(transfer)}
       </p>
     </div>
   );

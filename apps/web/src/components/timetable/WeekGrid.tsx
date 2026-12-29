@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { DayNumber } from "@better-ttb/shared";
-import { formatDay, millisofdayToHHMM } from "@better-ttb/shared";
+import { formatDay, millisofdayToHHMM, visitWalks } from "@better-ttb/shared";
 import { Footprints } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -541,36 +541,38 @@ function buildDayWalkConnectors(blocks: readonly TimetableBlock[]): WalkConnecto
   );
   const connectors: WalkConnector[] = [];
 
-  for (let index = 1; index < sorted.length; index += 1) {
-    const previous = sorted[index - 1]!;
-    const next = sorted[index]!;
-
-    if (previous.endMillis !== next.startMillis) {
-      continue;
-    }
+  visitWalks(sorted, (block) => block.alternateWeeks, (previous, next) => {
+    if (previous.endMillis !== next.startMillis) return 0;
 
     const fromCode = previous.buildingCode.trim();
     const toCode = next.buildingCode.trim();
 
     if (!fromCode || !toCode) {
-      continue;
+      return 0;
     }
 
     const walkSeconds = lookupWalkSeconds(fromCode, toCode);
 
     if (walkSeconds === null || walkSeconds === 0) {
-      continue;
+      return 0;
     }
 
+    // Only one label fits at a boundary. Show the longer of alternate walks.
+    const existing = sorted.some((block) => block.alternateWeeks)
+      ? connectors.findIndex((item) => item.boundaryMillis === next.startMillis) : -1;
+    const minutes = Math.ceil(walkSeconds / 60);
+    if (existing >= 0 && connectors[existing]!.minutes >= minutes) return 0;
+    if (existing >= 0) connectors.splice(existing, 1);
     connectors.push({
       id: `${previous.id}->${next.id}`,
       day: next.day,
       boundaryMillis: next.startMillis,
       fromCode,
       toCode,
-      minutes: Math.ceil(walkSeconds / 60),
+      minutes,
     });
-  }
+    return minutes;
+  });
 
   return connectors;
 }

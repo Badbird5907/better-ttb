@@ -6,6 +6,7 @@ import {
   classifyTransfer,
   daysWithClasses,
   findTightTransferDay,
+  formatTransfer,
   type BuildingIndex,
 } from "./itinerary";
 import { BUILDING_INDEX } from "./buildings";
@@ -72,6 +73,8 @@ describe("buildDayItinerary", () => {
     // ~3.65-min BA->MP walk fits comfortably within it.
     expect(transfer.graceGapMin).toBe(10);
     expect(transfer.severity).toBe("ok");
+    expect(formatTransfer({ ...transfer, walkMin: 8, severity: "warn" }))
+      .toBe("8 min walk, 10 min break (UofT time) · tight");
   });
 
   it("resolves the POL106 TL1013 to MAT224 BF323 transfer as tight", () => {
@@ -243,3 +246,17 @@ function hhmmToMillis(hhmm: string): number {
   const [hours, minutes] = hhmm.split(":").map(Number);
   return ((hours ?? 0) * 60 + (minutes ?? 0)) * 60_000;
 }
+
+it.each([
+  ["11:00", "12:00", "Campus change · 0 min between classes. Check transit times."],
+  ["17:00", "18:00", "Campus change · 360 min between classes. Check transit times."],
+  ["10:30", "11:30", "These classes overlap. Campus change · Check transit times."],
+])("warns about a campus change at %s without guessing transit time", (start, end, message) => {
+  const itinerary = buildDayItinerary([
+    section("CSC108H1", "F", "LEC", "LEC0101", meeting(1, "10:00", "11:00", "MN", "100")),
+    section("CSC108H5", "F", "LEC", "LEC0101", meeting(1, start, end, "UTM-MN", "200")),
+  ], BUILDING_INDEX, "fall", 1);
+  expect(itinerary.transfers[0]).toMatchObject({ severity: "warn", walkMin: null });
+  expect(itinerary.totalWalkMinutes).toBe(0);
+  expect(formatTransfer(itinerary.transfers[0]!)).toBe(message);
+});

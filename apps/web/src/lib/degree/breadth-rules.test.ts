@@ -113,6 +113,9 @@ const timetable = buildBreadthIndex([
     sectionCode: "S",
   }),
   course("CIN301H5", [1], { name: "Topics in Cinema Studies", campus: "ERIN" }),
+  course("ANT200H5", [], { campus: "ERIN" }),
+  course("ACMC01H3", [], { campus: "SCAR" }),
+  course("MGT120H5", [], { campus: "ERIN", sectionCode: "S" }),
   course("MGT120H5", [3], {
     name: "Introduction to Financial Accounting",
     campus: "ERIN",
@@ -249,6 +252,21 @@ describe("courses whose category changes from year to year", () => {
 
 describe("courses that may have no category", () => {
   const almost = ["PHL101Y1", "HIS103Y1", "CSC110Y1"];
+
+  it("keeps saved Arts & Science choices editable when campus courses appear without tags", () => {
+    const codes = [...almost, "ANT200H5", "ACMC01H3"];
+    const answers = { ANT200H5: 4, ACMC01H3: 4 } as const;
+    expect(evaluate(codes).missing).toBe(1);
+    expect(evaluate(codes, answers).isMet).toBe(true);
+
+    const html = panel(codes, answers);
+    expect(html).toContain("No Arts &amp; Science category listed");
+    expect(shown.pickers.get("Breadth category for ANT200H5")?.value).toBe("4");
+    const picker = shown.pickers.get("Breadth category for ACMC01H3");
+    expect(picker?.value).toBe("4");
+    picker?.choose("0");
+    expect(shown.assign).toHaveBeenLastCalledWith("ACMC01H3", 0);
+  });
 
   it("doesn't guess for research, excursion and topics codes", () => {
     // The calendar has no Breadth line for ENG398Y0 or the 299 and 399 courses.

@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type {} from "@tanstack/react-start";
 
-import buildingsData from "@/data/buildings.json";
+import { crossesCampuses } from "@better-ttb/shared";
+import { buildingsData } from "@/lib/buildings";
 import walkDoorsData from "@/data/walk-doors.json";
 import { BUILDING_DATA_VERSION, BUILDING_DOORS } from "@/lib/buildings";
 import { walkCandidates, type WalkPoint } from "@/lib/walk-doors";
@@ -37,6 +38,10 @@ export function walkDoors(
   origin: BuildingRecord,
   destination: BuildingRecord,
 ): { from: WalkPoint; to: WalkPoint } {
+  // Campus matrices outside St. George route between building centres.
+  if (!WALK_DOOR_ROWS.has(origin.code) || !WALK_DOOR_ROWS.has(destination.code)) {
+    return { from: origin, to: destination };
+  }
   const { row } = WALK_DOOR_ROWS.get(origin.code)!;
   const { index } = WALK_DOOR_ROWS.get(destination.code)!;
 
@@ -84,7 +89,7 @@ export const Route = createFileRoute("/api/walk-route")({
         const origin = lookupBuildingRecord(from);
         const destination = lookupBuildingRecord(to);
 
-        if (!origin || !destination) {
+        if (!origin || !destination || crossesCampuses(from, to)) {
           return Response.json({ error: "invalid_building_code" }, { status: 400 });
         }
 

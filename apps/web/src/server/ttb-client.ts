@@ -10,7 +10,7 @@ import type {
 
 const TTB_BASE_URL = "https://api.easi.utoronto.ca/ttb";
 export const TTB_PAGE_SIZE = 20;
-export const CATALOG_DIVISIONS = ["ARTSC", "APSC"] as const;
+export const CATALOG_DIVISIONS = ["ARTSC", "APSC", "ERIN", "SCAR"] as const;
 
 export type TtbFetch = (url: string, init: RequestInit) => Promise<Response>;
 

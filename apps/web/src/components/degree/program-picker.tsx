@@ -3,6 +3,7 @@ import { Check, Plus, Search } from "lucide-react";
 import * as React from "react";
 
 import {
+  admissionsSuspended,
   buildProgramIndex,
   countProgramsByType,
   filterPrograms,
@@ -14,11 +15,14 @@ import {
   calendarLabel,
   focusCodes,
   programKey,
+  programFaculty,
   programYear,
   type CalendarYear,
 } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
 import { useDegreePlanStore } from "@/stores/degree";
+import { FACULTY_LABELS, type Faculty } from "@/stores/term";
+import { facultyCatalog } from "@/lib/degree/calendar";
 import { CalendarSelect } from "./calendar-select";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -37,14 +41,14 @@ const TYPE_FILTERS: readonly ProgramTypeFilter[] = ["all", ...PROGRAM_TYPES];
  * `@/lib/degree/filter`.
  */
 export function ProgramPicker({
-  engineering,
+  faculty,
   selectedIds,
   onAdd,
   autoFocus = false,
   listClassName,
   className,
 }: {
-  engineering: boolean;
+  faculty: Faculty;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
   autoFocus?: boolean | undefined;
@@ -52,7 +56,8 @@ export function ProgramPicker({
   className?: string | undefined;
 }): React.ReactElement {
   const [year, setYear] = React.useState<CalendarYear>(CURRENT_CALENDAR);
-  const edition = engineering ? "engineering" : year;
+  const engineering = faculty === "APSC";
+  const edition = facultyCatalog(faculty, year);
   const { status, catalog } = useProgramCatalog(edition);
   const index = React.useMemo(
     () => (catalog ? buildProgramIndex(catalog.programs) : null),
@@ -86,14 +91,14 @@ export function ProgramPicker({
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        {engineering ? (
+        {faculty !== "ARTSC" ? (
           <a
             className="text-xs font-medium underline underline-offset-4"
-            href="https://engineering.calendar.utoronto.ca/"
+            href={`https://${edition}.calendar.utoronto.ca/`}
             target="_blank"
             rel="noopener noreferrer"
           >
-            {calendarLabel(CURRENT_CALENDAR)} Engineering Calendar
+            {calendarLabel(CURRENT_CALENDAR)} {FACULTY_LABELS[faculty]} Calendar
           </a>
         ) : (
           <CalendarSelect year={year} onChange={setYear} />
@@ -220,8 +225,13 @@ function ProgramRow({
   return (
     <div className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-accent/50">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{program.name}</p>
+        <p className={cn("text-sm font-medium", programFaculty(program.id) !== "ERIN" && "truncate")}>
+          {program.name}
+        </p>
         <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          {admissionsSuspended(program) && (
+            <span className="font-medium text-foreground">Admissions suspended</span>
+          )}
           {!program.name.includes(PROGRAM_TYPE_LABELS[program.type]) && (
             <span>{PROGRAM_TYPE_LABELS[program.type]}</span>
           )}

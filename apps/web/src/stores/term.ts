@@ -11,9 +11,15 @@ export const TERM_STORAGE_KEY = "better-ttb:term:v1";
 export const FACULTY_LABELS = {
   ARTSC: "Arts & Science",
   APSC: "Engineering",
+  ERIN: "UTM",
+  SCAR: "UTSC",
 } as const;
 
 export type Faculty = keyof typeof FACULTY_LABELS;
+
+export function isFaculty(value: unknown): value is Faculty {
+  return typeof value === "string" && Object.hasOwn(FACULTY_LABELS, value);
+}
 
 interface TermStore {
   faculty: Faculty;
@@ -103,7 +109,7 @@ export const useTermStore = create<TermStore>()(
           ...current,
           engineeringYear: typeof stored?.engineeringYear === "number" && [1, 2, 3, 4].includes(stored.engineeringYear)
             ? stored.engineeringYear : null,
-          faculty: stored?.faculty === "APSC" ? "APSC" : "ARTSC",
+          faculty: isFaculty(stored?.faculty) ? stored.faculty : "ARTSC",
           term: isTerm(stored?.term)
             ? stored.term
             : defaultTermForDate(new Date()),

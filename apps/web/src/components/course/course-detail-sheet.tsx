@@ -24,7 +24,7 @@ import * as React from "react";
 import { CourseHistoryPanel } from "./course-history";
 import { formatCredits } from "@/lib/credits";
 import { DEMO_MODE } from "@/lib/demo/mode";
-import buildings from "@/data/buildings.json";
+import { buildingsData as buildings } from "@/lib/buildings";
 import { claimCourseAutoRefresh } from "@/lib/use-catalog";
 import { useEligibilityContext } from "@/lib/requisites/use-eligibility";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
@@ -36,11 +36,13 @@ import {
   type EnrolmentControlGroup,
 } from "@/lib/enrolment";
 import {
+  CAMPUS_CATEGORIES,
   DELIVERY_MODE_LABELS,
   ENGINEERING_ELECTIVES,
   getCourseBreadthCodes,
   getEngineeringElectives,
 } from "@/lib/search";
+import { firstWeekOnly, noConfirmedCampusDates } from "@/lib/ics";
 import { sectionNotes, sectionTopic } from "@/lib/meeting-notes";
 import { sanitizeHtml, stripHtml } from "@/lib/sanitize";
 import {
@@ -50,7 +52,7 @@ import {
   type SectionAvailability,
 } from "@/lib/section-status";
 import {
-  activeMeetingsForTerm,
+  meetingsForTerm,
   courseAppliesToTerm,
   courseKey,
   isManualMeeting,
@@ -63,6 +65,7 @@ import { useCoursesByKey } from "@/lib/use-active-plan";
 import { cn } from "@/lib/utils";
 import type { Plan } from "@/stores/plan";
 import { useCatalogStore } from "@/stores/catalog";
+import { useTermStore, type Faculty } from "@/stores/term";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,7 +85,7 @@ import { ExclusionsView } from "./exclusions-view";
 import { EligibilitySettings } from "./eligibility-settings";
 import { EligibilitySummary } from "./eligibility-summary";
 import { checkCourse } from "./rule-view";
-import { RequiredBy, RequisiteView } from "./requisite-view";
+import { RequiredBy, RequisiteSection, RequisiteView } from "./requisite-view";
 
 interface BuildingRecord {
   code: string;
@@ -293,7 +296,8 @@ export function CourseDetailBody({
     [course, graph, context],
   );
   const info = course.cmCourseInfo;
-  const breadths = getCourseBreadthCodes(course);
+  const home = useTermStore((state) => state.faculty);
+  const breadths = courseBreadths(course, home);
   const electives = getEngineeringElectives(course);
   const isEngineering = course.faculty.code === "APSC";
   const groupedSections = groupSectionsByTeachMethod(course.sections);
@@ -379,6 +383,12 @@ export function CourseDetailBody({
         </div>
       </div>
 
+      {stripHtml(info?.note) && (
+        <RequisiteSection title="Calendar note" html={info?.note ?? null} isEmpty={false}>
+          {null}
+        </RequisiteSection>
+      )}
+
       {check && (
         <RequiredBy
           key={`required-by:${courseKeyValue}`}
@@ -391,22 +401,22 @@ export function CourseDetailBody({
         <CourseHistoryPanel key={courseKeyValue} course={course} />
       )}
 
-      {(!isEngineering || breadths.length > 0) && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Breadth</h3>
+      {breadths.map(({ title, codes }) => (
+        <section key={title} className="space-y-2">
+          <h3 className="text-sm font-semibold">{title}</h3>
           <div className="flex flex-wrap gap-1.5">
-            {breadths.length > 0 ? (
-              breadths.map((breadth) => (
+            {codes.length > 0 ? (
+              codes.map((breadth) => (
                 <Badge key={breadth} variant="secondary">
                   {formatBreadth(breadth)}
                 </Badge>
               ))
             ) : (
-              <span className="text-sm text-muted-foreground">No breadth listed</span>
+              <span className="text-sm text-muted-foreground">No category listed</span>
             )}
           </div>
         </section>
-      )}
+      ))}
 
       {electives.length > 0 && (
         <section className="space-y-2">
@@ -491,6 +501,9 @@ export function CourseDetailBody({
                         sectionCode={course.sectionCode}
                         chosen={isChosen}
                         conflict={conflict}
+                        possibleConflict={conflict ? null : sectionConflictsWithPlan(
+                          section, course.sectionCode, courseKeyValue, planSelectedSections, "possible",
+                        )}
                         availability={availability}
                         onToggle={() => {
                           if (isChosen) {
@@ -618,6 +631,7 @@ function SectionRow({
   sectionCode,
   chosen,
   conflict,
+  possibleConflict,
   availability,
   onToggle,
 }: {
@@ -625,6 +639,7 @@ function SectionRow({
   sectionCode: SectionCode;
   chosen: boolean;
   conflict: PlanSelectedSection | null;
+  possibleConflict: PlanSelectedSection | null;
   availability: SectionAvailability;
   onToggle: () => void;
 }) {
@@ -696,6 +711,11 @@ function SectionRow({
               Conflicts with {conflict.courseCode} {conflict.section.name}
             </div>
           )}
+          {possibleConflict && (
+            <div className="text-xs font-normal text-amber-700 dark:text-amber-400">
+              May overlap with {possibleConflict.courseCode} {possibleConflict.section.name}. Check the dates.
+            </div>
+          )}
           {disallowedNotCancelled && availability.reason && (
             <div className="text-xs font-normal text-muted-foreground no-underline">
               {availability.reason}
@@ -707,7 +727,7 @@ function SectionRow({
         <div className="space-y-1">
           {(["fall", "winter"] as const).map((term) => {
             if (!courseAppliesToTerm(sectionCode, term)) return null;
-            const meetings = activeMeetingsForTerm(section, term).sort(compareMeetingTimes);
+            const meetings = meetingsForTerm(section, term).sort(compareMeetingTimes);
             const label = term === "fall" ? "Fall" : "Winter";
             if (!meetings.length) {
               return (
@@ -721,19 +741,27 @@ function SectionRow({
                 <span>{formatMeetingTime(meeting, label)}</span>
                 <span className="mx-1 text-muted-foreground">·</span>
                 <BuildingLocation meeting={meeting} section={section} />
-                {isManualMeeting(meeting) && (
+                {meeting.reservedTest && (
                   <div className="text-xs text-muted-foreground">
-                    Check ACORN for dates. Omitted from calendar export.
+                    Check the syllabus for test dates. Omitted from the weekly grid and calendar export.
                   </div>
                 )}
-                {meeting.alternateWeeks?.start === null && (
+                {(isManualMeeting(meeting) || meeting.weeklyStart === null) && (
                   <div className="text-xs text-muted-foreground">
-                    The course note does not say which weeks. Omitted from calendar export.
+                    Check {isManualMeeting(meeting) ? "ACORN" : "the syllabus"} for dates. Omitted from calendar export.
                   </div>
                 )}
-                {meeting.alternateWeeks?.start && !meeting.alternateWeeks.weeks && (
+                {meeting.alternateWeeks?.start === null || noConfirmedCampusDates(meeting, term) ? (
                   <div className="text-xs text-muted-foreground">
-                    The course note gives only the first week. Calendar export stops at reading week.
+                    {meeting.alternateWeeks?.start || meeting.alternateWeeks?.teachingWeek || meeting.repetitionTime !== "ONCE_A_WEEK"
+                      ? "Dates could not be confirmed. Check the syllabus."
+                      : "The course note does not say which weeks."} Omitted from calendar export.
+                  </div>
+                ) : meeting.alternateWeeks?.start && !meeting.alternateWeeks.weeks && (
+                  <div className="text-xs text-muted-foreground">
+                    {firstWeekOnly(meeting)
+                      ? "Only the first meeting is exported. Check the syllabus for later dates."
+                      : "The course note gives only the first week. Calendar export stops at reading week."}
                   </div>
                 )}
               </div>
@@ -799,9 +827,16 @@ function BuildingLocation({
   meeting: MeetingTime;
   section: Section;
 }) {
+  if (meeting.reservedTest) {
+    const inPerson = sectionNotes(section).some((note) =>
+      /\bin[- ]person (?:midterms?|finals?|exams?|tests?|quizzes)\b/i.test(stripHtml(note.content)),
+    );
+    return <span>{inPerson ? "In person · Room TBA" : "Room TBA"}</span>;
+  }
   const buildingCode = meeting.building.buildingCode;
   const building = buildingByCode.get(buildingCode);
-  const label = meetingLocationLabel(meeting.building, section);
+  const spaced = meeting.building.roomOptions?.some((room) => room.buildingCode.startsWith("UTM-"));
+  const label = meetingLocationLabel(meeting.building, section, spaced ? " " : "");
 
   return (
     <Tooltip>
@@ -834,7 +869,33 @@ export function SectionBadge({ sectionCode }: { sectionCode: SectionCode }) {
   );
 }
 
+const BREADTH_TITLES = {
+  ARTSC: "Arts & Science breadth",
+  ERIN: "UTM distribution",
+  SCAR: "UTSC breadth",
+} as const;
+
+/**
+ * The categories from the campus teaching the course, then from the student's
+ * own faculty, whose requirement the course would count toward.
+ */
+function courseBreadths(course: Course, home: Faculty): Array<{ title: string; codes: string[] }> {
+  const division = course.faculty.code;
+  const own = division === "ERIN" || division === "SCAR" ? division : "ARTSC";
+  const faculties = new Set([own, home === "APSC" ? own : home] as const);
+
+  return [...faculties]
+    .map((faculty) => ({
+      faculty,
+      title: BREADTH_TITLES[faculty],
+      codes: getCourseBreadthCodes(course, faculty),
+    }))
+    .filter(({ faculty, codes }) => codes.length > 0 || (faculty === own && division !== "APSC"));
+}
+
 export function formatBreadth(breadth: string): string {
+  const names: Record<string, string> = { ...CAMPUS_CATEGORIES.ERIN, ...CAMPUS_CATEGORIES.SCAR };
+  if (Object.hasOwn(names, breadth)) return names[breadth]!;
   const category = Number(breadth.slice(-1));
 
   return isBreadthCategory(category)

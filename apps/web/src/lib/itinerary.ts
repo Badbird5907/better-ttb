@@ -1,11 +1,15 @@
 import { walkMinutes, type Coordinates } from "@better-ttb/generator";
 import type { DayNumber, MeetingTime } from "@better-ttb/shared";
 import {
+  crossesCampuses,
   isNonGeographicMeetingBuilding,
   meetingRoomNumber,
+  meetingLocationLabel,
+  visitWalks,
   UOFT_TRANSFER_GRACE_MINUTES,
 } from "@better-ttb/shared";
 
+import { formatMinutes } from "@/lib/candidate-metrics";
 import { lookupWalkSeconds } from "@/lib/walk-matrix";
 
 import {
@@ -39,6 +43,7 @@ export interface ItineraryStop {
   buildingCode: string;
   buildingName: string | null;
   room: string;
+  alternateWeeks?: MeetingTime["alternateWeeks"];
   startMillis: number;
   endMillis: number;
   coordinates: Coordinates;
@@ -70,8 +75,26 @@ export interface ItineraryTransfer {
    */
   graceGapMin: number;
   /** Estimated walking minutes (walk matrix preferred, haversine fallback). */
-  walkMin: number;
+  walkMin: number | null;
   severity: TransferSeverity;
+}
+
+export function formatTransfer({ gapMin, graceGapMin, walkMin, severity }: ItineraryTransfer): string {
+  if (gapMin < 0) {
+    return walkMin === null
+      ? "These classes overlap. Campus change · Check transit times."
+      : "These classes overlap";
+  }
+  if (walkMin === null) {
+    return `Campus change · ${gapMin} min between classes. Check transit times.`;
+  }
+
+  // Back-to-back listed times still leave the 10-min UofT grace window.
+  const pause = Math.round(gapMin) === 0
+    ? `${formatMinutes(graceGapMin)} break (UofT time)`
+    : `${formatMinutes(gapMin)} break`;
+  const suffix = severity === "tight" ? " · won't make it" : severity === "warn" ? " · tight" : "";
+  return `${Math.round(walkMin)} min walk, ${pause}${suffix}`;
 }
 
 /** A meeting whose building code is not present in the buildings dataset. */
@@ -87,7 +110,7 @@ export interface DayItinerary {
   markers: ItineraryMarker[];
   transfers: ItineraryTransfer[];
   unknownLocations: UnknownLocation[];
-  /** Sum of all transfer walk minutes for the day. */
+  /** Longest walk total for any one week of this day. */
   totalWalkMinutes: number;
 }
 
@@ -145,7 +168,10 @@ export function buildDayItinerary(
         color: colorForCourse(selected.course.code),
         buildingCode,
         buildingName: lookup.name,
-        room: formatRoom(meeting),
+        room: meeting.building.roomOptions && buildingCode.startsWith("UTM-")
+          ? meetingLocationLabel(meeting.building, selected.section, " ")
+          : formatRoom(meeting),
+        ...(meeting.alternateWeeks && { alternateWeeks: meeting.alternateWeeks }),
         startMillis: meeting.start.millisofday,
         endMillis: meeting.end.millisofday,
         coordinates: { lat: lookup.lat, lng: lookup.lng },
@@ -161,10 +187,7 @@ export function buildDayItinerary(
   );
 
   const markers = buildMarkers(stops);
-  const transfers = buildTransfers(stops);
-  const totalWalkMinutes = roundMinutes(
-    transfers.reduce((total, transfer) => total + transfer.walkMin, 0),
-  );
+  const { transfers, totalWalkMinutes } = buildTransfers(stops);
 
   return {
     term,
@@ -200,21 +223,23 @@ function buildMarkers(stops: readonly ItineraryStop[]): ItineraryMarker[] {
   return markers;
 }
 
+/** Transfer order can branch or skip pins when stops alternate weeks. */
+export function transferMarkerIndices(markers: readonly ItineraryMarker[], transfer: ItineraryTransfer) {
+  const indexOf = (stop: ItineraryStop) =>
+    markers.findIndex((marker) => marker.stops.some((item) => item.key === stop.key));
+  return { fromMarkerIdx: indexOf(transfer.from), toMarkerIdx: indexOf(transfer.to) };
+}
+
 /** Computes walks between consecutive stops in different buildings. */
-function buildTransfers(stops: readonly ItineraryStop[]): ItineraryTransfer[] {
+function buildTransfers(stops: readonly ItineraryStop[]) {
   const transfers: ItineraryTransfer[] = [];
-
-  for (let index = 1; index < stops.length; index += 1) {
-    const from = stops[index - 1]!;
-    const to = stops[index]!;
-
-    if (from.buildingCode === to.buildingCode) {
-      continue;
-    }
+  const minutes = visitWalks(stops, (stop) => stop.alternateWeeks, (from, to) => {
+    if (from.buildingCode === to.buildingCode) return 0;
 
     const gapMin = roundMinutes((to.startMillis - from.endMillis) / MILLIS_PER_MINUTE);
     const graceGapMin = roundMinutes(gapMin + UOFT_TRANSFER_GRACE_MINUTES);
-    const walkMin = roundMinutes(transferWalkMinutes(from, to));
+    const walkMin = crossesCampuses(from.buildingCode, to.buildingCode)
+      ? null : roundMinutes(transferWalkMinutes(from, to));
 
     transfers.push({
       from,
@@ -223,11 +248,12 @@ function buildTransfers(stops: readonly ItineraryStop[]): ItineraryTransfer[] {
       graceGapMin,
       walkMin,
       // Severity uses the graced window: classes start 10 min after listed time.
-      severity: classifyTransfer(graceGapMin, walkMin),
+      severity: walkMin === null ? "warn" : classifyTransfer(graceGapMin, walkMin),
     });
-  }
+    return walkMin ?? 0;
+  });
 
-  return transfers;
+  return { transfers, totalWalkMinutes: roundMinutes(minutes) };
 }
 
 /**

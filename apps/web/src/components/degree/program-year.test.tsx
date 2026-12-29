@@ -109,7 +109,7 @@ it("finds a shared focus in years that list it by code", async () => {
 
   // The picker offers to switch that program instead of adding it again.
   const button = (label: string) => document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
-  await React.act(async () => root.render(<ProgramPicker engineering={false} selectedIds={saved()} onAdd={() => {}} />));
+  await React.act(async () => root.render(<ProgramPicker faculty="ARTSC" selectedIds={saved()} onAdd={() => {}} />));
   await choose(document.querySelector("select")!, "2025-26");
   await query("international business");
   await React.act(async () => button("Use 2025–26 Focus in International Business (UofT Global Scholar)")!.click());

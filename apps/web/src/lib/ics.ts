@@ -1,8 +1,12 @@
-import { meetingLocationLabel, type DayNumber, type MeetingTime } from "@better-ttb/shared";
+import {
+  addDays, confirmedWeeks, FALL_2026, firstMeetingDate, meetingLocationLabel,
+  WINTER_2027, type MeetingTime,
+} from "@better-ttb/shared";
 
 import { CALENDAR_TIME_ZONE, TERM_DATE_BOUNDS } from "@/lib/term-dates";
 import {
   activeMeetingsForTerm,
+  meetingsForTerm,
   courseAppliesToTerm,
   isManualMeeting,
   type SelectedTimetableSection,
@@ -35,13 +39,14 @@ export function buildIcsCalendar({
   const events: string[] = [];
 
   selectedSections.forEach((selection) => {
+    if (isCancelled(selection)) return;
     TERMS.forEach((term) => {
       if (!courseAppliesToTerm(selection.course.sectionCode, term)) {
         return;
       }
 
       activeMeetingsForTerm(selection.section, term).forEach((meeting, index) => {
-        if (isManualMeeting(meeting) || weeksUnknown(meeting)) {
+        if (isManualMeeting(meeting) || weeksUnknown(meeting) || meeting.weeklyStart === null) {
           return;
         }
         events.push(
@@ -91,15 +96,31 @@ export function escapeIcsText(value: string): string {
     .replace(/,/g, "\\,");
 }
 
-/** Says which classes the export leaves out or cuts short, because their dates are not known. */
+function isCancelled({ course, section }: SelectedTimetableSection): boolean {
+  return course.cancelInd === "Y" || section.cancelInd === "Y";
+}
+
+/** Explain which classes the calendar leaves out or cuts short. */
 export function calendarOmissions(
-  selectedSections: readonly SelectedTimetableSection[],
+  selections: readonly SelectedTimetableSection[],
 ): string[] {
+  const cancelled = selections.filter(isCancelled).map(({ course, section }) =>
+    `${course.code} ${course.sectionCode} ${section.name}`);
+  const selectedSections = selections.filter(selection => !isCancelled(selection));
   // Manual slots have a weekday and time but no dates, even for the first event.
   const manual = sectionsMeeting(selectedSections, isManualMeeting);
-  const alternate = sectionsMeeting(selectedSections, weeksUnknown);
+  const weekly = sectionsMeeting(selectedSections, (meeting) => meeting.weeklyStart === null);
+  const alternate = sectionsMeeting(selectedSections, (meeting) =>
+    weeksUnknown(meeting) && !meeting.alternateWeeks?.campus,
+  );
+  const unconfirmed = sectionsMeeting(selectedSections, noConfirmedCampusDates);
+  const tests = sectionsMeeting(selectedSections, (meeting) => !!meeting.reservedTest);
+  const starts = sectionsMeeting(selectedSections, (meeting, term) =>
+    firstWeekOnly(meeting) && !noConfirmedCampusDates(meeting, term),
+  );
   const cutShort = sectionsMeeting(selectedSections, stopsAtReadingWeek);
   const notes: string[] = [];
+  if (cancelled.length) notes.push(`Omitted cancelled sections: ${cancelled.join(", ")}`);
   for (const { course, section } of selectedSections) {
     for (const meeting of section.meetingTimes) {
       const date = meeting.alternateWeeks?.makeUpDate;
@@ -107,12 +128,26 @@ export function calendarOmissions(
     }
   }
 
+  if (tests.length > 0) {
+    notes.push(`Omitted reserved test times. Check the syllabus for dates: ${tests.join(", ")}`);
+  }
+  if (starts.length > 0) {
+    notes.push(`Only the first biweekly meeting is confirmed. Check later dates: ${starts.join(", ")}`);
+  }
   if (manual.length > 0) {
     notes.push(`Manual dates unavailable. Check ACORN for omitted meetings: ${manual.join(", ")}`);
+  }
+  if (weekly.length > 0) {
+    notes.push(`Omitted meetings with unconfirmed start dates. Check the course notes: ${weekly.join(", ")}`);
   }
   if (alternate.length > 0) {
     notes.push(
       `Omitted because they meet every other week and the timetable does not say which: ${alternate.join(", ")}`,
+    );
+  }
+  if (unconfirmed.length > 0) {
+    notes.push(
+      `Omitted because biweekly dates could not be confirmed. Check the syllabus: ${unconfirmed.join(", ")}`,
     );
   }
   if (cutShort.length > 0) {
@@ -132,13 +167,24 @@ function sectionsMeeting(
     TERMS.filter(
       (term) =>
         courseAppliesToTerm(course.sectionCode, term) &&
-        activeMeetingsForTerm(section, term).some((meeting) => matches(meeting, term)),
+        meetingsForTerm(section, term).some((meeting) => matches(meeting, term)),
     ).map((term) => `${course.code} ${section.name} (${term})`),
   );
 }
 
 function weeksUnknown(meeting: MeetingTime): boolean {
   return meeting.alternateWeeks?.start === null;
+}
+
+// A group's first date alone does not establish its rotation after a break.
+export function firstWeekOnly(meeting: MeetingTime): boolean {
+  const weeks = meeting.alternateWeeks;
+  return !!weeks?.campus && !!weeks.start && !weeks.weeks;
+}
+
+export function noConfirmedCampusDates(meeting: MeetingTime, term: Term): boolean {
+  const weeks = meeting.alternateWeeks;
+  return !!weeks?.campus && (!weeks.start || meetingSeries(meeting, term).length === 0);
 }
 
 /**
@@ -148,7 +194,8 @@ function weeksUnknown(meeting: MeetingTime): boolean {
 function stopsAtReadingWeek(meeting: MeetingTime, term: Term): boolean {
   const alternate = meeting.alternateWeeks;
   return Boolean(
-    alternate?.start &&
+    !firstWeekOnly(meeting) &&
+      alternate?.start &&
       !alternate.weeks &&
       alternate.start < TERM_DATE_BOUNDS[term].readingWeek,
   );
@@ -174,7 +221,9 @@ function eventLines({
       ? "\nEvery other week, from the course note. Confirm the dates with the course."
       : ""
   }${
-    stopsAtReadingWeek(meeting, term)
+    firstWeekOnly(meeting)
+      ? "\nOnly the first meeting is included. Check the syllabus for later dates."
+      : stopsAtReadingWeek(meeting, term)
       ? "\nStops at reading week because the note does not give the later dates."
       : ""
   }`;
@@ -188,9 +237,41 @@ function eventLines({
     `LOCATION:${escapeIcsText(location)}`,
     `DTSTART;TZID=${CALENDAR_TIME_ZONE}:${dateTimeForMeeting(firstDate, meeting.start.millisofday)}`,
     `DTEND;TZID=${CALENDAR_TIME_ZONE}:${dateTimeForMeeting(firstDate, meeting.end.millisofday)}`,
-    `RRULE:FREQ=WEEKLY${rule}`,
+    ...(firstWeekOnly(meeting) ? [] : [`RRULE:FREQ=WEEKLY${rule}`]),
+    ...campusExceptions(selection.course.faculty.code, meeting, term, firstDate),
     "END:VEVENT",
   ]);
+}
+
+// https://www.utm.utoronto.ca/registrar/dates
+// https://www.utsc.utoronto.ca/registrar/fall-2026-winter-2027-academic-dates
+const CAMPUS_DATES = {
+  fall: { session: FALL_2026, holiday: "2026-10-12", makeUp: "2026-12-08" },
+  winter: { session: WINTER_2027, holiday: "2027-03-26", makeUp: "2027-04-12" },
+};
+
+function campusExceptions(faculty: string, meeting: MeetingTime, term: Term, firstDate: string): string[] {
+  const { session, holiday, makeUp } = CAMPUS_DATES[term];
+  if ((faculty !== "ERIN" && faculty !== "SCAR") || meeting.sessionCode !== session ||
+      meeting.alternateWeeks || meeting.repetitionTime !== "ONCE_A_WEEK") return [];
+
+  const { readingWeek, end } = TERM_DATE_BOUNDS[term];
+  const { day, millisofday } = meeting.start;
+  const lines: string[] = [];
+  const at = (date: string) => `TZID=${CALENDAR_TIME_ZONE}:${dateTimeForMeeting(date, millisofday)}`;
+  const occurs = (date: string) =>
+    date >= firstDate && date <= end && new Date(date).getUTCDay() === day % 7;
+
+  // UTSC's winter break also includes the preceding weekend.
+  if (day <= 5 || (faculty === "SCAR" && term === "winter")) {
+    const monday = day <= 5 ? readingWeek : addDays(readingWeek, -7);
+    const skipped = addDays(monday, day - 1);
+    if (occurs(skipped)) lines.push(`EXDATE;${at(skipped)}`);
+  }
+  // A make-up day follows the missed weekday's schedule instead of its own.
+  if (occurs(makeUp)) lines.push(`EXDATE;${at(makeUp)}`);
+  if (occurs(holiday)) lines.push(`EXDATE;${at(holiday)}`, `RDATE;${at(makeUp)}`);
+  return lines;
 }
 
 /** The repeating events one meeting needs: a single one unless its weeks skip a break. */
@@ -203,11 +284,11 @@ function meetingSeries(
 
   if (!alternate?.start) {
     const interval = isAlternatingMeeting(meeting) ? ";INTERVAL=2" : "";
-    const firstDate = firstMeetingDate(term, meeting.start.day, meeting.repetitionTime);
+    const firstDate = firstMeetingDate(term, meeting);
     return [{ firstDate, rule: `${interval};UNTIL=${compactDate(end)}T235959Z` }];
   }
 
-  const weeks = alternate.weeks ?? weeksFromStart(meeting, alternate.start, term);
+  const weeks = confirmedWeeks(meeting, term);
   const dates = weeks
     .map((monday) => addDays(monday, meeting.start.day - 1))
     // The first Monday of fall is Labour Day, before classes start.
@@ -225,43 +306,6 @@ function meetingSeries(
   }
 
   return series.map(({ firstDate, count }) => ({ firstDate, rule: `;INTERVAL=2;COUNT=${count}` }));
-}
-
-/** Every second week from the first, for as long as the note settles which weeks those are. */
-function weeksFromStart(meeting: MeetingTime, start: string, term: Term): string[] {
-  const { end, readingWeek } = TERM_DATE_BOUNDS[term];
-  const last = stopsAtReadingWeek(meeting, term) ? addDays(readingWeek, -7) : end;
-  const weeks: string[] = [];
-
-  for (let week = start; week <= last; week = addDays(week, 14)) {
-    weeks.push(week);
-  }
-
-  return weeks;
-}
-
-function firstMeetingDate(
-  term: Term,
-  day: DayNumber,
-  repetitionTime: MeetingTime["repetitionTime"],
-): string {
-  const first = firstDateOnOrAfter(TERM_DATE_BOUNDS[term].start, day);
-
-  if (repetitionTime === "SECOND_AND_FOURTH_WEEK") {
-    return addDays(first, 7);
-  }
-
-  return first;
-}
-
-function firstDateOnOrAfter(startIsoDate: string, day: DayNumber): string {
-  let date = parseIsoDate(startIsoDate);
-
-  while (dayNumberForDate(date) !== day) {
-    date = addUtcDays(date, 1);
-  }
-
-  return formatIsoDate(date);
 }
 
 function dateTimeForMeeting(isoDate: string, millisofday: number): string {
@@ -327,31 +371,4 @@ function formatUtcDateTime(date: Date): string {
 
 function compactDate(isoDate: string): string {
   return isoDate.replaceAll("-", "");
-}
-
-function addDays(isoDate: string, days: number): string {
-  return formatIsoDate(addUtcDays(parseIsoDate(isoDate), days));
-}
-
-function parseIsoDate(isoDate: string): Date {
-  const [year, month, day] = isoDate.split("-").map(Number);
-
-  return new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1));
-}
-
-function addUtcDays(date: Date, days: number): Date {
-  const next = new Date(date);
-  next.setUTCDate(next.getUTCDate() + days);
-  return next;
-}
-
-function dayNumberForDate(date: Date): DayNumber {
-  const day = date.getUTCDay();
-  return (day === 0 ? 7 : day) as DayNumber;
-}
-
-function formatIsoDate(date: Date): string {
-  return `${date.getUTCFullYear().toString().padStart(4, "0")}-${(date.getUTCMonth() + 1)
-    .toString()
-    .padStart(2, "0")}-${date.getUTCDate().toString().padStart(2, "0")}`;
 }

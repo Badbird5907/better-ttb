@@ -7,17 +7,18 @@ import {
   type Section,
 } from "@better-ttb/shared";
 
-/** Engineering can list one row per room for a single section meeting. */
+/** Engineering and UTM can list one row per room for a single section meeting. */
 export function normalizeEngineeringMeetings(course: Course): Course {
-  if (course.faculty?.code !== "APSC") return course;
+  const utm = course.faculty?.code === "ERIN";
+  if (!utm && course.faculty?.code !== "APSC") return course;
 
-  const sections = course.sections.map(normalizeSection);
+  const sections = course.sections.map((section) => normalizeSection(section, utm));
   return sections.some((section, index) => section !== course.sections[index])
     ? { ...course, sections }
     : course;
 }
 
-function normalizeSection(section: Section): Section {
+function normalizeSection(section: Section, utm: boolean): Section {
   if (section.meetingTimes.length < 2) return section;
 
   const slots = new Map<string, { firstIndex: number; rooms: Map<string, MeetingBuilding> }>();
@@ -32,7 +33,9 @@ function normalizeSection(section: Section): Section {
       slot = { firstIndex: index, rooms: new Map() };
       slots.set(key, slot);
     }
-    slot.rooms.set(JSON.stringify([code, meetingRoomNumber(building)]), building);
+    // UTM sometimes distinguishes simultaneous rooms only by suffix (DV B / DV C).
+    const room = meetingRoomNumber(building) || (utm ? building.buildingRoomSuffix.trim() : "");
+    slot.rooms.set(JSON.stringify([code, room]), building);
     return slot;
   });
 
@@ -41,7 +44,7 @@ function normalizeSection(section: Section): Section {
     if (!slot) return meeting;
     if (index !== slot.firstIndex) return [];
     if (slot.rooms.size === 1) return meeting;
-    return { ...meeting, building: combinedLocation([...slot.rooms.values()]) };
+    return { ...meeting, building: combinedLocation([...slot.rooms.values()], utm) };
   });
 
   return meetingTimes.length === section.meetingTimes.length
@@ -61,9 +64,18 @@ function slotKey({ sessionCode, start, end, repetition, repetitionTime }: Meetin
   ]);
 }
 
-function combinedLocation(rooms: MeetingBuilding[]): MeetingBuilding {
+function combinedLocation(rooms: MeetingBuilding[], utm: boolean): MeetingBuilding {
+  // Keep standalone suffixes hidden on single-room rows as before.
+  if (utm) {
+    rooms = rooms.map((room) =>
+      !meetingRoomNumber(room) && room.buildingRoomSuffix.trim()
+        ? { ...room, buildingRoomNumber: room.buildingRoomSuffix.trim(), buildingRoomSuffix: "" }
+        : room,
+    );
+  }
   const first = rooms[0]!;
   const code = first.buildingCode.trim();
+  const numbers = rooms.map(meetingRoomNumber);
   const sameBuilding = rooms.every((room) => room.buildingCode.trim() === code);
 
   // Walk calculations use buildingCode directly. Only provide a definite destination.
@@ -71,7 +83,7 @@ function combinedLocation(rooms: MeetingBuilding[]): MeetingBuilding {
     buildingCode: sameBuilding ? code : "",
     buildingName: sameBuilding ? first.buildingName : null,
     buildingUrl: sameBuilding ? first.buildingUrl : "",
-    buildingRoomNumber: sameBuilding ? rooms.map(meetingRoomNumber).join(" / ") : "",
+    buildingRoomNumber: sameBuilding ? (utm ? numbers.filter(Boolean) : numbers).join(" / ") : "",
     buildingRoomSuffix: "",
     roomOptions: rooms,
   };

@@ -1,3 +1,6 @@
+import { weekPhase } from "./time";
+import type { AlternateWeeks } from "./ttb-api";
+
 /**
  * UofT lectures start 10 minutes after their listed start time (a listed
  * 13:00-14:00 class actually runs 13:10-14:00). The real window a student has to
@@ -48,4 +51,75 @@ export function walkSecondsFromMap(
 
   const value = map[walkSecondsKey(fromCode, toCode)];
   return typeof value === "number" && value >= 0 ? value : null;
+}
+
+/**
+ * Walk a day in chronological order. Each possible predecessor has a longest
+ * route so far. A weekly stop replaces them all, an undated lab can be skipped.
+ * Split only on phases shared by multiple stops, so that e.g. a tutorial is
+ * absent exactly when its practical is present.
+ */
+export function visitWalks<T>(
+  stops: readonly T[],
+  weeksOf: (stop: T) => AlternateWeeks | undefined,
+  visit: (from: T, to: T) => number,
+): number {
+  if (stops.length < 2) return 0;
+  if (!stops.some((stop) => {
+    const weeks = weeksOf(stop);
+    return weeks?.campus || weeks?.weeks;
+  })) {
+    let total = 0;
+    for (let i = 1; i < stops.length; i++) total += visit(stops[i - 1]!, stops[i]!);
+    return total;
+  }
+
+  const weeks = stops.map(weeksOf);
+  const phases = weeks.map(rule => rule?.weeks ? null : weekPhase(rule));
+  const chosen = new Map<string, number>();
+  const distances = new Map<number, number>();
+
+  // A weekly leg can appear in several paths. Emit and measure it only once.
+  function distance(from: number, to: number): number {
+    const key = from * stops.length + to;
+    const known = distances.get(key);
+    if (known !== undefined) return known;
+    const minutes = visit(stops[from]!, stops[to]!);
+    distances.set(key, minutes);
+    return minutes;
+  }
+
+  function follow(index: number, routes: Map<number, number>, week?: string): number {
+    for (let i = index; i < stops.length; i++) {
+      const dates = weeks[i]?.weeks;
+      if (dates && (!week || !dates.includes(week))) continue;
+      const phase = phases[i];
+      const side = phase && chosen.get(phase.cycle);
+      if (phase && side === undefined && phases.some((p, j) => j > i && p?.cycle === phase.cycle)) {
+        chosen.set(phase.cycle, 0);
+        const first = follow(i, new Map(routes), week);
+        chosen.set(phase.cycle, 1);
+        const second = follow(i, routes, week);
+        chosen.delete(phase.cycle);
+        return Math.max(first, second);
+      }
+      if (phase && side !== undefined && phase.side !== side) continue;
+
+      let longest = 0;
+      for (const [from, minutes] of routes) {
+        longest = Math.max(longest, minutes + distance(from, i));
+      }
+      // Until we reach a required stop, a later class may also follow
+      // any of the earlier stops in weeks when this one doesn't run.
+      if (dates || !weeks[i]?.campus || side != null) routes.clear();
+      routes.set(i, longest);
+    }
+    return Math.max(0, ...routes.values());
+  }
+
+  // A route must be possible in a single week, including weeks outside all lists.
+  let longest = follow(0, new Map());
+  const dates = new Set(weeks.flatMap(rule => rule?.weeks ?? []));
+  for (const week of dates) longest = Math.max(longest, follow(0, new Map(), week));
+  return longest;
 }
