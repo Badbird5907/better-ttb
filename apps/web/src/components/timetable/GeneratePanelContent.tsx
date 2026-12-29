@@ -153,7 +153,7 @@ export function GeneratePanelBody({
           {result.unavoidableOverlaps && (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
               In the official timetable, sections of {result.unavoidableOverlaps.join(" and ")}{" "}
-              always overlap each other. Every option shows that overlap.
+              always overlap each other, so every option includes that overlap.
             </p>
           )}
           <CandidateList
