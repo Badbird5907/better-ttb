@@ -1663,6 +1663,16 @@ class ReqParser {
       if (!isGrandTotal || hasStructure(part)) parts.push(part);
 
       const separator = this.peek();
+      // "Any other X course including the 4th year X research project
+      // courses" describes that option. The list resumes after the remark.
+      if (optionMode && part.kind === "pool" && separator?.k === "op" && separator.v === "&") {
+        const next = this.tokens[this.pos + 1];
+        const subject = next?.k === "text" && next.text.match(/^the \d(?:st|nd|rd|th) year ([A-Z]{3}) research project courses$/)?.[1];
+        if (subject && poolSubjects(part).includes(subject)) {
+          this.next();
+          continue;
+        }
+      }
       if (separator?.k === "op" && separator.v === "|") {
         this.next();
         if (!optionMode) parts.push(this.parseAlternative(parts.splice(run), hasAnd || separator.strong === true));

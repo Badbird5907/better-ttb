@@ -718,3 +718,10 @@ it("uses the amount printed inside the heading for a titled choice (SCMIN1810)",
   expect(statusOf(text, "CITC01H3 CITC02H3 CITC03H3")).toBe("met");
   expect(statusOf(text, "CITC01H3 CITC02H3")).not.toBe("met");
 });
+
+it("continues the list after an example within a subject pool (ASSPE1762)", () => {
+  const text = "An additional 1.0 credit at the 4th year level from the following list: any other BCH 400-series course including the 4th year BCH research project courses (see NOTE 2), BCB420H1 , CHM447H1 , MGY420H1 , MGY425H1";
+  expect(statusOf(text, "CHM447H1 MGY420H1")).toBe("met");
+  expect(statusOf(text, "BCH440H1 BCB420H1")).toBe("met");
+  expect(statusOf(text, "BCH310H1 BCB420H1")).not.toBe("met");
+});
