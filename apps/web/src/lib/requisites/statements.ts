@@ -40,7 +40,7 @@ const COURSES = new RegExp(CODE, "g");
 const HAS_COURSE = new RegExp(CODE);
 
 export const NO_REQUIREMENT =
-  /^(?:none|n\/a|no pre-?requisites?|this course has no pre-?requisites|open to all students)\s*(?:[.;,]\s*|$)/i;
+  /^(?:none|n\/?a|no pre-?requisites?|this course has no pre-?requisites|open to all students)\s*(?:[.;,]\s*|$)/i;
 const HEADING = /^\W*(?:pre-?requisites?|co-?requisites?)\s*:\s*/i;
 const NOTE = /^\W*notes?\b(?:\s*:|\s+that\b)/i;
 export const NOTE_TO_END = /(^|\W)(notes?\s*:.*)$/i;

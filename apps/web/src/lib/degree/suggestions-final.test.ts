@@ -75,3 +75,52 @@ describe("a pair excluded by a pin or an earlier pick", () => {
     expect(picks.map((pick) => pick.code)).toEqual(["BCH242Y1"]);
   });
 });
+
+describe("corequisite history for the suggested offering", () => {
+  const stats = "MAT130H1/ MAT135H1/ MAT136H1/ MAT137Y1, (CSC108H1/ equivalent programming experience)/ CSC110Y1/ CSC148H1";
+  const courses = [course("STA130H1", "F", stats), course("STA130H1", "S", stats)];
+  const check = (input: Partial<SuggestionInput>) =>
+    suggest(courses, "STA130H1", { completed: { CSC108H1: 85 }, ...input })[0]?.check;
+
+  it("keeps STA130H1's fall warning when MAT135H1 starts in winter", () => {
+    expect(check({ pinned: [pin("MAT135H1", "S")] })).toBe("Check its corequisites");
+    expect(check({ pinned: [pin("MAT135H1", "F")] })).toBeNull();
+    expect(check({ completed: { CSC108H1: 85, MAT135H1: 85 } })).toBeNull();
+    expect(check({ pinned: [pin("MAT137Y1", "Y")] })).toBeNull();
+  });
+
+  it("counts earlier pins, assumed picks and overlapping terms for STA130H1", () => {
+    expect(check({ target: winter, pinned: [pin("MAT135H1", "F")] })).toBeNull();
+    expect(check({ target: winter, assumed: ["MAT135H1"] })).toBeNull();
+    expect(check({ target: planningTerms("winter")[1], pinned: [pin("MAT135H1", "S")] })).toBeNull();
+  });
+
+  it("counts a winter pin for the full-year CHM151Y1 starting in fall", () => {
+    const chemistry = course("CHM151Y1", "Y", "(MAT130H1/ MAT135H1, MAT136H1)/ MAT137Y1");
+    const input = { completed: { MAT135H1: 85 }, pinned: [pin("MAT136H1", "S")] };
+    expect(suggest([chemistry], "CHM151Y1", input)[0]?.check).toBeNull();
+  });
+});
+
+describe("corequisites that need review", () => {
+  it("flags DRM300Y1's conditional Group A requirement but accepts DRM220Y1 for DRM302H1", () => {
+    const drama = course("DRM300Y1", "Y", "DRM220Y1 or any course from Group A if DRM220Y1 is complete");
+    const alternative = course("DRM302H1", "F", "DRM220Y1 or any course from Group A.");
+    const input = { completed: { DRM220Y1: 85 } };
+    expect(suggest([drama], drama.code, input)[0]?.check).toBe("Check its corequisites");
+    expect(suggest([alternative], alternative.code, input)[0]?.check).toBeNull();
+  });
+
+  it("keeps the placement check for FSL226H1 even after FSL320H1", () => {
+    const french = course("FSL226H1", "F", "FSL321Y1/FSL320H1/FSL322H1, as determined by the French Placement Test");
+    const completed = { FSL320H1: 85, FSL221Y1: 85 };
+    expect(suggest([french], french.code, { completed })[0]?.check).toBe("Check its corequisites");
+  });
+
+  it("skips CHM220H1's recommendation and BMS390H1's empty corequisite", () => {
+    for (const offering of [course("CHM220H1", "F", "Recommended co-requisite: MAT235Y1/ MAT237Y1"),
+      course("BMS390H1", "F", "NA")]) {
+      expect(suggest([offering], offering.code)[0]?.check).toBeNull();
+    }
+  });
+});

@@ -225,7 +225,14 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     const weights = Object.fromEntries(
       [...taken].map((code) => [code, publishedWeight(graph, code)]),
     );
-    const ungraded = Object.fromEntries([...taken].map((code) => [code, null]));
+    // A winter pin overlaps a full-year offering, but starts too late for
+    // a fall half course. Both still count toward the degree.
+    const throughFall: Record<string, number | null> = { ...completed };
+    const throughWinter: Record<string, number | null> = { ...completed };
+    for (const code of taken) {
+      if (planned.get(code) !== "S") throughFall[code] ??= null;
+      throughWinter[code] ??= null;
+    }
     const standing = yearOfStudy(taken);
     const states = programs.map((entry) => programState(entry, weights));
     const leads = leadsToByCode(states, graph, taken, completed);
@@ -254,7 +261,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
         leads,
         gaps,
         breadth: breadthIndex.listed.get(candidate.code) ?? [],
-        coreq: coreqCheck(graph, candidate.code, ungraded),
+        coreq: coreqCheck(graph, candidate.code, candidate.course.sectionCode === "F" ? throughFall : throughWinter),
       });
 
       if (entry) {
@@ -381,11 +388,10 @@ function coreqCheck(
   taken: CompletedCourses,
 ): string | null {
   const coreq = graph.nodes.get(code)?.requisites.coreq ?? null;
-  const published = creditWeights(graph);
-
-  if (!coreq?.root || evaluateReq(coreq.root, taken, published) !== "unmet") {
-    return null;
-  }
+  if (!coreq?.root) return null;
+  const status = evaluateReq(coreq.root, taken, creditWeights(graph));
+  if (status === "met") return null;
+  if (status === "unknown") return "Check its corequisites";
 
   // Flattening "(A and B) or C" would offer either half of the pair alone.
   const rule = coreq.root;
