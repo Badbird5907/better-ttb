@@ -520,9 +520,11 @@ const RECOMMENDED_RE = new RegExp(
   "i",
 );
 
-/** A note on one course in a list: "MAT133Y1 (70%)/", "CHM135H1 (recommended)". */
+/** A note on one course in a list: "MAT133Y1 (70%)/", "CHM135H1 (recommended)",
+ * "(CHM151Y1 strongly recommended)/". */
 const COURSE_NOTE_RE = new RegExp(
-  `(${COURSE_CODE_SOURCE})\\s*\\((?:\\d{2}%\\+?|(?:strongly\\s+|highly\\s+)?recommended)\\)`,
+  `(${COURSE_CODE_SOURCE})\\s*\\((?:\\d{2}%\\+?|(?:strongly\\s+|highly\\s+)?recommended)\\)|` +
+    `\\(\\s*(${COURSE_CODE_SOURCE})\\s+(?:strongly\\s+|highly\\s+)?recommended\\s*\\)(?=\\s*/)`,
   "gi",
 );
 
@@ -590,6 +592,13 @@ const HALVES_OR_YEAR_RE =
 const YEAR_OR_HALVES_RE =
   /\b(([A-Z]{3})\d{3}Y\d\s*(?:\/|\bor\b)(?:\s*\2\d{3}[HY]\d\s*(?:\/|\bor\b))*)\s*(\2\d{3}H\d)\s+(?:and|&)\s+(\2\d{3}H\d)/g;
 
+/** "ECO101H1+ ECO102H1/ ECO105Y1" is a pair, but "PCJ360H1+ PCJ362H1/ PCJ363H1"
+ * can offer the last one in place of the second. */
+const PLUS_PAIR_RE = new RegExp(
+  `(?<!\\()(${COURSE_CODE_SOURCE})\\s*\\+\\s*(${COURSE_CODE_SOURCE})(?!\\s*/\\s*(?:\\d|[A-Z]{3}\\d{3}H))`,
+  "g",
+);
+
 /**
  * Regroups wordings the grammar would misread. Only the parse uses the result:
  * the clause keeps the calendar's own text.
@@ -599,7 +608,8 @@ function regroupOptions(text: string): string {
     .replace(PAIR_OR_YEAR_RE, "(($1, $3)/ $4)")
     .replace(FIRST_YEAR_PAIR_RE, " ($1, $3)/ $5")
     .replace(HALVES_OR_YEAR_RE, "($1 and $3) $4 ")
-    .replace(YEAR_OR_HALVES_RE, "$1 ($3 and $4)");
+    .replace(YEAR_OR_HALVES_RE, "$1 ($3 and $4)")
+    .replace(PLUS_PAIR_RE, "($1 and $2)");
 }
 
 /** A Notes list can mix program requirements with advice and exceptions. */
@@ -667,8 +677,15 @@ type TokenBody =
   /** `list` when a colon announces the options one by one. */
   | { k: "from"; list?: boolean }
   | { k: "text"; text: string }
-  /** `&` is the "including" / "of which" separator: an ANDed subset clause. */
-  | { k: "op"; v: ";" | "," | "/" | "&" }
+  /** "any two of", "at least one of": a number of options, not an amount. */
+  | { k: "count"; count: number; credits: number | null; list: boolean; condition?: string }
+  /**
+   * `&` is the "including" / "of which" separator: an ANDed subset clause. `|`
+   * is an "or" between whole groups, as in "A and B, or C"; `strong` when it is
+   * printed as "OR" or "(or)". `and` marks a comma or word that means "and", and
+   * `or` a semicolon with "or" after it.
+   */
+  | { k: "op"; v: ";" | "," | "/" | "&" | "|"; and?: boolean; or?: boolean; strong?: boolean }
   | { k: "lparen" }
   | { k: "rparen" };
 
@@ -1077,6 +1094,40 @@ const LIST_RE = new RegExp(`^\\s*[([]?\\s*${COURSE_CODE_SOURCE}`);
 /** ", or an equivalent 0.5 credit ...", ", or 0.5 credit from ...". */
 const OR_AMOUNT_RE = /^or\s+(?:(?:an?|another|any\s+other)\s+)?(?:equivalent\s+)?(?=\d+(?:\.\d+)?\s*credits?\b)/i;
 
+const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/**
+ * A number of courses to pick from the list after it: "any two of", "One course
+ * from:", "At least two of the following four options:", "Six of the following
+ * half courses:", "Any 4 half courses (2.0 credits) from", "Two courses from the
+ * BCH 400-series lecture courses:".
+ */
+const COUNT_RE = new RegExp(
+  "^(?:(?:choose|select|take|complete|any|at\\s+least|a\\s+minimum\\s+of)\\s+)*" +
+    `(${COUNT_WORDS.join("|")}|\\d{1,2}(?![\\d.]))\\s+` +
+    "(?:(?:additional|further|more|other|[1-4]00(?:\\+|-level))\\s+)*(?:half[- ])?(?:courses?\\s+)?" +
+    "(?:or\\s+the\\s+equivalent\\s+)?(?:\\(\\s*([\\d.]+)\\s*credits?\\s*\\)\\s*)?" +
+    "(?:at\\s+the\\s+[1-4]00\\+?[- ]level,?\\s+)?(?:(?:chosen|selected|drawn|taken)\\s+)?(?:of|from|among)\\b\\s*(?:either\\b\\s*)?" +
+    "(?:(?:the|these)\\s+following(?:\\s+(?!if\\b|not\\b|unless\\b|except|excluding)[a-z][a-z-]*){0,5}|these|(?<=courses?\\s+from\\s+)the\\s+[^:;,()]{3,60}(?=:))?\\s*" +
+    `(?:\\(\\s*([\\d.]+)\\s*credits?\\s*\\)\\s*|,?\\s*(one\\s+of\\s+which\\s+[^:;,()]{3,40})(?=:))?(:?)\\s*(?=[([]*\\s*${COURSE_CODE_SOURCE})`,
+  "i",
+);
+/** "no more than one of", "only one from": a limit asks for nothing. */
+const CAP_END_RE = /\b(?:than|maximum(?: of)?|only|to(?: a total of)?)$/i;
+
+/** The "or" in "Either GGR491Y1 or one of GGR416H1, GGR492H1 and 0.5 credit ...". */
+function endsEither(tokens: readonly Token[], rest: string): boolean {
+  const [first] = tokens;
+  return first?.k === "text" && /^either$/i.test(first.text) && COUNT_RE.test(rest.replace(/^or\s+/i, ""));
+}
+
+/** "or" before a course or a list, so not before a condition in prose. */
+function matchOrGroup(rest: string): string | null {
+  const lead = rest.match(/^or\s+(?:(?:either|both|a\s+combination\s+of)\s+)?/i)?.[0];
+  if (!lead) return null;
+  const after = rest.slice(lead.length);
+  return LIST_RE.test(after) || COUNT_RE.test(after) ? lead : null;
+}
+
 /**
  * A closing remark about courses the clause already has: "* Students may use up
  * to 0.5 VPHB-level credit", "Only 1.0 credit from 100-level ENG courses may be
@@ -1175,6 +1226,13 @@ function tokenize(text: string): Token[] {
 
     if (ch === "(" || ch === "[") {
       flush();
+      // "HIS271Y1 (or) ENG250H1 AND ENG270H1 (or) GGR240H1".
+      const or = text.slice(i).match(/^\(\s*or\s*\)/i);
+      if (or) {
+        push({ k: "op", v: "|", strong: true });
+        i += or[0].length;
+        continue;
+      }
       const remark = text.slice(i).match(/^\(\s*(please note\b[^()]*)\)/i);
       if (remark) {
         push({ k: "text", text: remark[1]!.trim() });
@@ -1250,7 +1308,23 @@ function tokenize(text: string): Token[] {
     }
 
     // A cap ("no more than 1.0 POL credit at the 100 level") asks for nothing.
-    const isCap = /\b(?:than|maximum(?: of)?|only|to(?: a total of)?)$/i.test(buffer.join(" "));
+    const isCap = CAP_END_RE.test(buffer.join(" "));
+    const count = isCap ? null : rest.match(COUNT_RE);
+    if (count) {
+      flush();
+      const [all, number, before, after, condition, colon] = count;
+      const amount = before ?? after;
+      push({
+        k: "count",
+        count: COUNT_WORDS.indexOf(number!.toLowerCase()) + 1 || Number(number),
+        credits: amount ? Number(amount) : null,
+        list: colon === ":",
+        ...(condition ? { condition } : {}),
+      });
+      i += all.length;
+      continue;
+    }
+
     const minimums = isCap ? null : matchMinimums(rest, {
         open: awaitsOptions(tokens), openToList: awaitsOptions(tokens, true),
       });
@@ -1349,8 +1423,16 @@ function tokenize(text: string): Token[] {
           previous?.k === "minimum" ||
           previous?.k === "rparen");
 
+      // "A and B, or C" and "A and B OR C" offer C in place of both.
+      const group = buffer.length === 0 && !inOptionList(tokens) ? matchOrGroup(rest) : null;
+      if (group && (followsItem ? connective[1] === "OR" || endsEither(tokens, rest) : previous?.k === "op" && previous.v === ",")) {
+        if (!followsItem) tokens.pop();
+        push({ k: "op", v: "|", ...(connective[1] === "OR" ? { strong: true } : {}) });
+        i += group.length;
+        continue;
+      }
       if (followsItem) {
-        push({ k: "op", v: word === "and" || word === "plus" ? "," : "/" });
+        push(word === "and" || word === "plus" ? { k: "op", v: ",", and: true } : { k: "op", v: "/" });
         i += connective[0].length;
         continue;
       }
@@ -1361,8 +1443,17 @@ function tokenize(text: string): Token[] {
         i += alternative[0].length;
         continue;
       }
+      // "A or B; or 0.5 credit from C, D": one of two ways to meet the rule.
+      const isLater = previous?.k === "op" && previous.v === ";" && !inOptionList(tokens);
+      const later = isLater && buffer.length === 0 ? rest.match(OR_AMOUNT_RE)?.[0] ?? group : null;
+      if (later && previous?.k === "op") {
+        previous.or = true;
+        i += later.length;
+        continue;
+      }
       // The comma in "A, and B" already separates the items.
       if (word === "and" && buffer.length === 0 && previous?.k === "op") {
+        previous.and = true;
         i += connective[0].length;
         continue;
       }
@@ -1496,9 +1587,14 @@ class ReqParser {
         continue;
       }
       let isSubset = false;
+      let isAlternative = false;
       while (this.peek()?.k === "op") {
         const op = this.next();
-        if (op?.k === "op" && op.v === "&") isSubset = true;
+        if (op?.k !== "op") continue;
+        if (op.v === "&") isSubset = true;
+        // "A or B; or 0.5 credit from C, D". After several parts, nothing says
+        // how many of them the "or" replaces.
+        if (op.or && parts.length === 1) isAlternative = true;
       }
       if (this.atEnd() || this.peek()?.k === "minimum") continue;
       const before = parts[0];
@@ -1510,7 +1606,8 @@ class ReqParser {
       if (this.pos === start) this.next();
       // "The program must include: A and 3.0 credits of B" has no amount before it.
       if (isSubset && parts.some((item) => item.kind !== "text")) markAsSubset(part);
-      parts.push(part);
+      if (isAlternative && hasStructure(part)) parts.push(combine("oneOf", [parts.pop()!, part]));
+      else parts.push(part);
     }
 
     return combine("allOf", parts);
@@ -1527,6 +1624,10 @@ class ReqParser {
 
   private parseListParts(optionMode: boolean): ProgramReq[] {
     const parts: ProgramReq[] = [];
+    // Where the items joined by commas or "and" began. A heading or a bullet
+    // before them has no separator.
+    let run = 0;
+    let hasAnd = false;
 
     while (!this.atSegmentEnd()) {
       // "0.5 credit from: A / B 0.5 credit from: C" is two requirements, not a
@@ -1543,16 +1644,50 @@ class ReqParser {
       if (!isGrandTotal || hasStructure(part)) parts.push(part);
 
       const separator = this.peek();
+      if (separator?.k === "op" && separator.v === "|") {
+        this.next();
+        if (!optionMode) parts.push(this.parseAlternative(parts.splice(run), hasAnd || separator.strong === true));
+        if (this.takeComma()) continue;
+        if (this.peek()?.k === "op") break;
+        continue;
+      }
       if (separator?.k === "op" && separator.v === ",") {
+        hasAnd ||= separator.and === true;
         this.next();
         continue;
       }
       if (separator?.k === "op") break;
       if (separator === undefined || separator.k === "rparen") break;
       // Adjacent items with no separator: keep consuming the same list.
+      if (part.kind === "text" && isJunkText(part.text)) continue;
+      run = parts.length;
+      hasAnd = false;
     }
 
     return mergeDanglingCredits(parts);
+  }
+
+  private takeComma(): boolean {
+    const token = this.peek();
+    if (token?.k !== "op" || token.v !== ",") return false;
+    this.next();
+    return true;
+  }
+
+  /**
+   * What an "or" after a comma offers in place of the items before it: "A and B,
+   * or C" has two ways through, while "A, B, C, or D" lists four options.
+   */
+  private parseAlternative(items: ProgramReq[], isGroup: boolean): ProgramReq {
+    const before = items.filter((part) => part.kind !== "text" || !isJunkText(part.text));
+    // Prose beside the courses can be a heading, so the "or" may not cover it.
+    if (before.some((part) => part.kind === "text")) {
+      return combine("allOf", [...before, this.parseOr(false)]);
+    }
+    if (isGroup || before.length === 1) {
+      return combine("oneOf", [combine("allOf", before), this.parseList(false)]);
+    }
+    return combine("oneOf", [...before, this.parseOr(false)]);
   }
 
   /**
@@ -1648,6 +1783,8 @@ class ReqParser {
     if (token.k === "pool") return { kind: "pool", ...token.pool };
 
     if (token.k === "credits") return this.parseQuantified(token);
+
+    if (token.k === "count") return this.parseCounted(token);
 
     if (token.k === "level") return { kind: "text", text: this.quote(this.pos - 1, this.pos) };
 
@@ -1838,6 +1975,152 @@ class ReqParser {
     return finish({ kind: "chooseCredits", credits, from: options });
   }
 
+  /** "any two of A, B/C, D": each item of the list is one option. */
+  private parseCounted(token: Extract<Token, { k: "count" }>): ProgramReq {
+    const start = this.pos;
+    const before = this.tokens[start - 2];
+    // "at least one of [A, B] and at least one of [C, D]".
+    const isBracketed = this.peek()?.k === "lparen" && !this.isItemEnd(this.closeOf(this.pos) + 1);
+    if (isBracketed) this.next();
+    const isOpen = token.list || isBracketed || before === undefined || before.k === "text";
+    const options = this.parseCountedOptions(token.count, isOpen);
+    if (isBracketed && this.peek()?.k === "rparen") this.next();
+    // "One of the following three options: A 1.0 credit from B, C" has options
+    // that hold lists of their own, with nothing to show where they end.
+    const isCut = token.list && this.peek()?.k === "credits" && this.tokens[this.pos - 1]?.k === "course";
+    const req = isCut ? null : pickCount(token.count, options, token.credits);
+    if (!req) {
+      while (isCut ? !this.atEnd() : !this.atSegmentEnd()) this.next();
+      return { kind: "text", text: this.quote(start - 1, this.pos) };
+    }
+    const notes = [token.condition, this.takeRemark()].flatMap((text): ProgramReq[] =>
+      text ? [{ kind: "text", text }] : []);
+    notes.forEach((note) => markAsSubset(note));
+    return combine("allOf", [req, ...notes]);
+  }
+
+  /** "( SDS365H1 and CRI387H1 cannot be used together ...)" after a list names
+   * courses, but asks for none of them. */
+  private takeRemark(): string | null {
+    if (!this.isRemark(this.pos)) return null;
+    const start = this.pos + 1;
+    const end = this.closeOf(this.pos);
+    this.pos = Math.min(end + 1, this.tokens.length);
+    return this.quote(start, end);
+  }
+
+  private isRemark(pos: number): boolean {
+    if (this.tokens[pos]?.k !== "lparen") return false;
+    const inside = this.tokens.slice(pos + 1, this.closeOf(pos));
+    return inside.some((token) => token.k === "text") && inside.some((token) => token.k === "course");
+  }
+
+  /** The position of the bracket that closes the one at `pos`. */
+  private closeOf(pos: number): number {
+    let depth = 0;
+    let end = pos;
+    for (; end < this.tokens.length; end += 1) {
+      const token = this.tokens[end]!;
+      if (token.k === "lparen") depth += 1;
+      else if (token.k === "rparen") depth -= 1;
+      if (depth <= 0) break;
+    }
+    return end;
+  }
+
+  /** Whether an option of a list starts at `pos`, not a remark in brackets. */
+  private isListItem(pos: number): boolean {
+    const token = this.tokens[pos];
+    if (token?.k === "lparen") {
+      if (this.isRemark(pos)) return false;
+      const inner = this.tokens[pos + 1];
+      // "HIS389H1 (Hungarian History), HIS453H1": the remark is inside the list.
+      // "SDS381H1/ SDS477H1 (or another approved course)" has one more option.
+      return this.isListItem(pos + 1) ||
+        (inner?.k === "text" && (/^or\b/i.test(inner.text) || this.isItemEnd(this.closeOf(pos) + 1)));
+    }
+    // A code the calendar misprints ("CHM138H") still holds its place.
+    return token?.k === "course" || token?.k === "pool" ||
+      (token?.k === "text" && /^[A-Z]{3,4}\d{2,3}[HY]?\b/.test(token.text));
+  }
+
+  /** Whether the list goes on after an item that ends before `pos`. */
+  private isItemEnd(pos: number): boolean {
+    const token = this.tokens[pos];
+    if (token?.k !== "op") return this.isListItem(pos);
+    return token.v === "/" || (token.v === "," && !token.and && this.isListItem(pos + 1));
+  }
+
+  /**
+   * `isOpen` is set when the clause or a colon opens the list, which then runs on
+   * past ";". Otherwise "one of A or B, C" ends at the comma.
+   */
+  private parseCountedOptions(count: number, isOpen: boolean): ProgramReq[] {
+    const options: ProgramReq[] = [];
+    let slot: ProgramReq[] = [this.parsePrimary(false)];
+    const close = (): void => {
+      options.push(combine("oneOf", slot));
+    };
+    // "MGMC01H3 Market Research MGMC02H3 Consumer Behaviour": titles are not options.
+    const isTitled = isOpen && this.titleEnd() > this.pos && this.tokens[this.titleEnd()]?.k === "course";
+    for (;;) {
+      if (isTitled) this.pos = this.titleEnd();
+      const token = this.peek();
+      const op = token?.k === "op" ? token.v : null;
+      const word = token ? this.text.slice(token.start).match(/^(?:and|or)\b/i)?.[0].toLowerCase() : undefined;
+      // The section in "MGR100H1F; MGR101H1S".
+      if (token?.k === "text" && /^[FSY]$/.test(token.text)) {
+        this.next();
+        continue;
+      }
+      if (op === "/") {
+        // "two of A, B, C or D": the "or" stands before the last option.
+        const isLast = word === "or" && options.length > 0 && !this.isItemEnd(this.itemEnd(this.pos + 1));
+        this.next();
+        if (isLast) {
+          close();
+          return [...options, this.parsePrimary(false)];
+        }
+        slot.push(this.parsePrimary(false));
+        continue;
+      }
+      if (op === "|") {
+        this.next();
+        close();
+        return [...options, this.parseOr(false)];
+      }
+      const separator = op === "," || (op === ";" && isOpen && token?.k === "op" && !token.or);
+      const start = separator ? this.pos + 1 : this.pos;
+      // "one of A or B, C" is a choice of two next to another course.
+      const isShort = count === 1 && !isOpen && options.length === 0 && slot.length > 1;
+      if (isShort || (word === "and" && options.length === 0 && count === 1 && !isOpen) || !this.isListItem(start)) break;
+      if (separator) this.next();
+      // "EST100Y1; EST100H1 and EST101H1; FIN100Y1" lists a pair among others.
+      if (word === "and" && this.isItemEnd(this.itemEnd(this.pos))) {
+        slot.push(combine("allOf", [slot.pop()!, this.parsePrimary(false)]));
+        continue;
+      }
+      close();
+      slot = [this.parsePrimary(false)];
+    }
+    // "two of A/B/C/D" has nothing but the options themselves.
+    if (options.length === 0 && count > 1) return slot;
+    close();
+    return options;
+  }
+
+  /** Where the title after a course code ends. */
+  private titleEnd(): number {
+    let end = this.pos;
+    while (this.tokens[end]?.k === "text") end += 1;
+    return end;
+  }
+
+  /** Where the option at `pos` ends. */
+  private itemEnd(pos: number): number {
+    return (this.tokens[pos]?.k === "lparen" ? this.closeOf(pos) : pos) + 1;
+  }
+
   /** "1.0 credit at the 400-level" names no department, so there is no pool the
    * student's courses can be matched against. Keep its amount and its wording. */
   private described(amount: Extract<Token, { k: "credits" }>, start: number): ProgramReq {
@@ -1934,6 +2217,49 @@ class ReqParser {
   private isOption(pos: number): boolean {
     return ["course", "pool", "lparen"].includes(this.tokens[pos]?.k ?? "");
   }
+}
+
+/** Ways of picking that are still readable when each is spelled out. */
+const MAX_PICKS = 10;
+
+/**
+ * "Any two of" half courses asks for 1.0 credit from the list. When year courses
+ * are mixed in, the amount depends on what is picked, so each way of picking is
+ * an alternative. Null when there are too many ways to spell out.
+ */
+function pickCount(count: number, options: ProgramReq[], stated: number | null = null): ProgramReq | null {
+  if (count === 1) return combine("oneOf", options);
+  const named: ProgramReq[] = options.filter((option) => option.kind !== "text");
+  const choose = (credits: number, from: ProgramReq[]): ProgramReq =>
+    ({ kind: "chooseCredits", credits: round2(credits), from });
+  if (stated !== null) return choose(stated, options);
+  if (named.length <= count) return named.length === count && named.length === options.length ? combine("allOf", named) : null;
+  const weights = named.map((option) => creditsForReq(option) ?? 0);
+  const [light, heavy, ...others] = [...new Set(weights)].sort((a, b) => a - b);
+  // Half of one "1.0 credit from ..." and half of another do not make one.
+  const isWhole = !named.some((option) => option.kind === "chooseCredits" || option.kind === "pool");
+  if (isWhole && light && heavy === undefined) return choose(count * light, options);
+  if (isWhole && light && others.length === 0) {
+    const years = named.filter((_, index) => weights[index] === heavy);
+    const halves = options.filter((option) => !years.includes(option));
+    const least = Math.max(0, count - (named.length - years.length));
+    const ways = Array.from({ length: Math.min(count, years.length) - least + 1 }, (_, index) => {
+      const taken = least + index;
+      return combine("allOf", [
+        ...(taken > 0 ? [choose(taken * heavy!, years)] : []),
+        ...(count > taken ? [choose((count - taken) * light, halves)] : []),
+      ]);
+    });
+    return ways.length <= 3 ? combine("oneOf", ways) : null;
+  }
+  const picks = named.length <= MAX_PICKS ? combinations(named, count) : [];
+  return picks.length > 0 && picks.length <= MAX_PICKS ? combine("oneOf", picks.map((pick) => combine("allOf", pick))) : null;
+}
+
+function combinations<T>(items: readonly T[], count: number): T[][] {
+  if (count === 0) return [[]];
+  return items.flatMap((item, index) =>
+    combinations(items.slice(index + 1), count - 1).map((rest) => [item, ...rest]));
 }
 
 function asCreditChoice(req: ProgramReq): Extract<ProgramReq, { kind: "chooseCredits" }> | null {
@@ -2771,6 +3097,16 @@ function lowerAmounts(text: string): string {
   );
 }
 
+const HALF_SOURCE = "[A-Z]{3,4}\\d{2,3}H\\d";
+const HALVES_OR_YEAR_NOTE_RE = new RegExp(
+  `(${HALF_SOURCE}) and (${HALF_SOURCE})\\s*\\(or ([A-Z]{3,4}\\d{2,3}Y\\d(?:\\s*/\\s*[A-Z]{3,4}\\d{2,3}Y\\d)*)\\s*\\)`,
+  "g",
+);
+const OR_NOTE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE})\\s*\\(or (?:one of )?(${COURSE_CODE_SOURCE}(?:\\s*[,/]\\s*${COURSE_CODE_SOURCE})*)\\s*\\)`,
+  "gi",
+);
+
 /**
  * Puts the subject code where the pool grammar looks for it and drops brackets
  * that only give advice. Used for parsing; the clause keeps its own wording.
@@ -2814,7 +3150,13 @@ function plainSubjects(text: string): string {
     .replace(/\b([A-Z]{3}) \(St\. George\)/g, "$1")
     .replace(/\s*\((?:note:\s*)?some of these courses have prerequisites\)/gi, "")
     .replace(new RegExp(`\\(\\s*(?:${COURSE_CODE_SOURCE}[\\s,/]*(?:and\\s+)?)+[Rr]ecommended\\)`, "g"), "")
+    // "PSY201H1 (or one of ECO220Y1/ EEB225H1) and PSY202H1 (or one of ...)", but
+    // "MAT135H1 and MAT136H1 (or MAT137Y1)" gives a year course for both halves.
+    .replace(HALVES_OR_YEAR_NOTE_RE, "(($1 and $2)/ $3)")
+    .replace(OR_NOTE_RE, (_, code: string, others: string) => `(${code}/ ${others.replace(/,/g, "/")})`)
+    .replace(new RegExp(`\\(\\s*instead of ${COURSE_CODE_SOURCE}(?: and ${COURSE_CODE_SOURCE})*\\s*\\)`, "g"), "")
     // Every course already counts once.
+    .replace(/\s*\(\*?\s*if not taken for [^()]*(?:above|section)\)/gi, "")
     .replace(/\s*\((?:you\s+)?(?:cannot double[- ]count(?: courses)?|courses cannot be double[- ]counted)\)/gi, "")
     .replace(/\s*\bcannot include any courses already used above\.?/gi, "");
 }
@@ -2827,6 +3169,43 @@ const LIST_BELOW_RE = new RegExp(
     `((?:(?:at least )?[\\d.]+ credits? [^:]+?[.;]\\s+)+)([A-Z][a-z ]+: ${COURSE_CODE_SOURCE}.*)$`,
   "i",
 );
+
+/** "Students who complete the ... (ASIP) stream will also meet this requirement." */
+const OTHER_WAY_RE =
+  /^(.+?)\s*\.\s+(Students (?:who complete [^.]+ will also meet this requirement|may substitute with another [^.]+))\.?$/;
+/** "The requirement for an integrative ... activity must be met by completing at
+ * least one of the following: PCL297H1, ...": prose in front of one list. */
+const MET_BY_RE =
+  /^((?:[^:;.\d]+\. )?[^:;.\d]+? (?:must|may) be met by )(?:(participating in [^:;.\d]+?) or by )?completing ((?:at least )?one of the following[a-z -]*:.+)$/i;
+const SELECTIONS_RE = new RegExp(`^(${COUNT_WORDS.join("|")}) of the following selections:\\s*(\\d.+)$`, "i");
+
+/** Rules whose options are more than courses: whole selections, lettered
+ * options, or an activity that no course code stands for. */
+function parsePickedOptions(text: string): ProgramReq | null {
+  const other = text.match(OTHER_WAY_RE);
+  const usual = other && COUNT_RE.test(other[1]!.replace(MET_BY_RE, "$3")) ? reparseClause(other[1]!) : null;
+  if (other && usual && hasStructure(usual)) {
+    return combine("oneOf", [usual, { kind: "text", text: other[2]! }]);
+  }
+  const metBy = text.match(MET_BY_RE);
+  if (metBy) {
+    const list = reparseClause(metBy[3]!);
+    const activity: ProgramReq[] = metBy[2] ? [{ kind: "text", text: metBy[2] }] : [];
+    const lead: ProgramReq = { kind: "text", text: `${metBy[1]}completing` };
+    if (list && hasStructure(list)) return { kind: "allOf", items: [lead, combine("oneOf", [list, ...activity])] };
+  }
+  // "Choose one of the options below: Option A: Immunology: (IMM341H1, ...".
+  const [lead, ...lettered] = text.split(/\s*\bOption [A-Z]:\s*/);
+  if (lettered.length > 1 && /^(?:choose )?one of the options below:?$/i.test(lead!)) {
+    return combine("oneOf", lettered.flatMap((option) => reparseClause(option) ?? []));
+  }
+  const selections = text.match(SELECTIONS_RE);
+  const parts = selections && reparseClause(selections[2]!);
+  if (selections && parts?.kind === "allOf" && !parts.items.some((item) => item.kind !== "chooseCredits")) {
+    return pickCount(COUNT_WORDS.indexOf(selections[1]!.toLowerCase()) + 1, parts.items);
+  }
+  return null;
+}
 
 function reparseClause(text: string): ProgramReq | null {
   const trimmed = regroupOptions(normalizeCreditUnits(text.trim()))
@@ -2856,6 +3235,8 @@ function reparseClause(text: string): ProgramReq | null {
       const body = reparseClause(title[2]!);
       if (body) return combine("allOf", [{ kind: "text", text: title[1]! }, body]);
     }
+    const picked = parsePickedOptions(trimmed);
+    if (picked) return picked;
     const total = trimmed.match(TOTAL_LEAD_RE);
     const body = total && reparseClause(total[3]!);
     if (total && body && body.kind !== "text") {
@@ -2914,7 +3295,7 @@ function reparseClause(text: string): ProgramReq | null {
       return combine("oneOf", choices.map((choice) => new ReqParser(choice).parseSequence()));
     }
     const parsed = new ReqParser(
-      plain.replace(COURSE_NOTE_RE, "$1 ").replace(COUNTED_CREDITS_RE, "$1 credits "),
+      plain.replace(COURSE_NOTE_RE, "$1$2 ").replace(COUNTED_CREDITS_RE, "$1 credits "),
       !ALTERNATIVE_QUANTITIES_RE.test(plain),
     ).parseSequence();
     const req = settleSubsets(parsed);
