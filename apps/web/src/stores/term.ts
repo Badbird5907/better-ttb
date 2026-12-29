@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { defaultTermForDate, isTerm } from "@/lib/term";
 import type { Term } from "@/lib/timetable";
+import { useEligibilityStore } from "./eligibility";
 
 export const TERM_STORAGE_KEY = "better-ttb:term:v1";
 
@@ -58,7 +59,12 @@ export const useTermStore = create<TermStore>()(
         faculty: "ARTSC",
         engineeringYear: null,
         setEngineeringYear: (engineeringYear) => update({ engineeringYear }),
-        setFaculty: (faculty) => update({ faculty }),
+        setFaculty: (faculty) => {
+          // Only setup and More → Faculty explicitly choose a home faculty.
+          // A stored display default (including ARTSC) is not evidence.
+          update({ faculty });
+          useEligibilityStore.getState().setFaculty(faculty);
+        },
         term: "fall",
         setTerm: (term) => update({ term }),
         searchBothTerms: false,
