@@ -457,6 +457,19 @@ function findBlockEnd(html: string, name: string, from: number): number {
   return html.length;
 }
 
+/** Deleted wording still belongs to the printed row, but never to its rule. */
+function liveHtml(html: string): string {
+  const opening = /<(strike|s|del|[a-z][\w-]*(?=[^>]*\bstyle\s*=\s*["'][^"']*\btext-decoration(?:-line)?\s*:[^;"']*\bline-through\b))\b[^>]*>/gi;
+  let match;
+  while ((match = opening.exec(html))) {
+    const end = findBlockEnd(html, match[1]!, opening.lastIndex);
+    if (end === html.length) continue;
+    html = html.slice(0, match.index) + " " + html.slice(html.indexOf(">", end) + 1);
+    opening.lastIndex = match.index + 1;
+  }
+  return html;
+}
+
 type ListKind = "decimal" | "alpha" | "bullet";
 
 interface RawBlock {
@@ -3202,7 +3215,8 @@ export function parseCompletionRequirements(
     ? rawHtml.replace(/(?:<br\s*\/?>\s*){2,}(?=(?:<[^>]+>\s*)*note\s*:)/gi, "</p><p>")
     : rawHtml;
   const blocks = extractBlocks(html);
-  const wholeText = htmlToText(rawHtml);
+  const wholeText = htmlToText(liveHtml(rawHtml));
+  const printed = new Map<ProgramClause, string>();
   const isRepeated = (code: string): boolean => wholeText.split(code).length > 2;
   let blockIndex = 0;
   /** How many `<ul>` bullets have been merged into the current clause. */
@@ -3221,10 +3235,12 @@ export function parseCompletionRequirements(
 
     for (const lineHtml of lines) {
       blockIndex += 1;
-      let text = htmlToText(lineHtml);
-      if (text.length === 0) continue;
-
-      const courses = extractCourseCodes(lineHtml);
+      const live = liveHtml(lineHtml);
+      const original = htmlToText(lineHtml);
+      if (!original) continue;
+      const currentText = live === lineHtml ? original : htmlToText(live);
+      let text = currentText || original;
+      const courses = extractCourseCodes(live);
       // Only the list immediately following a Notes heading belongs to it.
       if (block.list === "decimal" && block.ordinal === 1) {
         noteList = /^(?:important )?notes?\s*:\s*$/i.test(current?.clauses.at(-1)?.text ?? "");
@@ -3303,6 +3319,11 @@ export function parseCompletionRequirements(
           const overview = target.req?.kind === "text" && target.credits === null &&
             OVERVIEW_LEAD_RE.test(target.text) && !courses.length;
 
+          if (printed.has(target) || currentText !== original) {
+            const shown = alternatives ? `(${original.replace(/\s+or\s*$/i, "")})` : original;
+            printed.set(target, (printed.get(target) ?? target.text) + separator + shown);
+          }
+          if (!currentText) continue;
           target.text = `${target.text}${separator}${piece}`
             .replace(/\s+/g, " ")
             .trim();
@@ -3373,7 +3394,7 @@ export function parseCompletionRequirements(
         sections.every((section) => section.clauses.every((clause) => clause.advisory));
       const manual = levelMinimum || overview || note === "manual";
       const advisory =
-        referenceSection || block.list === "alpha" ||
+        !currentText || referenceSection || block.list === "alpha" ||
         (!manual && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
 
       const req: ProgramReq | null = advisory
@@ -3389,6 +3410,10 @@ export function parseCompletionRequirements(
         courses: req && !manual ? withCompletedCodes(courses, text) : courses,
         advisory,
       };
+      if (currentText !== original) {
+        const prefix = currentText.slice(0, currentText.length - text.length);
+        printed.set(clause, original.startsWith(prefix) ? original.slice(prefix.length).trim() : original);
+      }
       // The items A, B, C under "1.5 credits from one or more of the groups below:".
       if (block.list === "alpha" && courses.length) recordList(clause, reparseClause(text));
       ensureSection().clauses.push(clause);
@@ -3468,6 +3493,7 @@ export function parseCompletionRequirements(
       suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
     }
   }
+  for (const [clause, text] of printed) clause.text = text;
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
