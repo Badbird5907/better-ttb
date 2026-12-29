@@ -50,12 +50,20 @@ const timePattern = new RegExp(
     // Letters are only days in front of hours, as in "MWF 10-11". An F on its own
     // is a term.
     String.raw`\b(?:[MTWRFHU][MTWRFHU/]*\s*)?(?:${hours})`,
+    // Days from Monday to Friday in front of a single hour, as in "MWF10".
+    String.raw`\b(?=[MTWRF])M?(?:TU?)?W?(?:TH|R)?F?\s?(?:1?\d|2[0-4])\b`,
     String.raw`\b\d(?:H|\s?H(?:OU)?RS?)\b`,
   ].join("|"),
   "g",
 );
-const detailPattern =
-  /\b(?:ROOM|RM|LOCATION|SECTION|ONLINE|IN[ -]PERSON|HYBRID|A?SYNCHRONOUS|TB[AD]|FROM|TO|AND|AT|JAN(?:UARY)?|APR(?:IL)?|SEPT?(?:EMBER)?|DEC(?:EMBER)?)\b/g;
+const detailPattern = new RegExp(
+  [
+    String.raw`\b(?:ROOM|RM|LOCATION|ONLINE|IN[ -]PERSON|HYBRID|A?SYNCHRONOUS|TB[AD]|FROM|TO|AND|AT)\b`,
+    String.raw`\b(?:SECTION|MEETING|LECTURE|TUTORIAL|PRACTICAL|ENROLL?ED)\b`,
+    String.raw`\b(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|SEPT?(?:EMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)\b`,
+  ].join("|"),
+  "g",
+);
 
 // "Fall-Winter 2026-2027" names the whole session, which only a full-year course
 // runs through.
@@ -135,6 +143,8 @@ function withoutDetails(line: string): string {
       .replace(timePattern, "#")
       .replace(detailPattern, " ")
       .replace(/[@#][^A-Z\d]*[A-Z]{2}\s[A-Z]?\d{2,4}[A-Z]?\b|#[^A-Z\d]*[A-Z]{2}\b/g, "#")
+      // UTM writes "CCT1140". After a time, that isn't a course.
+      .replace(/#[^A-Z\d]*[A-Z]{3}\d{4}\b/g, "#")
       // "BA1130" is a room wherever it comes, since a course code has more letters.
       .replace(/[@#].*/, (rest) => rest.replace(/\b[A-Z]{2}\d{2,4}[A-G]?\b/g, "#"))
   );
@@ -156,11 +166,38 @@ const strayCode = /[A-Z]\d|\d(?!ST|ND|RD|TH)[A-Z]|\b[FSY]\b/;
  * course, such as an instructor, a building's name or "Waitlisted". */
 function isAnnotatedSection(line: string): boolean {
   const start = line.search(sectionPattern);
-  if (start < 0 || /[A-Z\d]/.test(line.slice(0, start))) return false;
+  if (start < 0 || /[A-Z\d]/.test(withoutDetails(line.slice(0, start)))) return false;
   // The initials of "S. Engels" and "Y. Sun" aren't terms.
   const words = withoutDetails(line.replace(/\b[A-Z]\.(?=[\s-]*[A-Z])/g, " "));
   return (
     !strayCode.test(words) && !/\b[A-Z]{3,4} \d{2,3}\b|\bCANCELL?ED\b/.test(words)
+  );
+}
+
+const termWords: Record<SectionCode, string> = {
+  F: "F|FALL",
+  S: "S|WINTER",
+  Y: "Y|FULL[ -]YEAR",
+};
+
+/** A line without the current course's own term beside a section, as in "LEC0101 F" and
+ * "Term: F LEC0101". Any other term belongs to another course. */
+function withoutTerm(line: string, record: RecordText, catalog: Catalog): string {
+  const [, stem = "", suffix = "", stated] = findCodes(record.text, catalog)[0] ?? [];
+  const terms = stated
+    ? [stated as SectionCode]
+    : offeringsOf(compact(stem + suffix), catalog)
+        .map((course) => course.sectionCode)
+        .filter((term) => !record.semester || term === record.semester || term === "Y");
+  if (!terms.length) return line;
+  const term = `(?:${terms.map((code) => termWords[code]).join("|")})\\b`;
+  const section = sectionPattern.source;
+  return line.replace(
+    new RegExp(
+      String.raw`^[^A-Z\d]*(?:TERM\b[^A-Z\d]*)?${term}(?:\s\d{4}\b)?(?=[^A-Z\d]*${section})|(?<=${section}[^A-Z\d]*)${term}`,
+      "g",
+    ),
+    " ",
   );
 }
 
@@ -185,7 +222,9 @@ function titleOwner(
   );
   if (own.some((title) => `${title} `.startsWith(`${rest} `))) return "same";
   if (allTitles().includes(rest)) return "other";
-  const isCutFrom = (title: string) => rest.length >= 20 && title.startsWith(rest);
+  const isPlace = /\b(?:BUILDING|CENTRE|COLLEGE|HALL|LIBRARY)$/.test(rest);
+  const isCutFrom = (title: string) =>
+    rest.length >= 12 && rest.includes(" ") && title.startsWith(rest);
   // A title in the student's own short form still takes its words from the full one.
   const words = (!strayCode.test(rest) && rest.match(longWords)) || [];
   const isShortFor = (title: string) => {
@@ -198,12 +237,14 @@ function titleOwner(
     );
   };
   if (own.some((title) => isCutFrom(title) || isShortFor(title))) return "same";
+  // No person or place starts this way, so it's a title that has left the timetable.
   if (/^INTRO/.test(rest)) return "other";
   // One word can be an instructor, and "University College" is a building.
-  const isName = words.length < 2 || /\b(?:BUILDING|CENTRE|COLLEGE|HALL|LIBRARY)$/.test(rest);
+  const isName = words.length < 2 || isPlace;
   const isOther = allTitles().some((title) => {
     // An instructor can come after the title.
-    if (isCutFrom(title) || (title.includes(" ") && rest.startsWith(`${title} `))) return true;
+    if (!isPlace && isCutFrom(title)) return true;
+    if (title.includes(" ") && rest.startsWith(`${title} `)) return true;
     const known: string[] = title.match(longWords) ?? [];
     return !isName && words.every((word) => known.includes(word));
   });
@@ -229,11 +270,12 @@ function pastedRecords(text: string, catalog: Catalog, warnings: Set<string>): R
     if (!codes.length) {
       // Sections go to the course above only when nothing else on the line
       // could name a different course.
-      const rest = unexplained(line);
+      const details = current ? withoutTerm(line, current, catalog) : line;
+      const rest = unexplained(details);
       const owner = current && rest ? titleOwner(rest, current, catalog, allTitles) : null;
       if (
         current &&
-        (!rest || owner === "same" || (owner !== "other" && isAnnotatedSection(line)))
+        (!rest || owner === "same" || (owner !== "other" && isAnnotatedSection(details)))
       ) {
         if (line.match(sectionPattern)) current.text += " " + line;
       } else {

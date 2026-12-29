@@ -96,6 +96,14 @@ describe("pasted lines whose course isn't recognised", () => {
     ["CSC148H1 F LEC0101\nCalculus TUT0101", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nTUT0101 Tue 10-12 MAT13", ["CSC148H1 F LEC0101"]],
     ["CSC148H1 F LEC0101\nTUT0101 MA137H F", ["CSC148H1 F LEC0101"]],
+    // Another course's term, and one that isn't beside the section.
+    ["CSC148H1 F LEC0101\nTUT0101 S", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nWinter TUT0101", ["CSC148H1 F LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 Calculus F", ["CSC148H1 F LEC0101"]],
+    ["Winter 2027\nCSC108H1 LEC0101\nLEC0101 F", ["CSC108H1 S LEC0101"]],
+    ["CSC148H1 F LEC0101\nTUT0101 MAT13 F", ["CSC148H1 F LEC0101"]],
+    // Without a time in front of it, this can be a graduate course.
+    ["CSC148H1 F LEC0101\nTUT0101 CSC2515", ["CSC148H1 F LEC0101"]],
     // The section on the line after it belongs to the skipped course too.
     ["CSC148H1 F LEC0101\nMAT13Y1 Y\nTUT0101", ["CSC148H1 F LEC0101"]],
   ])("skips the line with a warning instead of giving its sections away: %s", (text, found) => {
@@ -116,6 +124,18 @@ describe("pasted lines whose course isn't recognised", () => {
     "CSC148H1 F\nLEC0101 MWF 10-11 SS1069\nTUT0101 T 10-12 BA1130",
     "CSC148H1 F\nLEC0101 BA1130 Mon 10-11, BA1130 Wed 10-11\nTUT0101 F 10-12, BA1130",
     "CSC148H1 F\nLEC0101\nTue 10-12 BA1130\nTUT0101 (2h) in BA1130",
+    "CSC148H1 F\nLEC0101 MWF10 BA1130\nTUT0101 T10, R 11",
+    "CSC148H1 F LEC0101\nTUT0101 Tue 10-12 CCT1140",
+    "CSC148H1 F LEC0101\nTUT0101 Oct 12",
+    "CSC148H1 F LEC0101\nTUT0101 Sep 9 - Nov 28, 2026",
+    // Words that name the kind of section or enrolment.
+    "CSC148H1 F\nLecture: LEC0101\nTutorial: TUT0101",
+    "CSC148H1 F\nMeeting Section: LEC0101\nEnrolled TUT0101",
+    // The term of the course above, where it is given or can only be one.
+    "CSC148H1 F\nLEC0101 F\nTUT0101 (F)",
+    "CSC148H1\nF LEC0101\nTerm: F TUT0101",
+    "CSC148H1 F\nFall LEC0101\nFall 2026 TUT0101",
+    "Fall 2026\nCSC148H1\nLEC0101 F\nTUT0101 F",
   ])("still continues a course with lines of only sections, times and rooms: %s", (text) => {
     expect(read(text)).toEqual({ found: ["CSC148H1 F LEC0101 TUT0101"], warnings: [] });
   });
@@ -131,6 +151,8 @@ describe("words after a section", () => {
     "TUT0101 Anthropology Building, Diane Horton",
     "TUT0101 Introduction to Computer Science",
     "TUT0101 Introduction to Computer Sci Tue 10-12 BA1130",
+    "TUT0101 F Diane Horton",
+    "Tutorial: TUT0101 Diane Horton",
   ])("keeps the section of %s", (line) => {
     expect(read(`CSC148H1 F LEC0101\n${line}`)).toEqual({
       found: ["CSC148H1 F LEC0101 TUT0101"],
@@ -144,6 +166,8 @@ describe("words after a section", () => {
     "TUT0101 Introduction to Anthropology - S. Engels",
     "TUT0101 Calculus I for Mathematical Sc",
     "TUT0101 Computer Programming",
+    "TUT0101 F Internship in An",
+    "Tutorial: TUT0101 Principles of Microec",
     // Not a title in this timetable, but it can't be a person or a place either.
     "TUT0101 Introduction to Calculus",
   ])("skips %s, which has another course's title", (line) => {
