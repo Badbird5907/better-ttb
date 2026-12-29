@@ -138,10 +138,11 @@ function onlyFor(audience: string, rule: string): ReqNode {
   const students = audience
     .replace(/^for\s+/i, "")
     .replace(/^if\s+enrolled/i, "students enrolled")
-    .replace(/\s+only$/i, "");
+    .replace(/\s+only$/i, "")
+    .replace(/^Students\b/, "students");
   return {
     type: "or",
-    children: [parseRule(rule), { type: "text", text: `Does not apply to you (only for ${students})` }],
+    children: [parseRule(rule), { type: "text", text: `Only needed by ${students}` }],
   };
 }
 
