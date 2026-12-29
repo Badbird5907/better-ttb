@@ -943,7 +943,7 @@ function proseRequirements(id: string, html: string, tables: Table[], prose: str
     if (/^Notes?:/i.test(line)) break;
     if (/^(?:(?:two|three|four) (?:\(\d\) )?(?:course electives|other)|4\) Choose)/i.test(line)) {
       const credits = /^two/i.test(line) ? 1 : /^three/i.test(line) ? 1.5 : 2;
-      clauses.push(minorElectives(line.replace(/^4\) /, ""), credits, tables, prose));
+      clauses.push(...minorElectives(line.replace(/^4\) /, ""), credits, tables, prose));
       break;
     }
     if (
@@ -1000,11 +1000,10 @@ function minorElectives(line: string, credits: number, tables: Table[], prose: s
   const rows = [...lists.values()].flat();
   const first = new Set(preferred && lists.get(preferred)!.map((r) => r.code));
   const rest = rows.filter((r) => r.code && !first.has(r.code));
-  return listed(
-    line,
-    credits,
-    pick(rows, credits, preferred ? atMost(credits - minimum, rest) : undefined),
-  );
+  const req = pick(rows, credits, preferred ? atMost(credits - minimum, rest) : undefined);
+  // An amount in the heading could be read as one more thing to complete, so
+  // there the line goes in a note.
+  return /\d FCE/.test(line) ? [clause(line, credits, req), note(line)] : [listed(line, credits, req)];
 }
 
 function credential(id: string, html: string, tables: Table[], prose: string[]) {

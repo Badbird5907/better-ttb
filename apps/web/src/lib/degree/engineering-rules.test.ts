@@ -201,6 +201,10 @@ describe("Engineering electives", () => {
   it("applies the other minors' list minimums", () => {
     // AEMINGLOB: "at least 1.0 FCE must come from List A"
     const listB = ["ANT204H1", "CDN268H1", "ENV333H1"];
+    // Stated amounts go in a note, where they can't be read as one more thing to complete.
+    const text = clause("AEMINGLOB", "Choose 2.0 FCE").text;
+    const { clauses } = section("AEMINGLOB", "Course requirements");
+    expect(clauses.filter((c) => c.text === text).map((c) => c.advisory)).toEqual([false, true]);
     expect(check("AEMINGLOB", "Choose 2.0 FCE", ["APS420H1", "APS510H1", ...listB.slice(1)]).status).toBe("met");
     expect(check("AEMINGLOB", "Choose 2.0 FCE", ["APS420H1", ...listB]).status).toBe("partial");
     // AEMINBIO: a project course, then up to three more "as needed to bring credit weight to 3.0"
