@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CourseLabel } from "./course-label";
-import type { CourseOutcome, ImportEntry } from "./parse";
+import type { CourseOutcome, ImportEntry, ImportQuestion } from "./parse";
 import { pluralize } from "./utils";
 
 const UNMATCHED_LIMIT = 8;
@@ -12,7 +12,12 @@ const OUTCOME_LABELS: Readonly<Record<CourseOutcome, string | null>> = {
   passed: null,
   failed: "Not passed",
   dropped: "Dropped",
-  "in-progress": "In progress",
+  "in-progress": "No final grade yet",
+};
+
+const QUESTION_LABELS: Readonly<Record<ImportQuestion, string>> = {
+  "credit-only": "CR",
+  "fall-or-failed": "Fall or failed?",
 };
 
 /** What was recognised in pasted or typed text, to check before adding it. */
@@ -73,6 +78,11 @@ export function PasteReview({
             . Try the full code, like CSC148H1.
           </p>
         )}
+        {reviewNotes(entries, unmatched).map((note) => (
+          <p key={note} className="px-2 pb-2 text-sm text-muted-foreground">
+            {note}
+          </p>
+        ))}
         <ul aria-label="Courses found">
           {entries.map((entry) => (
             <li key={entry.code}>
@@ -90,6 +100,26 @@ export function PasteReview({
   );
 }
 
+/** What the student has to decide or check before adding these courses. */
+function reviewNotes(
+  entries: readonly ImportEntry[],
+  unmatched: readonly string[],
+): string[] {
+  const asks = (question: ImportQuestion) =>
+    entries.some((entry) => entry.kind === "new" && entry.question === question);
+
+  return [
+    unmatched.some((code) => /\*|\d{4}/.test(code)) &&
+      "Graduate codes and unspecified transfer credits can't be added, so those credits aren't counted.",
+    asks("credit-only") &&
+      "CR courses count toward credits and breadth, but usually not toward a program. Adding one counts it for all three, so they start unticked.",
+    asks("fall-or-failed") &&
+      "An F on its own can mean the Fall term or a failing grade. Tick the courses you passed.",
+    entries.some((entry) => entry.kind === "new" && entry.typedAs) &&
+      "Short codes are completed from this year's timetable. Check that each one is the course you took.",
+  ].filter((note) => note !== false);
+}
+
 function ReviewRow({
   entry,
   name,
@@ -105,7 +135,7 @@ function ReviewRow({
   const detail = added
     ? "Added"
     : [
-        OUTCOME_LABELS[entry.outcome],
+        entry.question ? QUESTION_LABELS[entry.question] : OUTCOME_LABELS[entry.outcome],
         entry.grade === null
           ? null
           : `${entry.kind === "grade" ? "Add " : ""}${entry.grade}%`,
