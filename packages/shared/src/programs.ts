@@ -40,7 +40,7 @@ export type ProgramReq =
       credits: number;
       from: ProgramReq[];
       /** Nested minimums are part of the target, not extra credits. */
-      minimums?: { level: number; credits: number; exact?: boolean }[];
+      minimums?: { level: number; credits: number; exact?: boolean; utscLevel?: true }[];
       /** Shared maximum for a named subset of the options. */
       limit?: { courses: string[]; credits: number };
     }
@@ -785,12 +785,10 @@ function isAdvisoryText(text: string, hasCourses: boolean): boolean {
 // Requirement tokenizer
 // ---------------------------------------------------------------------------
 
-interface PoolSpec {
+interface PoolSpec extends LevelInfo {
   credits: number | null;
   subject?: string;
   subjects?: string[];
-  minLevel?: number;
-  levels?: number[];
   excludes?: string[];
   /** "SOC317H1 – SOC354H1": first and last course of a numbered run. */
   between?: [string, string];
@@ -827,6 +825,8 @@ type TokenBody =
 type Token = TokenBody & { start: number };
 
 interface LevelInfo {
+  /** A UTSC letter level requires a UTSC course, even at the same numeric level. */
+  utscLevel?: true;
   minLevel?: number;
   levels?: number[];
 }
@@ -876,7 +876,10 @@ function matchLevels(text: string): { len: number; info: LevelInfo; named: boole
     }
   }
   const sorted = [...levels].sort((a, b) => a - b);
-  return { len, named, info: open ? { minLevel: sorted[0]! } : { levels: sorted } };
+  const info: LevelInfo = open ? { minLevel: sorted[0]! } : { levels: sorted };
+  // "C-level or 300-level" explicitly allows either campus format.
+  if (!/\d/.test(list[0])) info.utscLevel = true;
+  return { len, named, info };
 }
 
 /** Three capitals that the calendars print where a subject code could stand. */
@@ -992,7 +995,11 @@ function matchPool(rest: string, options = false): { len: number; pool: PoolSpec
     const match = matchLevels(after);
     // "200-300 pages": a bare number needs a subject on either side.
     if (!match || (!match.named && !subjects && !matchSubjects(after.slice(match.len).trimStart()))) return false;
-    level = lead[1] && match.info.levels ? { minLevel: match.info.levels[0]! } : match.info;
+    level = match.info;
+    if (lead[1] && level.levels) {
+      level.minLevel = level.levels[0]!;
+      delete level.levels;
+    }
     len += lead[0].length + match.len;
     return true;
   };
@@ -1082,9 +1089,10 @@ function matchCourseRange(rest: string): { len: number; pool: PoolSpec } | null 
   };
 }
 
-function levelOf({ minLevel, levels }: PoolSpec): LevelInfo {
-  if (minLevel !== undefined) return { minLevel };
-  return levels ? { levels } : {};
+function levelOf({ minLevel, levels, utscLevel }: PoolSpec): LevelInfo {
+  const info: LevelInfo = minLevel !== undefined ? { minLevel } : levels ? { levels } : {};
+  if (utscLevel) info.utscLevel = true;
+  return info;
 }
 
 function subjectFields(subjects: string[] | undefined): Pick<PoolSpec, "subject" | "subjects"> {
@@ -1493,10 +1501,13 @@ function tokenize(text: string): Token[] {
       continue;
     }
 
-    const aside = rest.match(ASIDE_RE);
-    if (aside) {
+    // A new sentence may offer extra courses only with approval. Keep them
+    // together as one manual option, without tokenizing the subjects inside.
+    const conditional = text[i - 2] === "." &&
+      /^[^.]+ may be accepted,? subject to [^.]+approval\b/i.test(rest);
+    if (conditional || ASIDE_RE.test(rest)) {
       flush();
-      push({ k: "text", text: aside[0] });
+      push({ k: "text", text: rest });
       break;
     }
 
@@ -2839,7 +2850,9 @@ function withMinimum(req: ProgramReq, minimum: Minimum): ProgramReq | null {
   }
   return {
     ...choice,
-    minimums: [...(choice.minimums ?? []), { ...level, credits: minimum.credits }],
+    minimums: [...(choice.minimums ?? []), {
+      ...level, credits: minimum.credits, ...(minimum.pool.utscLevel ? { utscLevel: true } : {}),
+    }],
   };
 }
 
@@ -4171,7 +4184,6 @@ function plainSubjects(text: string): string {
     // designators: RLG, JAR" and "courses with a GER designator" name subjects.
     // After "with at least 1.5 credits from" they limit groups listed elsewhere.
     .replace(/(?<!with at least [\d.]+ (?:credits?|FCEs?) from (?:the following )?)\b(?:other )?(?:Department (?:of|for) (?:(?:the|of|[A-Z][a-z]+) )+)?courses (?:carrying|with) (?:(?:an?|the) ([A-Z]{3}(?:\/ ?[A-Z]{3})*) designator|any of the following designators: ([A-Z]{3}(?:, [A-Z]{3})*))\b/g, "$1$2 courses")
-    .replace(/(\([A-Z]{3}\) courses|\b[A-Z]{3}(?: [A-D]-level)? courses) offered by the department(?: of [A-Z][a-z]+)?/gi, "$1")
     .replace(new RegExp(`[.*\\s]*\\bNote: ((?:${COURSE_CODE_SOURCE}(?:\\s*,\\s*|\\s+and\\s+|\\s+or\\s+)?)+) cannot be (?:used|counted)[^.]*\\.?`, "g"), ", excluding $1.")
     // "in music history (HMU) or music theory (TMU)", "in Music (MUZ) courses".
     .replace(new RegExp(`(\\bcredits?\\s+(?:in|of|from)\\s+|\\blevel,?\\s+in\\s+)${name}\\(([A-Z]{3})\\)`, "g"), "$1$2")
@@ -4428,6 +4440,17 @@ function reparseClause(text: string): ProgramReq | null {
       const body = reparseClause(title[2]!);
       if (body) return combine("allOf", [{ kind: "text", text: title[1]! }, body]);
     }
+    // Course codes give the campus and subject, but not the offering department.
+    // Keep that check mandatory even when the pool is one of several options.
+    const department = trimmed.match(
+      /(?:\([A-Z]{3}\)|\b[A-Z]{3}(?: [A-D]-[Ll]evel)?) courses? (offered by the (?:[A-Z][a-z]+ ){0,3}[Dd]epartment(?: of [A-Z][a-z]+)?\b)/,
+    );
+    if (department) {
+      const check: ProgramReq = { kind: "text", text: department[1]! };
+      markAsSubset(check);
+      const body = reparseClause(trimmed.replace(" " + check.text, ""));
+      if (body) return combine("allOf", [body, check]);
+    }
     // A remark to the student after a complete rule asks for nothing more. Keep
     // it with the options: it may allow courses the rule itself doesn't.
     const [, rule, remark] = trimmed.match(STUDENT_REMARK_RE) ?? [];
@@ -4610,7 +4633,12 @@ function weightOf(
   return courseCreditWeight(code) ?? 0;
 }
 
+function isUtscCourse(code: string): boolean {
+  return /^[A-Z]{3}[A-D]\d{2}[HY]3$/.test(code);
+}
+
 function poolAccepts(pool: PoolSpec, code: string): boolean {
+  if (pool.utscLevel && !isUtscCourse(code)) return false;
   if (pool.subjects && !pool.subjects.includes(courseSubject(code) ?? "")) return false;
   if (pool.excludes?.includes(code)) return false;
 
@@ -5081,7 +5109,8 @@ function claimConstrainedChoice(
   cap: number,
   inside: readonly string[],
 ): void {
-  type AtLevel = { level: number; credits: number };
+  type AtLevel = { level: number; credits: number; utscLevel: boolean };
+  const levelOfCourse = (code: string) => ({ level: courseLevel(code) ?? 0, utscLevel: isUtscCourse(code) });
   const sum = (parts: readonly AtLevel[]): number =>
     parts.reduce((total, part) => round2(total + part.credits), 0);
   const candidates = [...state.available].filter((code) => requirementAccepts(node, code)).sort();
@@ -5090,16 +5119,15 @@ function claimConstrainedChoice(
     (node.limit?.credits ?? Infinity) - creditsOf(inside.filter(isLimited), completed),
   );
   const counted: AtLevel[] = inside.map((code) => ({
-    level: courseLevel(code) ?? 0,
-    credits: weightOf(code, completed),
+    ...levelOfCourse(code), credits: weightOf(code, completed),
   }));
   const missing: AtLevel[] = [];
 
   const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits, exact: false }]
     .sort((a, b) => b.level - a.level || Number(b.exact ?? false) - Number(a.exact ?? false));
-  for (const { level, credits, exact } of targets) {
-    const applies = (part: { level: number }): boolean =>
-      exact ? part.level === level : part.level >= level;
+  for (const { level, credits, exact, utscLevel } of targets) {
+    const applies = (part: Pick<AtLevel, "level" | "utscLevel">): boolean =>
+      (!utscLevel || part.utscLevel) && (exact ? part.level === level : part.level >= level);
     const end = round2(cap - sum(missing));
     const wanted = round2(
       credits - sum(counted.filter(applies)) - sum(missing.filter(applies)),
@@ -5107,7 +5135,7 @@ function claimConstrainedChoice(
     const target = Math.min(end, round2(state.earned + wanted));
     claimBestFit(
       candidates.filter((code) =>
-        state.available.has(code) && applies({ level: courseLevel(code) ?? 0 })),
+        state.available.has(code) && applies(levelOfCourse(code))),
       (code) => weightOf(code, completed),
       (code, bound) => {
         const limited = isLimited(code);
@@ -5131,12 +5159,12 @@ function claimConstrainedChoice(
           state.earned = Math.min(state.earned, round2(before + remaining));
           remaining = round2(remaining - (state.earned - before));
         }
-        counted.push({ level: courseLevel(code) ?? 0, credits: round2(state.earned - before) });
+        counted.push({ ...levelOfCourse(code), credits: round2(state.earned - before) });
       },
       state,
       target,
     );
-    missing.push({ level, credits: Math.max(0, round2(target - state.earned)) });
+    missing.push({ level, utscLevel: !!utscLevel, credits: Math.max(0, round2(target - state.earned)) });
     state.earned = Math.min(state.earned, end);
   }
 }

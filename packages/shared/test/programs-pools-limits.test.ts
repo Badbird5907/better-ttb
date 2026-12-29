@@ -65,3 +65,43 @@ describe("subsets of a credit target", () => {
     expect(progress(text, missing).status).not.toBe("met");
   });
 });
+
+describe("UTSC course conditions", () => {
+  it.each([
+    ["SCSPE1030A and SCSPE1030M", "1.0 Credit of D-Level Biology Courses Choose from: Any BIO D-level course offered by the Biological Sciences department.", 1],
+    ["SCMAJ1030B and SCMAJ1030M", "0.5 Credit of Additional D-Level Biology Courses Choose from: Any BIO D-level courses offered by the department.", 0.5],
+  ])("keeps the offering department as a required check in %s", (_id, text, target) => {
+    expect(progress(text, "BIO403H5 BIO405H5").earnedCredits).toBe(0);
+    expect(progress(text, "BIOD06H3 BIOD07H3")).toMatchObject({
+      earnedCredits: target, requiredCredits: target, status: "partial",
+    });
+  });
+
+  it("uses the campus as well as the level for SCMAJ1688", () => {
+    const text = "1.0 credits in any C- or D-level CSC courses.";
+    expect(progress(text, "CSC301H1 CSC401H5 CSCC01H5").earnedCredits).toBe(0);
+    expect(progress(text, "CSCC01H3 CSCD01H3").status).toBe("met");
+  });
+
+  it("applies a letter-level minimum only to the subset in SCMIN1666H", () => {
+    const text = "3.0 credits in GGR courses, of which at least 1.0 credit must be at the C- or D-level";
+    const other = "GGRB02H3 GGRB05H3 GGRB13H3 GGRB28H3";
+    expect(progress(text, `${other} GGR301H1 GGR302H1`).status).toBe("partial");
+    expect(progress(text, `${other} GGRC02H3 GGRC10H3`).status).toBe("met");
+  });
+
+  it("admits both course formats when SCSPE1376 explicitly names both levels", () => {
+    const text = "0.5 credit in any C-level or 300-level CHM course";
+    for (const code of ["CHM301H1", "CHMC11H3"]) expect(progress(text, code).status).toBe("met");
+  });
+
+  it.each([
+    ["SCMAJ0506", "LGG courses; FRE A-level courses; language courses at another campus; LINB60H3 or LINB62H3 or LINC61H3"],
+    ["SCSPE0506", "LINB60H3 or LINB62H3 or LINC61H3; FRE A-level courses or LGG courses or language courses at another campus"],
+  ])("leaves the Associate Chair's exceptions for manual approval in %s", (_id, options) => {
+    const text = `1.0 credit of language study in one or more languages, which may include ${options}. ECT courses and FRE courses at B-level or higher may be accepted, subject to the Associate Chair's approval.`;
+    expect(progress(text, "FREB01H3 FREB02H3 ECTB58H3 ECTB60H3").earnedCredits).toBe(0);
+    expect(progress(text, "FREA01H3 FREA02H3").status).toBe("met");
+    expect(progress(text, "LINB60H3 FREA02H3").status).toBe("met");
+  });
+});
