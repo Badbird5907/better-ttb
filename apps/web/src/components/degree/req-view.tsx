@@ -118,7 +118,9 @@ function toView(req: ProgramReq): ReqView | null {
         req,
         "credits",
         // The parser reads some credit counts as 0.
-        req.credits > 0 ? `${formatCredits(req.credits)} credits` : "Credits",
+        req.minCourses
+          ? `${req.minCourses} courses (${formatCredits(req.credits)} credits)`
+          : req.credits > 0 ? `${formatCredits(req.credits)} credits` : "Credits",
         req.from,
       );
   }

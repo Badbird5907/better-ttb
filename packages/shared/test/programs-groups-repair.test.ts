@@ -61,3 +61,27 @@ describe("conditions attached to individual options", () => {
     expect(first(completion, "PHL281H1")).toMatchObject({ status: "unknown", requiredCredits: null });
   });
 });
+
+describe("course counts printed beside credits", () => {
+  it("preserves the count after expanding a capped list with a level minimum (ASMIN1667)", () => {
+    const completion = page(
+      "Applications : Any 6 courses (3.0 credits) from Group E, including at least 1.0 credit at the 300/400-level. One course (0.5 credit) can be from Group F. Up to 1.0 credit can be used from GGR493Y1 , based on suitability of placement for this program, and approved by department.",
+      "Group E: GGR217H1 , GGR221H1 , GGR225H1 , GGR251H1 , GGR252H1 , GGR320H1 , GGR323H1 , GGR491Y1",
+      "Group F: GGR315H1 , GGR337H1",
+    );
+    const four = "GGR217H1 GGR221H1 GGR225H1 GGR251H1";
+    expect(first(completion, four + " GGR491Y1").status).toBe("partial");
+    expect(first(completion, four + " GGR491Y1 GGR252H1").status).toBe("met");
+    expect(first(completion, four + " GGR320H1 GGR323H1").status).toBe("met");
+    expect(first(completion, four + " GGR315H1 GGR337H1").status).not.toBe("met");
+  });
+
+  it("allows only one place per slash pair or year course before group conditions (ASSPE2030)", () => {
+    const completion = page("Any 2 courses (1.0 credit) from GGR401H1 , GGR406H1 / JEG406H1 , GGR413H1 , GGR491Y1 , and 400-level courses in Group I. The total number of half courses from Group I (including 300-level courses) must not exceed 3 (1.5 credits). Up to one 0.5 credit can be used from GGR493Y1 , based on suitability of placement for this program, and approved by department.");
+    for (const codes of ["GGR491Y1", "GGR406H1 JEG406H1", "GGR401H1 GGR493Y1"]) {
+      expect(first(completion, codes).earnedCredits).toBe(0.5);
+    }
+    expect(first(completion, "GGR401H1 GGR413H1").status).toBe("met");
+    expect(first(completion, "GGR491Y1 GGR406H1").status).toBe("met");
+  });
+});

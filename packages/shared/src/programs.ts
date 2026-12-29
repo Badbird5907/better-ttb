@@ -39,6 +39,8 @@ export type ProgramReq =
       kind: "chooseCredits";
       credits: number;
       from: ProgramReq[];
+      /** A year course is still one course when a count accompanies the amount. */
+      minCourses?: number;
       /** Nested minimums are part of the target, not extra credits. */
       minimums?: { level: number; credits: number; exact?: boolean; utscLevel?: true }[];
       /** Shared maximum for a named subset of the options. */
@@ -4030,6 +4032,7 @@ export function parseCompletionRequirements(
     }
   }
   for (const section of sections) resolveCaps(section.clauses);
+  for (const clause of clauses) preserveCourseCount(clause);
   resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
@@ -4084,6 +4087,21 @@ function markAsReference(clause: ProgramClause): void {
   clause.advisory = true;
   clause.credits = null;
   clause.req = null;
+}
+
+/** "Any 6 courses (3.0 credits)" asks for six separate choices. "Half courses
+ * or the equivalent" and uncounted credit amounts still go by weight alone. */
+function preserveCourseCount(clause: ProgramClause): void {
+  const count = clause.text.match(/\b(\d+|two|three|four|five|six|seven|eight|nine|ten) courses \(([\d.]+) credits?\) from\b/i);
+  if (!count || !clause.req) return;
+  const number = Number(count[1]) || NUMBER_WORDS.indexOf(count[1]!.toLowerCase()) + 1;
+  const amount = Number(count[2]);
+  const choices = choicesIn(clause.req).filter((choice) => choice.credits === amount);
+  if (choices.length !== 1 || amount !== number / 2) return;
+  const choice = choices[0]!;
+  if (!choice.from.every((item) => item.kind === "course" || item.kind === "text" || item.kind === "oneOf" &&
+      item.items.every((option) => option.kind === "course"))) return;
+  if (reqCodes(choice).some((code) => courseCreditWeight(code) !== 0.5)) choice.minCourses = number;
 }
 
 const CODE_LIST_SOURCE = `${COURSE_CODE_SOURCE}(?:\\s*(?:,(?:\\s*(?:and|or)\\b)?|/|\\band\\b|\\bor\\b)\\s*${COURSE_CODE_SOURCE})*`;
@@ -4237,6 +4255,18 @@ function resolveCaps(clauses: ProgramClause[]): void {
       if (choice) {
         clause.req = choice;
         clause.credits = creditsForReq(choice);
+        continue;
+      }
+    }
+    // The cross-year group cap and the placement need review, but the
+    // explicitly listed alternatives do not draw on either allowance.
+    const group = rule.match(/^((?:Any \d+ courses \([\d.]+ credits?\) from )[^.]+), and \d00-level courses in (Group \w)\. The total number of half courses from \2\b/i);
+    if (group) {
+      const listed = reparseClause(group[1]!);
+      if (listed?.kind === "chooseCredits" && isSettled(listed, group[1]!)) {
+        listed.from.push({ kind: "text", text: text.slice(group[1]!.length + 2) });
+        clause.req = listed;
+        clause.credits = listed.credits;
         continue;
       }
     }
@@ -6011,7 +6041,7 @@ function claimReq(
       const need = round2(node.credits - creditsOf(inside, completed));
       const limit = Math.min(cap ?? Infinity, round2(start + need));
       const before = { unfinished: state.unfinished, unclear: state.unclear };
-      if (node.minimums || node.limit) {
+      if (node.minimums || node.limit || node.minCourses) {
         claimConstrainedChoice(node, state, completed, limit, inside);
       } else {
         claimOptions(node, state, completed, limit);
@@ -6241,9 +6271,18 @@ function claimConstrainedChoice(
   }));
   const missing: AtLevel[] = [];
 
+  // A year course can fill a level minimum in full, but can only occupy
+  // one place in a counted list. Reserve the other places for other courses.
+  const perCourse = node.minCourses ? node.credits / node.minCourses : Infinity;
   const targets = [...(node.minimums ?? []), { level: 0, credits: node.credits, exact: false }]
     .sort((a, b) => b.level - a.level || Number(b.exact ?? false) - Number(a.exact ?? false));
   for (const { level, credits, exact, utscLevel } of targets) {
+    if (level === 0 && node.minCourses) {
+      for (const part of counted) {
+        state.earned -= Math.max(0, part.credits - perCourse);
+        part.credits = Math.min(part.credits, perCourse);
+      }
+    }
     const applies = (part: Pick<AtLevel, "level" | "utscLevel">): boolean =>
       (!utscLevel || part.utscLevel) && (exact ? part.level === level : part.level >= level);
     const end = round2(cap - sum(missing));
@@ -6277,6 +6316,7 @@ function claimConstrainedChoice(
           state.earned = Math.min(state.earned, round2(before + remaining));
           remaining = round2(remaining - (state.earned - before));
         }
+        if (level === 0) state.earned = Math.min(state.earned, before + perCourse);
         counted.push({ ...levelOfCourse(code), credits: round2(state.earned - before) });
       },
       state,
