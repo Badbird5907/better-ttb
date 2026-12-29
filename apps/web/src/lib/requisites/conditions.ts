@@ -16,6 +16,7 @@ import type { RequisiteGraph } from "./graph";
 import { offeringNotes } from "./offering-notes";
 import { parseRequisite } from "./parse";
 import { EQUIVALENT, PERMISSION } from "./patterns";
+import { preparationRule } from "./preparation";
 import { prerequisiteExemptions } from "./statements";
 
 type CourseRequirements = Record<RequisiteKind, ParsedRequisite> & {
@@ -64,8 +65,11 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
     const details = [...parsed.notes, ...extra.source];
     if (exempt) details.push(...exemptions.map((statement) => statement.text));
     if (root) root = annotate(root);
+    if (root && kind === "recprep" && source) {
+      root = preparationRule(root, source, course.code, prereq.root, coreq.root);
+    }
     if (root === parsed.root && details.length === parsed.notes.length) return parsed;
-    const confidence = containsTextLeaf(root)
+    const confidence = !root?.concurrentWith && containsTextLeaf(root)
       ? (containsStructuralLeaf(root) ? "partial" : "none")
       : parsed.confidence;
     return { ...parsed, root, confidence, notes: [...new Set(details)] };

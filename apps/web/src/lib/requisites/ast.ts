@@ -32,6 +32,9 @@ export type RuleAnnotations = {
   faculties?: readonly string[];
   exceptFaculties?: readonly string[];
   concurrentWith?: ReqNode;
+  /** A concurrent-only list, without a stated prior-completion alternative. */
+  simultaneous?: readonly string[];
+  whenUsing?: { code: string; other: string[]; concurrent: boolean; text: string };
   condition?: "permission" | "equivalence" | "gpa" | "standing" | "review";
 };
 

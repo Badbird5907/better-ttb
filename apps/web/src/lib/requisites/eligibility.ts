@@ -1,4 +1,4 @@
-import type { Course } from "@better-ttb/shared";
+import { courseLevel, courseSubject, type Course } from "@better-ttb/shared";
 
 import {
   collectCourseCodes,
@@ -13,6 +13,7 @@ import { courseRequirements } from "./conditions";
 import { creditProgress, matchCredits } from "./credits";
 import type { EligibilityContext, EligibilityResult, EligibilityStatus, RuleResult } from "./eligibility-types";
 import { creditWeights, type RequisiteGraph } from "./graph";
+import { preparationEvidence } from "./preparation";
 import { evaluateReq, type CompletedCourses } from "./satisfies";
 
 function result(status: EligibilityStatus, reasons: string[] = [], options: string[] = []): RuleResult {
@@ -113,6 +114,25 @@ function plannedCourses(course: Course, context: EligibilityContext, concurrent:
   return Object.keys(planned).length ? { ...planned, ...context.completed } : context.completed;
 }
 
+/** A level can rule a course out, but cannot establish its topic or program.
+ * Every alternative must start with a level before we can rule the list out. */
+function lacksCourseLevel(text: string, projected: CompletedCourses): boolean {
+  if (!/\d00-level/i.test(text) || /\b(?:unless|except|equivalent|higher|above|if|without)\b/i.test(text)) return false;
+  const options = text.replace(/^completion of /i, "").split(/ or /i);
+  return options.every((option, index) => {
+    // A shared noun can follow several levels, e.g. "RLG300- or RLG400-level course".
+    const level = option.match(/^(?:the required |an? |any |other )?([A-Z]{3})?([1-4]00)-(.*)$/i);
+    if (!level) return false;
+    const shared = index < options.length - 1 && /^(?:level)?$/i.test(level[3]!);
+    if (!shared && !/^level (?:[a-z ]+ )?courses?(?:work)?\b/i.test(level[3]!)) return false;
+    const subject = level[1]?.toUpperCase();
+    return !Object.keys(projected).some((code) => {
+      const number = courseLevel(code);
+      return !number || (number === Number(level[2]) && (!subject || courseSubject(code) === subject));
+    });
+  });
+}
+
 function checker(course: Course, graph: RequisiteGraph, context: EligibilityContext) {
   const { completed, historyComplete } = context;
   const weights = creditWeights(graph);
@@ -127,12 +147,32 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
     const when = concurrent ? "before or concurrently with" : "before";
     if (node.type === "text") {
       if (node.concurrentWith) return check(node.concurrentWith, true);
+      const simultaneous = node.simultaneous;
+      if (simultaneous) {
+        const start = course.sectionCode === "S" ? "S" : "F";
+        const together = context.planned.some((pin) => !pin.previousYear && simultaneous.includes(pin.courseCode) &&
+          (pin.sectionCode === start || pin.sectionCode === "Y"));
+        if (together) return result("on-track");
+        if (simultaneous.some((code) => Object.hasOwn(earlier, code))) return result("review", [node.text]);
+        return gap(node.text, [...simultaneous]);
+      }
+      if (lacksCourseLevel(node.text, projected)) return gap(node.text);
       if (node.condition === "permission" && context.permissions.has(course.code)) return result("met");
       return result("review", [node.text]);
     }
 
     if (node.type === "course") {
       const { code, minGrade } = node;
+      if (node.whenUsing) {
+        const route = node.whenUsing;
+        const choices = route.concurrent ? throughStart : earlier;
+        const uses = Object.hasOwn(choices, route.code);
+        const alternative = route.other.some((other) => Object.hasOwn(choices, other));
+        if (historyComplete && !uses && alternative) return result("none-listed");
+        if ((!historyComplete || !uses || alternative) && !Object.hasOwn(completed, code)) {
+          return result("review", [route.text]);
+        }
+      }
       const mark = minGrade === undefined ? code : `${code} with at least ${minGrade}%`;
       if (!Object.hasOwn(projected, code)) {
         return gap(`${mark} ${when} ${course.code}`, [code]);
@@ -198,6 +238,7 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
   }
 
   return (root: ReqNode | null, kind: RequisiteKind, faculty: string) => {
+    if (kind === "recprep" && root) root = preparationEvidence(root, graph, course.code, Object.keys(earlier));
     const node = root && forFaculty(root, faculty);
     return node ? check(node, kind === "coreq") : result("none-listed");
   };

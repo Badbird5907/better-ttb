@@ -12,6 +12,7 @@ interface Extra {
 }
 
 const HEADING = /(?:^|[.?!]\s+)(?:mandatory )?(pre-?requisites?|co-?requisites?|recommended(?: preparation)?)(?:\s*:\s*| (?=\d+\.\d+ credits?))/i;
+const PREPARATION = new RegExp(`^Only during (\\d{4})[-–](\\d{2}): (${CODE_LIST}) recommended as preparation\\.`, "i");
 const PLACEHOLDER = /^(?:appropriate\b.*pre-?requisite|pre-?requisites? will be)\b.*\b(?:available|posted)\b/i;
 const OFFERING = /\b(?:recognized )?pre-?requisites? for this offering (?:will be|are) (?:either )?(.+)/i;
 const COREQUISITE = /must be concurrently enrolled in (?:at least )?one of the following co-?requisites?:?\s*\[(.+?)\]/i;
@@ -69,6 +70,14 @@ export function offeringNotes(course: Course) {
       if (offering) {
         add("prereq", offering[1]!.replace(/, plus /i, "; "), line, true);
         continue;
+      }
+      const preparation = line.match(PREPARATION);
+      if (preparation) {
+        const year = Number(preparation[1]);
+        const sessions = [year + "9", (year + 1) + "1"];
+        if (String(year + 1).endsWith(preparation[2]!) && course.sessions?.some((session) => sessions.includes(session))) {
+          add("recprep", preparation[3]!, preparation[0]);
+        }
       }
       const heading = line.match(HEADING);
       if (heading) {
