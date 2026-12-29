@@ -1,5 +1,6 @@
 import {
   isNonGeographicMeetingBuilding,
+  meetingRoomNumber,
   type Course,
   type MeetingBuilding,
   type MeetingTime,
@@ -31,7 +32,7 @@ function normalizeSection(section: Section): Section {
       slot = { firstIndex: index, rooms: new Map() };
       slots.set(key, slot);
     }
-    slot.rooms.set(JSON.stringify([code, roomNumber(building)]), building);
+    slot.rooms.set(JSON.stringify([code, meetingRoomNumber(building)]), building);
     return slot;
   });
 
@@ -60,10 +61,6 @@ function slotKey({ sessionCode, start, end, repetition, repetitionTime }: Meetin
   ]);
 }
 
-function roomNumber(building: MeetingBuilding): string {
-  return `${building.buildingRoomNumber}${building.buildingRoomSuffix}`.trim();
-}
-
 function combinedLocation(rooms: MeetingBuilding[]): MeetingBuilding {
   const first = rooms[0]!;
   const code = first.buildingCode.trim();
@@ -74,7 +71,7 @@ function combinedLocation(rooms: MeetingBuilding[]): MeetingBuilding {
     buildingCode: sameBuilding ? code : "",
     buildingName: sameBuilding ? first.buildingName : null,
     buildingUrl: sameBuilding ? first.buildingUrl : "",
-    buildingRoomNumber: sameBuilding ? rooms.map(roomNumber).join(" / ") : "",
+    buildingRoomNumber: sameBuilding ? rooms.map(meetingRoomNumber).join(" / ") : "",
     buildingRoomSuffix: "",
     roomOptions: rooms,
   };

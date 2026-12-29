@@ -2,6 +2,7 @@ import { walkMinutes, type Coordinates } from "@better-ttb/generator";
 import type { DayNumber, MeetingTime } from "@better-ttb/shared";
 import {
   isNonGeographicMeetingBuilding,
+  meetingRoomNumber,
   UOFT_TRANSFER_GRACE_MINUTES,
 } from "@better-ttb/shared";
 
@@ -310,9 +311,7 @@ function dedupeUnknown(unknown: readonly UnknownLocation[]): UnknownLocation[] {
 
 function formatRoom(meeting: MeetingTime): string {
   const code = meeting.building.buildingCode;
-  const number = meeting.building.buildingRoomNumber;
-  const suffix = meeting.building.buildingRoomSuffix;
-  const room = `${number}${suffix}`.trim();
+  const room = meetingRoomNumber(meeting.building);
 
   if (!code && !room) {
     return "TBA";
