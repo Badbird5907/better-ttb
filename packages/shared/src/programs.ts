@@ -1569,7 +1569,7 @@ function tokenize(text: string): Token[] {
     }
 
     // "1.0 ENG credits from ENG215H5 or ...": the list says which courses count.
-    const listFrom = openSubject && buffer.length === 0 ? rest.match(/^from\b\s*:?/) : null;
+    const listFrom = openSubject && buffer.length === 0 ? rest.match(/^from\b(?: the following)?\s*:?/i) : null;
     if (listFrom) {
       const after = rest.slice(listFrom[0].length);
       const list = LIST_RE.test(after);
@@ -2108,12 +2108,15 @@ class ReqParser {
       const label = this.peek()?.k === "text" && this.isListAt(this.pos + 1);
       if (label) this.next();
       if (!this.takeOptionList(minimums)) return finish(level ? atLevel(pool, level) : pool);
-      // "2.0 APM/MAT credits at the 300+ level: ACT240H1/ ..." names courses
-      // outside the subjects. Without a level, only the list says what counts.
+      // "400-level ECO course from: ..." and "from the following 100-level
+      // RLG courses: ..." describe a closed list. A bare colon can also add
+      // options to an open pool ("2.0 APM/MAT credits at the 300+ level: ...").
       const own = levelOf(token.pool);
       if (!label && (own.minLevel !== undefined || own.levels)) {
         level = { k: "level", level: own, excludes: token.pool.excludes ?? [], start: token.start };
-        subjectPool = { ...pool, credits: null };
+        if (!/\bfrom$|\bthe following\b/i.test(this.quote(start, this.pos))) {
+          subjectPool = { ...pool, credits: null };
+        }
       }
       hadFromMarker = true;
     }
@@ -4126,6 +4129,8 @@ const OR_NOTE_RE = new RegExp(
 function plainSubjects(text: string): string {
   const name = "(?:(?!(?:in|from|credits?|levels?|courses?)\\b)[A-Za-z&/]+\\s+){1,5}";
   return text
+    // A shared subject and its joint designators apply to both levels.
+    .replace(/\b([1-9]00)-level ([A-Z]{3}) courses (?:and\/or|or) ([1-9]00)-level courses(?= \(including )/g, "$1/$3-level $2 courses")
     // "1.5 credits, including at least a 0.5 credit at the PHY 400-level, from ..."
     // and "2.0 credits including at least 1.0 credit in BCH from: ...".
     .replace(/(\bincluding at least )(?:an? )?([\d.]+)( credits?) at the ([A-Z]{3}) ?([1-4]00)[- ]?level\b/g, "$1$2 $4$3 at the $5-level")
