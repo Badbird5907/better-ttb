@@ -720,6 +720,21 @@
   }
  },
  {
+  "course": "ECO206Y1",
+  "text": "<p>(ECO101H1(70%), ECO102H1(70%))/ ECO100Y5(70%)/ (ECO101H5(70%), ECO102H5(70%))/ (MGEA02H3 (70%), MGEA06H3(70%)); MAT133Y1(63%)/ (MAT130H1(60%)/ MAT135H1(60%), MAT136H1(60%))/ (MAT148H1(55%), MAT149H1 (55%)/ MAT137Y1(55%)) / (MAT158H1 (55%), MAT159H1 (55%)/ MAT157Y1(55%)</p>",
+  "cases": {
+   "ECO101H1:75 ECO102H1:75 MAT133Y1:70": "met",
+   "ECO101H1:55 ECO102H1:75 MAT133Y1:70": "unmet"
+  }
+ },
+ {
+  "course": "ECO225H1",
+  "text": "<p>(ECO101H1(63%), ECO102H1(63%))/ ECO105Y1(80%)/ ECO100Y5(67%)/ (ECO101H5(63%), ECO102H5(63%))/ (MGEA02H3 (67%), MGEA06H3 (67%)); MAT133Y1(63%)/ (MAT130H1(60%)/ MAT135H1(60%), MAT136H1(60%))/ (MAT148H1 (55%), MAT149H1 (55%)/ MAT137Y1(55%))/  (MAT158H1 (55%), MAT159H1 (55%)/ MAT157Y1(55%); CSC108H1/ CSC110Y1/ CSC148H1</p>",
+  "cases": {
+   "ECO101H1:75 ECO102H1:75 MAT133Y1:70 CSC108H1": "met"
+  }
+ },
+ {
   "course": "ECO311H5",
   "text": "(ECO200Y5 or ECO204Y5 or ECO206Y5) and [(ECO220Y5 or ECO227Y5) or (1.0 credit from STA256H5 or STA258H5 or STA260H5)]",
   "cases": {
@@ -3106,6 +3121,7 @@
   "course": "PSY430H5",
   "text": "(PSY220H5 or PSY230H5) and 1.0 credit from (PSY311H5 or PSY320H5 or PSY321H5 or PSY324H5 or PSY325H5 or PSY327H5 or PSY331H5 or PSY333H5",
   "cases": {
+   "PSY220H5 PSY311H5 PSY320H5": "met",
    "PSY220H5": "unmet"
   }
  },
@@ -3572,6 +3588,13 @@
   "text": "<p>[SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)] or [any 4.0 credits and enrolment in the Major Program in Public Law]</p>",
   "cases": {
    "SOCB10H3": "unmet"
+  }
+ },
+ {
+  "course": "SOCB60H3",
+  "text": "<p>[Completion of 1.0 credit from the following courses: [SOCA05H3 or [(SOCA01H3) and (SOCA02H3)] or (SOCA03Y3)], ANTA02H3, GGRA02H3, GASA01H3/HISA06H3, GASA02H3, HISA04H3, or HISA05H3] or [any 4.0 credits and enrolment in the Minor in Critical Migration Studies]</p>",
+  "cases": {
+   "SOCA05H3 ANTA02H3": "met"
   }
  },
  {
