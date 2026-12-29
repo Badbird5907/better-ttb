@@ -75,6 +75,40 @@ describe("manual checks after a calendar refresh", () => {
     expect(ticked(next, "0.0", "0.1")).toEqual([expect.stringContaining("IRE242H1")]);
   });
 
+  it("stay when a parser change only prints an unchanged page differently", () => {
+    // Refreshes that shipped: "5 credit from ITA202H1" became "0.5 credit from
+    // ITA202H1", and "hmu225h1 / jmu210h1" became upper case.
+    const html = page(CORE, "0.5 credit from ITA202H1", "HMU225H1/ JMU210H1");
+    const shipped = program(html);
+    const { clauses } = shipped.completion!.sections[0]!;
+    clauses[1]!.text = clauses[1]!.text.replace("0.5", "5");
+    clauses[2]!.text = clauses[2]!.text.toLowerCase();
+
+    const next = refresh(shipped, html);
+    expect(next.completion).toEqual(program(html).completion);
+    expect(ticked(next, "0.1", "0.2")).toEqual([
+      expect.stringContaining("0.5 credit from ITA202H1"), expect.stringContaining("HMU225H1"),
+    ]);
+
+    // The calendar itself making that change needs confirming.
+    const reworded = refresh(program(html), html.replace("0.5 credit", "1.0 credit"));
+    expect(ticked(reworded, "0.0", "0.1")).toEqual([expect.stringContaining("IRE242H1")]);
+  });
+
+  it("don't follow a row's place when a parser change splits or merges rows", () => {
+    const html = page(CORE, CHOICE, ADDED);
+    const readAs = (...rows: string[]): DegreeProgram => {
+      const old = program(page(...rows));
+      old.completion!.rawHtml = html;
+      return old;
+    };
+    expect(ticked(refresh(readAs(CORE, `${CHOICE}; ${ADDED}`), html), "0.0", "0.1"))
+      .toEqual([expect.stringContaining("IRE242H1")]);
+    // As many rows as before, but the first was split and the last was missed.
+    const shifted = refresh(readAs("All of IRE242H1, IRE244H1", "All of IRE260H1, IRE339H1", CHOICE), html);
+    expect(ticked(shifted, "0.0", "0.1", "0.2")).toEqual([expect.stringContaining("IRE379H1")]);
+  });
+
   it("are never handed to a later row in a position that was given up", () => {
     const shipped = program(page(CORE, CHOICE));
     const without = refresh(shipped, page(CORE));
