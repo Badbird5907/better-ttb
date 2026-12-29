@@ -1,5 +1,5 @@
 import type { ReqNode } from "./ast";
-import { accepts, matchCoursePool, type CreditPool } from "./credits";
+import { accepts, matchCoursePool, type CreditPool, type CreditWeights } from "./credits";
 import { parseRequisite } from "./parse";
 import { evaluateReq } from "./satisfies";
 import { NO_REQUIREMENT, NOTE_TO_END, splitSentences, talksAboutCourses } from "./statements";
@@ -311,8 +311,16 @@ function waysToWrite(code: string): string[] {
 }
 
 /** Whether `taken` includes everything the exclusion names. */
-export function isExcludedBy({ rule, pool }: Exclusion, taken: ReadonlySet<string>): boolean {
+export function isExcludedBy({ rule, pool }: Exclusion, taken: ReadonlySet<string>, weights?: CreditWeights): boolean {
   if (pool) return [...taken].some((code) => accepts(pool, code));
+  if (rule.type === "text") return false;
+  if (rule.type === "course") {
+    if (taken.has(rule.code)) return true;
+    if (!/\d[HY]\d$/.test(rule.code)) {
+      for (const code of taken) if (isWrittenAs(rule.code, code)) return true;
+    }
+    return false;
+  }
   const names = [...taken].flatMap(waysToWrite);
-  return evaluateReq(rule, Object.fromEntries(names.map((name) => [name, null]))) === "met";
+  return evaluateReq(rule, Object.fromEntries(names.map((name) => [name, null])), weights) === "met";
 }

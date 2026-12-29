@@ -233,13 +233,37 @@ export function descendants(
  */
 export function isRuledOut(graph: RequisiteGraph, code: string, taken: ReadonlySet<string>): boolean {
   return (
-    exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken)) ||
-    [...taken].some((earlier) => rulesOutLater(graph, earlier, code))
+    exclusionsOf(graph, code).some((exclusion) => isExcludedBy(exclusion, taken, creditWeights(graph))) ||
+    [...taken].some((earlier) => rulesOutLater(graph, earlier, code, taken))
   );
 }
 
-function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string): boolean {
-  return lists(graph, earlier, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+function rulesOutLater(graph: RequisiteGraph, earlier: string, code: string, taken: ReadonlySet<string>): boolean {
+  return exclusionsOf(graph, earlier).some((exclusion) => {
+    if (exclusion.order) return false;
+    const { rule } = exclusion;
+    if (rule.type === "course") {
+      return isWrittenAs(rule.code, code) && !comesAfter(graph, code, earlier) && !continuesSequence(graph, code, earlier);
+    }
+    return isGroupNode(rule) && completesGroup(graph, exclusion, earlier, code, taken);
+  });
+}
+
+/** An existing conflict can't rule out an unrelated suggestion. */
+function completesGroup(
+  graph: RequisiteGraph,
+  exclusion: Exclusion,
+  host: string,
+  code: string,
+  taken: ReadonlySet<string>,
+): boolean {
+  if (!collectCourseCodes(exclusion.rule).some((name) => isWrittenAs(name, code))) return false;
+  const others = new Set(taken);
+  others.delete(host);
+  const weights = creditWeights(graph);
+  if (isExcludedBy(exclusion, others, weights)) return false;
+  others.add(code);
+  return isExcludedBy(exclusion, others, weights);
 }
 
 /** Full-year offerings overlap both halves of the academic year. */
@@ -267,7 +291,7 @@ export function isRuledOutForSection(
     const later = endsBefore(sectionCode, section);
     if (later) {
       through.delete(other);
-      if (rulesOutLater(graph, code, other)) return true;
+      if (rulesOutLater(graph, code, other, counted)) return true;
     }
 
     for (const exclusion of exclusionsOf(graph, other)) {
@@ -275,30 +299,32 @@ export function isRuledOutForSection(
       if (order === "before" && !later) continue;
       if (pool && accepts(pool, code)) return true;
       if (rule.type === "course" && isWrittenAs(rule.code, code)) return true;
-      if (!isGroupNode(rule) || !collectCourseCodes(rule).some((name) => isWrittenAs(name, code))) continue;
-
-      // Only a newly completed group is a conflict. Use the pin's own
-      // timeline, including the other half of a pair already on the plan.
+      if (!isGroupNode(rule)) continue;
+      // An ordered group uses the pin's own timeline. An unordered group
+      // can span both terms, even when the pin is in the fall.
       const eligible = new Set(counted);
-      eligible.delete(other);
-      for (const [peer, term] of planned) {
-        if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
+      if (order) {
+        for (const [peer, term] of planned) {
+          if (order === "before" ? !endsBefore(term, section) : endsBefore(section, term)) eligible.delete(peer);
+        }
       }
-      if (isExcludedBy(exclusion, eligible)) continue;
-      eligible.add(code);
-      if (isExcludedBy(exclusion, eligible)) return true;
+      if (completesGroup(graph, exclusion, other, code, eligible)) return true;
     }
   }
 
-  return isRuledOut(graph, code, earlier) ||
-    exclusionsOf(graph, code).some((rule) => rule.order !== "before" && isExcludedBy(rule, through));
+  return [...earlier].some((other) => rulesOutLater(graph, other, code, counted)) ||
+    exclusionsOf(graph, code).some((exclusion) => {
+      const eligible = exclusion.order === "before" ? earlier
+        : !exclusion.order && isGroupNode(exclusion.rule) ? counted : through;
+      return isExcludedBy(exclusion, eligible, creditWeights(graph));
+    });
 }
 
 function exclusionsOf(graph: RequisiteGraph, code: string): Exclusion[] {
   return graph.nodes.get(code)?.exclusions ?? [];
 }
 
-/** Also true for half of a pair: BCH242Y1 covers both of "BCH210H1 and BCH311H1". */
+/** A reference for tracing prerequisite sequences, even within a group. */
 function lists(graph: RequisiteGraph, code: string, other: string): boolean {
   return exclusionsOf(graph, code).some(
     ({ rule, order }) => !order && collectCourseCodes(rule).some((written) => isWrittenAs(written, other)),
