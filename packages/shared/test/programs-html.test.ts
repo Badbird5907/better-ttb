@@ -1,0 +1,264 @@
+import { describe, expect, it } from "vitest";
+import {
+  completeCampusDigits,
+  evaluateProgram,
+  parseCompletionRequirements,
+  parseCoursePool,
+  type DegreeProgram,
+  type ProgramReq,
+} from "../src/programs";
+
+const link = (code: string, label = code) => `<a href='/course/${code}'>${label}</a>`;
+const clausesOf = (html: string) =>
+  parseCompletionRequirements(html).sections.flatMap((section) => section.clauses);
+const textsOf = (html: string) => clausesOf(html).map((clause) => clause.text);
+const course = (code: string): ProgramReq => ({ kind: "course", code });
+
+/** Status of every counted clause for a transcript of these courses. */
+function statuses(html: string, ...codes: string[]) {
+  const program = {
+    id: "ASMAJ0000", completion: parseCompletionRequirements(html),
+  } as unknown as DegreeProgram;
+  const progress = evaluateProgram(
+    program, Object.fromEntries(codes.map((code) => [code, null])), new Set(),
+  );
+  return Object.fromEntries(
+    Object.entries(progress.clauses).map(([key, clause]) => [key, clause.status]),
+  );
+}
+
+describe("course links and styling", () => {
+  it("counts the printed code when its link goes to another course (SCCER1020)", () => {
+    const html =
+      "<p>1. One of the following: " +
+      '<a href="http://utsc.calendar.utoronto.ca/course/BIOD98H3">BIOB98H3</a> or ' +
+      `${link("BIOB97H3")}</p>`;
+    expect(clausesOf(html)[0]!.courses).toEqual(["BIOB98H3", "BIOB97H3"]);
+    expect(statuses(html, "BIOB98H3")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "BIOD98H3")).toEqual({ "0.0": "unmet" });
+  });
+
+  it("still uses the link when its label is not a course code", () => {
+    expect(clausesOf(`<p>1. ${link("BIOB98H3", "Supervised Study")}</p>`)[0]!.courses)
+      .toEqual(["BIOB98H3"]);
+  });
+
+  it("joins a capital styled apart from its word (ERMIN0134)", () => {
+    expect(textsOf("<p><strong>E</strong><strong>thics</strong>: EDS220H5 or EDS250H5</p>"))
+      .toEqual(["Ethics : EDS220H5 or EDS250H5"]);
+  });
+
+  it("keeps the wording of an Arts & Science row that splits a word elsewhere (ASSPE0652)", () => {
+    expect(textsOf("<p><em>Note 1: </em><em>HIS c</em><em>ourses listed with (.50)</em></p>"))
+      .toEqual(["Note 1: HIS c ourses listed with (.50)"]);
+  });
+});
+
+describe("course codes written another way", () => {
+  it("completes a missing campus digit from the codes beside it (ASMIN0728)", () => {
+    const html = `<p>1. 0.5 credit from CDN307H, ${link("CDN335H1")}, ${link("CDN385H1")}</p>`;
+    expect(clausesOf(html)[0]!.courses).toEqual(["CDN335H1", "CDN385H1", "CDN307H1"]);
+    expect(statuses(html, "CDN307H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "CDN307H5")).toEqual({ "0.0": "unmet" });
+  });
+
+  it("offers both other campuses beside UTSC codes and completes UTSC's own", () => {
+    expect(completeCampusDigits("MATA22H3 or MAT240H")).toBe("MATA22H3 or (MAT240H1 / MAT240H5)");
+    expect(completeCampusDigits("POLC94H3, POLC96H, POLC97H3")).toBe("POLC94H3, POLC96H3, POLC97H3");
+  });
+
+  it("does not guess a campus without evidence or complete a code in a sentence", () => {
+    for (const text of [
+      "CDN307H or CDN335H",
+      "ITA340, ITA341H1",
+      // SCSPE1645 and SCMAJ1076 name courses that do not count.
+      "The following do not count: ENG100H, ENG185Y1",
+      "PHY136H will not be accepted in place of PHYA10H3",
+    ]) expect(completeCampusDigits(text)).toBe(text);
+  });
+
+  it("carries the subject across slash shorthand (2018-19 ASMAJ2524)", () => {
+    const html = "<p>4. One half course from the following: ITA360H1/ 363H1/371H1/431H1/432H1/471H1</p>";
+    expect(clausesOf(html)[0]!.text).toBe("One half course from the following: ITA360H1/ 363H1/371H1/431H1/432H1/471H1");
+    expect(statuses(html, "ITA431H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "FRE431H1")).toEqual({ "0.0": "unmet" });
+  });
+
+  it("requires a course printed with a space instead of noting it (2018-19 ASSPE2015)", () => {
+    const html = "<p>Higher Years:</p><p>1. POL 200Y1</p><p>2. POL214Y1/ POL224Y1</p>";
+    expect(clausesOf(html)[0]).toMatchObject({
+      text: "POL 200Y1", advisory: false, credits: 1, courses: ["POL200Y1"], req: course("POL200Y1"),
+    });
+    expect(statuses(html, "POL200Y1")).toMatchObject({ "0.0": "met", "0.1": "unmet" });
+  });
+
+  it("treats the former code of a course as the same requirement (ASMIN0135)", () => {
+    const html = `<p>1. ${link("AMS200H1")} (formerly ${link("USA200H1")})</p>`;
+    expect(clausesOf(html)[0]!.credits).toBe(0.5);
+    expect(statuses(html, "AMS200H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "USA200H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "POL200Y1")).toEqual({ "0.0": "unmet" });
+  });
+
+  it("weighs a former full course against both of its halves (2020-21 ASMAJ2207)", () => {
+    const html = "<p>1. INI235H1 and INI236H1 (formerly INI235Y1)</p>";
+    expect(statuses(html, "INI235Y1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "INI235H1", "INI236H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "INI235H1")).toEqual({ "0.0": "partial" });
+  });
+});
+
+describe("ranges of course codes", () => {
+  // ASMAJ1013
+  const html =
+    '<p>4. 1.0 SOC credit from 300-level "Program-Only" courses ( ' +
+    `${link("SOC317H1")} – ${link("SOC354H1")}; Offerings will vary from year to year.).</p>`;
+
+  it("counts any course inside the range and no other", () => {
+    expect(clausesOf(html)[0]!.credits).toBe(1);
+    expect(statuses(html, "SOC332H1", "SOC340H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "SOC317H1", "SOC354H1")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "SOC303H1", "SOC367H1", "ANT332H1")).toEqual({ "0.0": "unmet" });
+    expect(statuses(html, "SOC332H1")).toEqual({ "0.0": "partial" });
+  });
+
+  it("leaves out the exceptions and needs two codes of one subject and campus", () => {
+    expect(parseCoursePool("FREB01H3-FREB84H3, except FREB17H3 and FREB18H3"))
+      .toMatchObject({ subject: "FRE", between: ["FREB01H3", "FREB84H3"], excludes: ["FREB17H3", "FREB18H3"] });
+    expect(parseCoursePool("SOC317H1 – ANT354H1")).toBeNull();
+    expect(parseCoursePool("SOC354H1 – SOC317H1")).toBeNull();
+  });
+});
+
+describe("stray closing brackets", () => {
+  it("keeps the options after a bracket that was never opened (SCMAJ1909)", () => {
+    const html =
+      "<p>4. 1.0 credit from the following:<br />(ENGC75H3)/FLMC75H3 Freaks and Geeks<br />" +
+      "ENGC78H3)/FLMC78H3 Dystopian Visions<br />FLMC81H3 Topics in National Cinemas<br />" +
+      "(ENGC82H3)/FLMC82H3 Topics in Cinema Studies</p>";
+    expect(statuses(html, "ENGC82H3", "FLMC81H3")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "ENGC78H3", "FLMC75H3")).toEqual({ "0.0": "met" });
+    expect(statuses(html, "ENGB29H3")).not.toEqual({ "0.0": "met" });
+  });
+
+  it("shows the labelled ways to meet a rule as text (2019-20 ASSPE0652)", () => {
+    const html =
+      "<p>3. At least 5.0 credits at the 300-level, including 1.5 credits at the 400-level to be fulfilled " +
+      "in the following ways: I) HIS476Y1 and a seminar; or II) HIS475H1 and two seminars</p>";
+    expect(JSON.stringify(clausesOf(html)[0]!.req))
+      .toContain("I) HIS476Y1 and a seminar; or II) HIS475H1 and two seminars");
+  });
+
+  it("does not turn a labelled note into required courses (ASMAJ1295)", () => {
+    const html = "<p>1. FSL220H1</p><p>ii) Students exempted from FSL320H1 may replace it with any FRE course.</p>";
+    expect(clausesOf(html)[1]!.req).toMatchObject({ kind: "text" });
+  });
+});
+
+describe("text outside paragraphs and lists", () => {
+  // ERSPE0751
+  const html =
+    `<div>14.5 credits are required.</div> <div> </div> <div>${link("ISP100H5")} (0.5 credit)</div>` +
+    "<div><strong>Economics:</strong> 7.0 credits</div>" +
+    `<ol><li>${link("ECO101H5")} and ${link("ECO102H5")}</li></ol>` +
+    "<div><strong>Political Science:</strong> 7.0 credits in POL, including at least 1.0 credit at the 400 level" +
+    " and no more than 1.0 credit at the 100 level.</div>" +
+    `<ol><li>${link("POL200Y5")}</li></ol>`;
+
+  it("keeps the total, a required course and the headings of the lists", () => {
+    const completion = parseCompletionRequirements(html);
+    expect(completion.totalCredits).toBe(14.5);
+    expect(completion.sections.map((section) => [section.label, section.credits])).toEqual([
+      [null, null], ["Economics", 7], ["Political Science", 7],
+    ]);
+    expect(completion.sections[0]!.clauses[1]).toMatchObject({
+      text: "ISP100H5 (0.5 credit)", req: course("ISP100H5"), credits: 0.5, advisory: false,
+    });
+  });
+
+  it("asks for the required course and leaves the limits in a heading to the student", () => {
+    expect(statuses(html, "ECO101H5", "ECO102H5", "POL200Y5")).toEqual({
+      "0.1": "unmet", "1.0": "met", "2.0": "unknown", "2.1": "met",
+    });
+    expect(statuses(html, "ISP100H5")).toMatchObject({ "0.1": "met", "1.0": "unmet" });
+  });
+
+  it("reads the list under a loose Notes heading as notes (ERMIN0797)", () => {
+    const list = "<ol><li>A maximum of 1.0 credit may be taken from: DRE350H5, DRE352H5.</li></ol>";
+    expect(clausesOf(`<p>CIN101H5</p><div><strong>Notes:</strong><br />${list}</div>`).map((clause) => clause.advisory))
+      .toEqual([false, true, true]);
+    expect(clausesOf(`<p>CIN101H5</p><div>${list}</div>`)[1]!.advisory).toBe(false);
+  });
+
+  it("adds no row for a heading tag or an empty wrapper (ASSPE0509)", () => {
+    expect(textsOf(
+      "<div><p>1. ESS241H1</p><h3>Recommended Course Combinations:</h3><div>&nbsp;</div><p>2. ESS262H1</p></div>",
+    )).toEqual(["ESS241H1", "ESS262H1"]);
+  });
+
+  it("keeps a page without any paragraph or list as one block", () => {
+    expect(textsOf("<div>ESS241H1</div><div>and ESS262H1</div>")).toEqual(["ESS241H1 and ESS262H1"]);
+  });
+});
+
+describe("tables", () => {
+  const cell = (body: string) => `<td style="width: 8%;">${body}</td>`;
+  const row = (level: string, body: string) => `<tr>${cell(`${level}-level`)}${cell(body)}</tr>`;
+
+  // SCCER1010 sets its codes straight into the cells.
+  const plain =
+    "<p>2. At least 0.5 credit at the B-level, from the list of electives in Table 1 below.</p>" +
+    "<p>3. At least 0.5 credit at the C- or D-level from the list of electives in Table 1 below.</p>" +
+    "<p><strong>Table 1<br /></strong></p><table><tbody>" +
+    row("B", `${link("AFSB51H3")}, ${link("ANTB05H3")}, or ${link("SOCB60H3")}`) +
+    row("C", `${link("AFSC70H3")}/${link("HISC70H3")}, (ANTC89H3), SC10H3, POLC96H, or ${link("WSTC13H3")}`) +
+    row("D", `${link("GASD02H3")} or ${link("SOCD55H3")}`) +
+    "</tbody></table>";
+
+  // SCCER1050 wraps them in paragraphs and ends its last rule with a note.
+  const wrapped =
+    `<p>1. ${link("ESTB03H3")}<br />` +
+    "2. At least 0.5 credit at the A- or B-level, from the list of electives in Table 1 below<br />" +
+    "3. At least 1.0 credit at the C- or D-level from the list of electives in Table 1 below<br /><br />" +
+    "<strong>Note:</strong> Courses for which students have selected the CR/NCR option, cannot be used.</p><table>" +
+    row("A", `<p>${link("EESA07H3")}, ${link("GGRA03H3")}</p>`) +
+    row("B", `<p>${link("ESTB01H3")}, (MDSB05H3)/${link("MDSB32H3")}</p>`) +
+    row("C", `<p>${link("ESTC34H3")}, ${link("ESTC35H3")}</p>`) +
+    row("D", `<p>${link("ESTD19H3")}</p>`) +
+    "</table>";
+
+  it("counts the listed electives toward the clause that names the table", () => {
+    expect(statuses(plain, "AFSB51H3", "SOCD55H3")).toEqual({ "0.0": "met", "0.1": "met" });
+    expect(statuses(plain, "ANTB05H3", "POLC96H3")).toEqual({ "0.0": "met", "0.1": "met" });
+    expect(statuses(wrapped, "ESTB03H3", "ESTB01H3", "ESTC34H3", "ESTD19H3"))
+      .toEqual({ "0.0": "met", "0.1": "met", "0.2": "met" });
+  });
+
+  it("holds each clause to the levels it asks for", () => {
+    expect(statuses(plain, "AFSB51H3", "SOCB60H3")).toMatchObject({ "0.0": "met" });
+    expect(statuses(plain, "AFSB51H3", "SOCB60H3")["0.1"]).not.toBe("met");
+    expect(statuses(wrapped, "ESTB03H3", "EESA07H3", "ESTB01H3", "ESTC34H3"))
+      .toEqual({ "0.0": "met", "0.1": "met", "0.2": "partial" });
+  });
+
+  it("shows the rows as reference lists instead of requiring every elective", () => {
+    const rows = clausesOf(wrapped).slice(3);
+    expect(rows.map((clause) => [clause.text.slice(0, 8), clause.advisory, clause.credits])).toEqual([
+      ["A-level:", true, null], ["B-level:", true, null], ["C-level:", true, null], ["D-level:", true, null],
+    ]);
+    // The code that cannot be read stays visible as an option.
+    expect(JSON.stringify(clausesOf(plain)[1]!.req)).toContain('"SC10H3"');
+  });
+
+  it("leaves a rule it cannot match to the table for the student to check", () => {
+    const rule = (text: string) => clausesOf(plain.replace(/^<p>.*?<\/p>/, `<p>2. ${text}</p>`))[0]!.req!.kind;
+    expect(rule("0.5 credit at the A-level from the list of electives in Table 1 below.")).toBe("text");
+    expect(rule("0.5 credit at the B-level from Table 1, with permission.")).toBe("text");
+    expect(rule("0.5 credit at the B-level from Table 2.")).toBe("text");
+  });
+
+  it("keeps the rows of a table that no clause points to as requirements", () => {
+    expect(clausesOf(`<table>${row("A", link("EESA07H3"))}</table>`)[0])
+      .toMatchObject({ text: "A-level: EESA07H3", advisory: false, courses: ["EESA07H3"] });
+  });
+});
