@@ -139,10 +139,12 @@ describe("old and new Mechanical Engineering curricula", () => {
     const list = "MIE438H1 MIE507H1";
     const before = run(subject, list);
     expect(before.metClauses).toBe(1);
-    const after = run(subject, list + " MIE458H1");
-    expect(after.metClauses).toBe(1);
-    for (const [key, row] of Object.entries(before.clauses)) {
-      if (row.status === "met") expect(after.clauses[key]!.status).toBe("met");
+    for (const extra of ["MIE458H1", "MIE402H1"]) {
+      const after = run(subject, list + " " + extra);
+      expect(after.metClauses).toBe(1);
+      for (const [key, row] of Object.entries(before.clauses)) {
+        if (row.status === "met") expect(after.clauses[key]!.status).toBe("met");
+      }
     }
   });
 

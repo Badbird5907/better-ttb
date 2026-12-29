@@ -7429,7 +7429,11 @@ function allocateCurricula(
       if (confirmed || claim.status === "met") met++;
       credits += confirmed && entry.cap !== null ? entry.cap : Math.min(entry.cap ?? Infinity, claim.earned);
     }
-    if (met > mostMet || (met === mostMet && credits > mostCredits)) {
+    // On an exact tie keep the curriculum row complete instead of
+    // moving its elective to a different list and leaving this row empty.
+    const completesPath = chosen.status === "met" && best?.get(curriculum)?.status !== "met";
+    if (met > mostMet || (met === mostMet &&
+        (credits > mostCredits || (credits === mostCredits && completesPath)))) {
       best = claims;
       mostMet = met;
       mostCredits = credits;
