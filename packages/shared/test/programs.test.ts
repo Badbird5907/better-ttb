@@ -98,6 +98,15 @@ describe("courseSubject / courseLevel", () => {
     expect(courseLevel("nope")).toBeNull();
     expect(courseLevel("CSCE01H3")).toBeNull();
   });
+
+  it("reads the fourth letter of a UTSC code as its level, not its subject", () => {
+    expect(["CSCA08H3", "CSCC24H3", "MGED50H3", "COPB50H3"].map(courseSubject)).toEqual([
+      "CSC",
+      "CSC",
+      "MGE",
+      "COP",
+    ]);
+  });
 });
 
 describe("parseProgramCode", () => {
@@ -241,15 +250,10 @@ describe("parseCompletionRequirements", () => {
     expect(clause.advisory).toBe(false);
   });
 
-  it("treats 'including' as a subset rather than an additional requirement", () => {
+  it("keeps the running total and its level minimum together for review", () => {
     const clause = clausesOf(parseCompletionRequirements(PHILOSOPHY_MINOR))[1]!;
-    // "to a total of 4.0 credits, including 1.0 credit at the 300+ level"
-    expect(clause.credits).toBe(4);
-    const req = clause.req as Extract<ProgramReq, { kind: "allOf" }>;
-    expect(req.kind).toBe("allOf");
-    expect(req.items).toContainEqual(
-      expect.objectContaining({ kind: "pool", credits: 1, minLevel: 300 }),
-    );
+    expect(clause.credits).toBeNull();
+    expect(clause.req).toEqual({ kind: "text", text: clause.text });
   });
 
   it("strips zero-width spaces from clause text", () => {
@@ -277,6 +281,7 @@ describe("parseCompletionRequirements", () => {
     ).toEqual([
       ["First year", 2.5],
       ["Second year", 2.5],
+      ["Program minimums", null],
     ]);
   });
 
@@ -418,13 +423,11 @@ describe("parseCompletionRequirements", () => {
   });
 
   it("reports full confidence when every clause is structured", () => {
-    expect(parseCompletionRequirements(PHILOSOPHY_MINOR).confidence).toBe(
-      "full",
-    );
     expect(parseCompletionRequirements(GROUPED_CHOICE).confidence).toBe("full");
   });
 
   it("reports partial confidence when some clauses stay as text", () => {
+    expect(parseCompletionRequirements(PHILOSOPHY_MINOR).confidence).toBe("partial");
     const completion = parseCompletionRequirements(
       `<p>1. ${link("PHL200Y1")}</p> <p>2. 1.0 credit arranged with the graduate coordinator</p>`,
     );
@@ -455,7 +458,10 @@ describe("notes inside a clause", () => {
     expect(only("<p>1. MAT133Y1 (70%)/ MAT137Y1</p>").req).toEqual({
       kind: "oneOf",
       items: [
-        { kind: "course", code: "MAT133Y1" },
+        {
+          kind: "allOf",
+          items: [{ kind: "course", code: "MAT133Y1" }, { kind: "text", text: "70%" }],
+        },
         { kind: "course", code: "MAT137Y1" },
       ],
     });
@@ -548,8 +554,10 @@ describe("evaluateProgram", () => {
     const first = progress.clauses[programClauseKey(0, 0)]!;
     const second = progress.clauses[programClauseKey(0, 1)]!;
     expect(first.matchedCourses).toEqual(["PHL200Y1"]);
-    expect(second.matchedCourses).not.toContain("PHL200Y1");
-    expect(progress.earnedCredits).toBe(1.5);
+    // "Additional philosophy courses" names no subject code to match against.
+    expect(second.matchedCourses).toEqual([]);
+    expect(second.status).toBe("unknown");
+    expect(progress.earnedCredits).toBe(1);
   });
 
   it("caps a clause's contribution at its stated credits", () => {
@@ -572,7 +580,7 @@ describe("evaluateProgram", () => {
   it("clamps percent to 100", () => {
     const progress = evaluateProgram(
       programFrom(
-        `<p>(1.0 credit)</p> <p>1. 4.0 credits from the following: ${link("PHL200Y1")}${OR}${link("PHL210Y1")}</p>`,
+        `<p>(1.0 credit)</p> <p>1. 2.0 credits from the following: ${link("PHL200Y1")}${OR}${link("PHL210Y1")}</p>`,
       ),
       completedSet("PHL200Y1", "PHL210Y1"),
       new Set(),
@@ -1029,14 +1037,14 @@ describe("calendar credit groups", () => {
     const run = (...codes: string[]) =>
       evaluateProgram(program, completedSet(...codes), new Set());
     expect(run("BIO100Y1", "BIO301H1", "CHM425H1")).toMatchObject({
-      metClauses: 3,
-      totalClauses: 3,
+      metClauses: 4,
+      totalClauses: 4,
       earnedCredits: 2,
     });
     expect(run("BIO100Y1", "BIO333H1", "PHL425H1").earnedCredits).toBe(1);
   });
 
-  it("does not turn approved alternatives or a punctuated program total into extra requirements", () => {
+  it("checks a punctuated minimum without charging extra for it or an approved alternative", () => {
     const program = programFrom(
       "<p>(0.5 credits, including 0.5 credit at the 300+ level).</p>" +
         "<p>Year 2 and Higher Years: 0.5 credit with an emphasis on writing: " +
@@ -1045,8 +1053,8 @@ describe("calendar credit groups", () => {
     const run = (...codes: string[]) =>
       evaluateProgram(program, completedSet(...codes), new Set());
     expect(run("WRR300H1")).toMatchObject({
-      totalClauses: 1,
-      metClauses: 1,
+      totalClauses: 2,
+      metClauses: 2,
       earnedCredits: 0.5,
     });
     expect(run("BIO300H1").earnedCredits).toBe(0);
@@ -1079,7 +1087,7 @@ describe("calendar credit groups", () => {
       new Set(),
     );
     expect(result).toMatchObject({
-      totalClauses: 2,
+      totalClauses: 3,
       totalCredits: 2.5,
       earnedCredits: 0.5,
     });
@@ -1252,7 +1260,7 @@ describe("current calendar requirements and reference lists", () => {
     expect(clausesOf(program.completion!)[4]).toMatchObject({ advisory: true, req: null });
   });
 
-  it("unions repeated group headings and keeps qualified references out of unrestricted choices", () => {
+  it("unions repeated group headings and keeps the level minimum of a group reference", () => {
     const clauses = clausesOf(parseCompletionRequirements(
       "<p>1. 1.0 credit from: Group A</p>" +
       "<p>2. 2.0 credits from Group B (including at least 1.0 credit at the 300+ level)</p>" +
@@ -1262,7 +1270,8 @@ describe("current calendar requirements and reference lists", () => {
     ));
     expect(clauses[0]!.courses).toEqual(["ANT210H1", "ANT215H1", "CHM317H1"]);
     expect(evaluateRequirement(clauses[0]!.req!, ["ANT210H1", "CHM317H1"])).toBe("met");
-    expect(clauses[1]!.courses).toEqual([]);
+    expect(clauses[1]!.req).toMatchObject({ credits: 2, minimums: [{ level: 300, credits: 1 }] });
+    expect(clauses[1]!.courses).toEqual(["ANT320H1", "ANT321H1"]);
     expect(clauses.slice(2).every((c) => c.advisory)).toBe(true);
   });
 

@@ -13,7 +13,7 @@ export type {
   TimetableConflict,
 } from "./types";
 export { detectConflicts, meetingsConflict } from "./conflicts";
-export { generate } from "./engine";
+export { generate, unavoidableClashes } from "./engine";
 export { walkMinutes, minutesToMillis } from "./time";
 
 export const DEFAULT_RULES = [

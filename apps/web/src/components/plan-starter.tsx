@@ -24,6 +24,7 @@ import { createPlan, usePlanStore, type PinnedCourse } from "@/stores/plan";
 import { useTermStore } from "@/stores/term";
 
 export type PlanSource = "acorn" | "curriculum";
+export type SetupMethod = PlanSource | "blank";
 const METHODS = [
   { id: "blank", label: "Start from scratch", Icon: CalendarPlus },
   { id: "acorn", label: "Import my timetable", Icon: FileUp },
@@ -33,16 +34,17 @@ export const selectClass = "h-10 w-full min-w-0 rounded-md border border-input b
 const TERMS = { F: "Fall", S: "Winter", Y: "Full year" };
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-export function PlanStarter({
-  program,
-  source,
-  onFinish,
-}: {
+type PlanStarterProps = {
   program: DegreeProgram | null;
-  source?: PlanSource;
-  onFinish: (created: boolean) => void;
-}) {
-  const [mode, setMode] = React.useState<PlanSource | "blank">(source ?? "blank");
+  onFinish: (created: boolean, year: number | undefined) => void;
+} & (
+  | { source: PlanSource }
+  | { source?: never; method: SetupMethod; onMethodChange: (method: SetupMethod) => void }
+);
+
+export function PlanStarter(props: PlanStarterProps) {
+  const { program, source, onFinish } = props;
+  const mode = props.source ?? props.method;
   const write = useSetupWrite();
   const savedYear = useTermStore((state) => state.engineeringYear);
   const years = program && isEngineeringProgram(program.id) ? curriculumYears(program) : [];
@@ -52,7 +54,7 @@ export function PlanStarter({
 
   function finish(created: boolean) {
     if (year) write(() => useTermStore.getState().setEngineeringYear(year));
-    onFinish(created);
+    onFinish(created, year);
   }
 
   return (
@@ -70,7 +72,7 @@ export function PlanStarter({
           <legend className="sr-only">How would you like to start?</legend>
           {METHODS.map(({ id, label, Icon }) => (id !== "curriculum" || year) && (
             <label key={id} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring sm:justify-center">
-              <input type="radio" className="sr-only" name="method" value={id} checked={mode === id} onChange={() => setMode(id)} />
+              <input type="radio" className="sr-only" name="method" value={id} checked={mode === id} onChange={() => props.onMethodChange(id)} />
               <Icon aria-hidden className="size-4 shrink-0" /> {label}
             </label>
           ))}

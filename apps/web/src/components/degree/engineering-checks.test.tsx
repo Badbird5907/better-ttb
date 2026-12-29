@@ -22,10 +22,38 @@ vi.hoisted(() => {
   });
 });
 
+const catalog: ProgramCatalog = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "../../../public/programs/engineering.json"), "utf8"),
+);
+
+it.each([
+  ["AEMINGLOB", "at least 1.0 FCE must come from List A", "APS420H1"],
+  ["AEMINMUSP", "This requires approval by the Minor Director", "DMU313H1"],
+])("%s shows the elective instructions once alongside the options", async (id, instruction, option) => {
+  const program = catalog.programs.find((p) => p.id === id)!;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await React.act(() => root.render(
+      <TooltipProvider>
+        <ProgramCard program={program} defaultExpanded graph={null} onOpenCourse={() => {}} />
+      </TooltipProvider>,
+    ));
+    const rows = Array.from(host.querySelectorAll("li"));
+    const row = rows.find((li) => li.textContent.includes(instruction))!;
+    expect(host.textContent.split(instruction)).toHaveLength(2);
+    expect(row.textContent).toContain(option);
+    const toggle = row.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')!;
+    await React.act(() => toggle.click());
+    expect(toggle.textContent).toContain(instruction);
+  } finally {
+    await React.act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the checked Engineering requirement through sync, insertion and reordering", async () => {
-  const catalog: ProgramCatalog = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, "../../../public/programs/engineering.json"), "utf8"),
-  );
   const id = "AECERCYSE";
   const original = catalog.programs.find((p) => p.id === id)!;
   const updated = structuredClone(original);

@@ -28,6 +28,14 @@ function manual(id: string) {
     .join("\n");
 }
 
+/** Every counted row that isn't one plain course, whether or not its courses can be checked. */
+function rules(id: string) {
+  return clauses(id)
+    .filter((c) => c.req && c.req.kind !== "course" && !c.advisory)
+    .map((c) => c.text)
+    .join("\n");
+}
+
 function progress(id: string, ...courses: string[]) {
   return evaluateProgram(
     program(id),
@@ -87,7 +95,9 @@ describe("2026–27 Engineering calendar", () => {
       expect(p.completion?.sections.length).toBeGreaterThan(0);
       for (const c of clauses(p.id)) {
         expect(c.text).not.toMatch(/<\/?\w|&(?:amp|nbsp);|^notes?:$/i);
-        expect(c.courses.every((code) => p.courseCodes.includes(code))).toBe(true);
+        // One page asks for "a half-year thesis" and names only the full-year one.
+        const unnamed = p.id === "AEESCBASER" ? ["ESC499H1"] : [];
+        expect(c.courses.filter((code) => ![...p.courseCodes, ...unnamed].includes(code))).toEqual([]);
       }
     }
     expect(counts).toEqual({ engineering: 10, major: 9, minor: 11, certificate: 17 });
@@ -119,13 +129,16 @@ describe("2026–27 Engineering calendar", () => {
     "keeps %s depth, approval and capstone conditions distinct from the sample plan",
     (id, design, group) => {
       expect(required(id)).toEqual(expect.arrayContaining([design, "ECE472H1"]));
-      expect(manual(id)).toContain(
+      expect(rules(id)).toContain(
         `two additional courses from Group ${group} and two additional courses from Group B`,
       );
-      expect(manual(id)).toMatch(/APS490Y1.*Biomedical Engineering minor/);
+      expect(rules(id)).toMatch(/APS490Y1.*Biomedical Engineering minor/);
       expect(manual(id)).toContain("600 hours");
       expect(program(id).courseCodes).toContain("ECE344H1");
-      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1").metClauses).toBe(0);
+      // Only the capstone is complete. Both kernels count toward other requirements.
+      expect(progress(id, "ECE344H1", "ECE314H1", "ECE496Y1")).toMatchObject({
+        metClauses: 1, earnedCredits: 2,
+      });
       expect(progress(id, "ECE191H1", "ECE201H1").earnedCredits).toBe(0.3);
     },
   );
@@ -140,19 +153,25 @@ describe("2026–27 Engineering calendar", () => {
       expect(progress(p.id, "ESC301H1").earnedCredits).toBe(0.25);
     }
     expect(progress("AEESCBASEZ", "ESC499Y1").earnedCredits).toBe(1);
-    expect(manual("AEESCBASEF")).toMatch(/half-year thesis.*additional 0.5 credit/);
-    expect(manual("AEESCBASEL")).toContain("2.0 credits of Technical Electives");
-    expect(progress("AEESCBASEL", "ECE352H1", "ECE419H1").earnedCredits).toBe(0.5);
+    expect(rules("AEESCBASEF")).toMatch(/half-year thesis.*additional 0.5 credit/);
+    expect(rules("AEESCBASEL")).toContain("2.0 credits of Technical Electives");
+    // One of the pair is required. Both are listed technical electives, so the other counts there.
+    const pair = progress("AEESCBASEL", "ECE352H1", "ECE419H1").clauses;
+    expect(pair["2.4"]).toMatchObject({ matchedCourses: ["ECE352H1"], earnedCredits: 0.5 });
+    expect(pair["2.5"]).toMatchObject({ matchedCourses: ["ECE419H1"], status: "partial" });
   });
 
   it("distinguishes year-labelled electives and choices spanning multiple tables", () => {
     expect(required("AEESCBASEJ")).toContain("ESC470H1");
-    expect(progress("AEESCBASEJ", "AER507H1", "CHE333H1").earnedCredits).toBe(0);
-    expect(manual("AEESCBASEJ")).toContain("in place of CIV401H1");
-    expect(progress("AEESCBASET", "MIE439H1", "BME530H1").earnedCredits).toBe(0.5);
-    expect(progress("AEMMSBASC", "MSE401H1", "MSE543H1").earnedCredits).toBe(0.5);
-    expect(progress("AEMMSBASC", "MSE343H1", "MSE491Y1").metClauses).toBe(0);
-    expect(manual("AECHEBASC")).toContain("4 Technical Electives and CHE499Y1");
+    expect(progress("AEESCBASEJ", "AER507H1", "CHE333H1").earnedCredits).toBe(1);
+    expect(rules("AEESCBASEJ")).toContain("in place of CIV401H1");
+    const biomechanics = progress("AEESCBASET", "MIE439H1", "BME530H1").clauses;
+    expect(biomechanics["2.0"]).toMatchObject({ matchedCourses: ["MIE439H1"], earnedCredits: 0.5 });
+    const materials = progress("AEMMSBASC", "MSE401H1", "MSE543H1").clauses;
+    expect(materials["6.0"]).toMatchObject({ matchedCourses: ["MSE401H1"], earnedCredits: 0.5 });
+    // Two elective rows, and the full-year thesis covers "two at the 400 or 500 level".
+    expect(progress("AEMMSBASC", "MSE343H1", "MSE491Y1").metClauses).toBe(3);
+    expect(rules("AECHEBASC")).toContain("4 Technical Electives and CHE499Y1");
     expect(progress("AECHEBASC", "CHE499Y1", "APS330H1").metClauses).toBe(0);
     expect(manual("AEMECBASC")).toContain("5 Technical Electives");
     expect(required("AEMECBASC")).not.toContain("MIE422H1");
@@ -160,22 +179,20 @@ describe("2026–27 Engineering calendar", () => {
 
   it("preserves minor elective groups, exclusions, and cross-campus course codes", () => {
     expect(required("AEMINAIEN")).toEqual(["APS360H1"]);
-    expect(manual("AEMINAIEN")).toMatch(/Director's approval.*bring credit weight to 3.0/);
-    expect(manual("AEMINRAM")).toContain("at least two must be from the Advanced category");
+    expect(rules("AEMINAIEN")).toMatch(/Director's approval.*bring credit weight to 3.0/);
+    expect(rules("AEMINRAM")).toContain("Four (4) other electives");
     expect(
       clauses("AEMINENR").find((c) => c.text.startsWith("Advanced Courses"))?.courses,
     ).not.toContain("APS305H1");
     expect(required("AEMINGLOB")).toEqual(["GLB201H5", "GLBC01H3", "GLB401Y1"]);
-    expect(manual("AEMINGLOB")).toContain("at least 1.0 FCE must come from List A");
+    expect(rules("AEMINGLOB")).toContain("at least 1.0 FCE must come from List A");
     expect(program("AEMINGLOB").enrolmentRawHtml).toContain("2.7");
   });
 
-  it("accounts for every current course in all minor and certificate requirements or notes", () => {
+  it("accounts for every current and former course in all minor and certificate requirements or notes", () => {
     for (const p of catalog.programs.filter((p) => p.type === "minor" || p.type === "certificate")) {
       const described = new Set(clauses(p.id).flatMap((c) => c.courses));
-      const text = p.completion!.rawHtml.replace(/<[^>]*>/g, "");
-      const former = [...text.matchAll(/formerly\s+([A-Z]{3,4}\d{2,3}[HY]\d)/gi)].map((m) => m[1]);
-      expect(p.courseCodes.filter((code) => !described.has(code)), p.id).toEqual(former.sort());
+      expect(p.courseCodes.filter((code) => !described.has(code)), p.id).toEqual([]);
     }
   });
 
@@ -189,25 +206,27 @@ describe("2026–27 Engineering calendar", () => {
     });
     expect(progress(id, "MIE439H1", "BME530H1").earnedCredits).toBe(0.5);
     expect(progress(id, "BME530H1", "BME498Y1").earnedCredits).toBe(1.5);
-    const transferCheck = progress(id).clauses["0.0"]!.overrideKey;
-    const courses = { CHE353H1: null, BME331H1: null, BME440H1: null, MIE439H1: null };
-    expect(evaluateProgram(program(id), courses, new Set([transferCheck]))).toMatchObject({
+    expect(progress(id, "CHE353H1", "BME331H1", "BME440H1", "MIE439H1")).toMatchObject({
       metClauses: 4,
       totalClauses: 5,
       earnedCredits: 2,
     });
-    expect(manual(id)).toContain("BME205H1 can replace CHE353H1");
+    // Whether a transfer student may use BME205H1 instead still needs a check.
+    const transferCheck = progress(id).clauses["0.0"]!.overrideKey;
+    expect(progress(id, "BME205H1").metClauses).toBe(0);
+    expect(evaluateProgram(program(id), {}, new Set([transferCheck])).metClauses).toBe(1);
+    expect(rules(id)).toContain("BME205H1 can replace CHE353H1");
     expect(clauses(id).some((c) => c.text.includes("exception of students"))).toBe(true);
   });
 
   it("uses the Bioengineering half-credit choice independently of the project and top-up", () => {
     const id = "AEMINBIO";
-    expect(progress(id, "BME331H1", "BME412H1", "BME455H1", "CHE354H1")).toMatchObject({
-      metClauses: 1,
-      earnedCredits: 0.5,
-    });
-    expect(clauses(id)[2]).toMatchObject({ credits: 2, req: { kind: "text" } });
-    expect(manual(id)).toMatch(/BME498Y1.*Director's approval.*bring credit weight to 3.0/);
+    // One fills the choice. The themes list all four as electives, so the rest top up.
+    const { clauses: rows } = progress(id, "BME331H1", "BME412H1", "BME455H1", "CHE354H1");
+    expect(rows["0.1"]).toMatchObject({ status: "met", earnedCredits: 0.5 });
+    expect(rows["0.2"]).toMatchObject({ status: "partial", earnedCredits: 1.5 });
+    expect(clauses(id)[2]).toMatchObject({ credits: 2, req: { kind: "chooseCredits" } });
+    expect(rules(id)).toMatch(/BME498Y1.*Director's approval.*bring credit weight to 3.0/);
     expect(clauses(id).some((c) => /BME412H1.*not offered/.test(c.text))).toBe(true);
   });
 
@@ -226,16 +245,18 @@ describe("2026–27 Engineering calendar", () => {
 
   it("keeps cohort and term exceptions with the requirements they modify", () => {
     expect(required("AEMECBASC")).not.toContain("MIE491Y1");
-    expect(progress("AEMECBASC", "MIE491Y1").earnedCredits).toBe(0);
+    expect(progress("AEMECBASC", "MIE491Y1")).toMatchObject({ metClauses: 0, earnedCredits: 1 });
     expect(manual("AEMECBASC")).toMatch(/2025-2026: MIE491Y1.*Bioengineering.*MIE439H1, MIE458H1/);
     const old = clauses("AEMECBASC").find((c) => c.text.startsWith("Old curriculum only"));
     expect(old?.advisory).toBe(true);
-    expect(manual("AEESCBASEJ")).toMatch(/CIV401H1: .*CIV301H1.*in place of CIV401H1/);
-    expect(manual("AEESCBASER")).toMatch(/CHE374H1: .*prior to Fall 2025/);
-    expect(progress("AEESCBASEJ", "CIV401H1").metClauses).toBe(0);
-    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(0);
-    expect(manual("AEESCBASER")).toMatch(/Two \(2\) ECE Electives.*BME498Y1.*only one/);
-    expect(manual("AEESCBASEP")).toMatch(/Group A Electives.*Winter Session.*Fall Session.*5\.75/);
+    expect(rules("AEESCBASEJ")).toMatch(/CIV401H1: .*CIV301H1.*in place of CIV401H1/);
+    expect(rules("AEESCBASER")).toMatch(/CHE374H1: .*prior to Fall 2025/);
+    expect(progress("AEESCBASEJ", "CIV401H1").metClauses).toBe(1);
+    expect(progress("AEESCBASEJ", "CIV301H1").metClauses).toBe(0);
+    expect(progress("AEESCBASER", "CHE374H1").metClauses).toBe(1);
+    expect(manual("AEESCBASER")).toContain("prior to Fall 2025");
+    expect(rules("AEESCBASER")).toMatch(/Two \(2\) ECE Electives.*BME498Y1.*only one/);
+    expect(rules("AEESCBASEP")).toMatch(/Group A Electives.*Winter Session.*Fall Session.*5\.75/);
   });
 
   it("retains program-specific CS and HSS minimums as checkable requirements", () => {
@@ -250,8 +271,8 @@ describe("2026–27 Engineering calendar", () => {
     expect(required("AECERPHEN")).toEqual(["APS470H1"]);
     expect(progress("AECERPHEN", "HST209H1", "HST211H1").earnedCredits).toBe(0.5);
     expect(progress("AECERBUS", "CHE249H1", "ECE472H1", "JRE300H1", "JRE410H1").earnedCredits).toBe(1.5);
-    expect(manual("AECERJEDI")).toContain("at least one course must be FASE affiliated");
-    expect(manual("AECERCYSE")).toContain("approval of Director");
+    expect(rules("AECERJEDI")).toContain("at least one course must be FASE affiliated");
+    expect(rules("AECERCYSE")).toContain("approval of Director");
     expect(required("AECERCYSE")).toEqual(["ECE381H1"]);
   });
 });

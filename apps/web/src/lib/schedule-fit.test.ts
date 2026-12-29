@@ -1,3 +1,4 @@
+import { generate } from "@better-ttb/generator";
 import {
   FALL_2026,
   WINTER_2027,
@@ -92,9 +93,69 @@ describe("createScheduleFitFilter", () => {
   it("backtracks when individually free sections clash with each other", () => {
     const other = section("LEC0201", meeting(9));
     const clash = section("PRA0201", meeting(10));
-    expect(fits(course(lecture, tutorial, clash))).toBe(false);
     expect(fits(course(lecture, other, tutorial, clash))).toBe(true);
-    expect(fits(course(lecture, tutorial, section("PRA0301", meeting(11))))).toBe(false);
+    // The lecture that avoids the clash is closed, so nothing is left to choose.
+    const closed = { ...other, openLimitInd: "C" };
+    expect(fits(course(lecture, closed, tutorial, clash))).toBe(false);
+    expect(fits(course(lecture, closed, tutorial, clash, practical))).toBe(true);
+  });
+
+  it("lists a course whose official sections always overlap, like the generator does", () => {
+    // MIE410H1 F: the only practical and the only tutorial are both Monday 13:00, weeks 2 and 4.
+    const monday = meeting(13, FALL_2026, "SECOND_AND_FOURTH_WEEK");
+    const mie410 = course(lecture, section("PRA0101", monday), section("TUT0101", monday));
+    expect(generate([{ course: mie410 }], { rules: [] }).candidates).toHaveLength(1);
+    expect([...createScheduleFitFinder([])(mie410)]).toHaveLength(1);
+
+    // ESC301H1 Y: every tutorial shares a winter hour with the lecture.
+    const wednesday = meeting(17, WINTER_2027);
+    const esc301: Course = {
+      ...course(
+        section("LEC0101", meeting(17), wednesday),
+        section("TUT0101", meeting(10), wednesday),
+        section("TUT0102", meeting(12), wednesday),
+      ),
+      sectionCode: "Y",
+    };
+    expect([...createScheduleFitFinder([])(esc301)]).toHaveLength(2);
+
+    // Another course in that hour still rules it out.
+    const busy = selected(section("LEC0101", wednesday), "S");
+    expect(createScheduleFitFilter([busy])(esc301)).toBe(false);
+  });
+
+  it("allows no more overlap than the course needs", () => {
+    // As at CHM110H5 F, each tutorial meets at the same time as its own practical. Only
+    // the first pair also leaves the lecture free.
+    const pair = (number: string, hour: number) =>
+      [section(`TUT${number}`, meeting(hour)), section(`PRA${number}`, meeting(hour))].map(
+        (entry, index): Section => ({
+          ...entry,
+          linkedMeetingSections: [
+            { teachMethod: index ? "TUT" : "PRA", sectionNumber: number, type: null },
+          ],
+        }),
+      );
+    const find = createScheduleFitFinder([]);
+    expect(
+      [...find(course(lecture, ...pair("0101", 11), ...pair("0102", 10)))].map((option) =>
+        option.map(({ name }) => name).sort(),
+      ),
+    ).toEqual([["LEC0101", "PRA0101", "TUT0101"]]);
+
+    // The only practical always takes the second lecture hour. TUT0101 would take the first.
+    const long = section("LEC0101", meeting(10), meeting(11));
+    const offering = course(
+      long,
+      section("TUT0101", meeting(10)),
+      section("TUT0201", meeting(13)),
+      section("PRA0101", meeting(11)),
+    );
+    const options = [...find(offering)];
+    expect(options.map((option) => option.map(({ name }) => name).sort())).toEqual([
+      ["LEC0101", "PRA0101", "TUT0201"],
+    ]);
+    expect(generate([{ course: offering }], { rules: [] }).candidates).toHaveLength(options.length);
   });
 
   it("can abandon an initially free lecture when no tutorial and practical pair works", () => {

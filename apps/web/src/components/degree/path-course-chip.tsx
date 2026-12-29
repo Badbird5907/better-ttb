@@ -1,9 +1,11 @@
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
 import { useInProgressCourseSet } from "@/lib/degree/in-progress";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
-import { courseStatus, type ReqStatus } from "@/lib/requisites/satisfies";
+import type { EligibilityStatus } from "@/lib/requisites/eligibility-types";
+import { courseStatus } from "@/lib/requisites/satisfies";
 import { preferredOffering } from "@/lib/requisites/use-graph";
 import { cn } from "@/lib/utils";
 import {
@@ -18,7 +20,7 @@ import {
 
 /**
  * Emerald "satisfied" palette, kept consistent with SATISFIED_COURSE_CLASSES in
- * components/course/requisite-view.tsx.
+ * components/course/requisite-tree.tsx.
  */
 export const SATISFIED_CHIP_CLASSES =
   "border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300";
@@ -49,10 +51,10 @@ export interface PathCourseChipProps {
   expandable?: boolean | undefined;
   expanded?: boolean | undefined;
   onToggleExpanded?: (() => void) | undefined;
-  /** Short trailing note, e.g. "ready after this". */
+  /** Recorded grade or term and the result of this check. */
   annotation?: string | undefined;
-  /** Override the computed status (used by the "After" zone). */
-  status?: ReqStatus | undefined;
+  /** A pin only earns the on-track tint when its timing satisfies this rule. */
+  eligibility?: EligibilityStatus | undefined;
   className?: string | undefined;
 }
 
@@ -72,10 +74,10 @@ export function PathCourseChip({
   expanded = false,
   onToggleExpanded,
   annotation,
-  status,
+  eligibility,
   className,
 }: PathCourseChipProps): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const setCourse = useCompletedCoursesStore((state) => state.setCourse);
   const removeCourse = useCompletedCoursesStore((state) => state.removeCourse);
   // Read rather than threaded as a prop: the chip is rendered from four
@@ -86,7 +88,7 @@ export function PathCourseChip({
   const normalizedCode = code.trim().toUpperCase();
   const graphNode = graph?.nodes.get(normalizedCode) ?? null;
   const inCatalog = graphNode?.inCatalog ?? false;
-  const resolved = status ?? courseStatus(normalizedCode, minGrade, completed);
+  const resolved = eligibility ?? courseStatus(normalizedCode, minGrade, completed);
   const isCompleted = Object.prototype.hasOwnProperty.call(
     completed,
     normalizedCode,
@@ -107,11 +109,9 @@ export function PathCourseChip({
   const tone =
     resolved === "met"
       ? SATISFIED_CHIP_CLASSES
-      : // "unknown" means completed-but-grade-unverified, so it outranks the
-        // in-progress tint too.
-        resolved === "unknown"
+      : resolved === "unknown" || resolved === "review" || resolved === "grade-pending"
         ? UNKNOWN_CHIP_CLASSES
-        : isInProgress
+        : resolved === "on-track" || (!eligibility && isInProgress)
           ? IN_PROGRESS_CHIP_CLASSES
           : inCatalog
             ? NEUTRAL_CHIP_CLASSES
@@ -151,6 +151,7 @@ export function PathCourseChip({
     <span
       className={cn(
         "group/chip inline-flex max-w-full items-center gap-1 rounded-full border py-0.5 pr-2 pl-1 text-xs transition-colors",
+        annotation && "flex-wrap",
         tone,
         className,
       )}
@@ -228,7 +229,7 @@ export function PathCourseChip({
       )}
 
       {annotation !== undefined && (
-        <span className="shrink-0 rounded-full bg-current/10 px-1.5 text-[10px] font-medium tracking-wide opacity-90">
+        <span className="max-w-full rounded-full bg-current/10 px-1.5 text-[10px] font-medium tracking-wide opacity-90">
           {annotation}
         </span>
       )}

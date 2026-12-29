@@ -2,6 +2,8 @@ import * as React from "react";
 
 import { workspaceStorage } from "@/lib/demo/mode";
 
+export type SetupSource = "first_visit" | "more_menu";
+
 const DISMISSED_KEY = "better-ttb:faculty-setup:v1";
 const FirstVisitDialog = React.lazy(() => import("./first-visit-dialog"));
 
@@ -22,20 +24,20 @@ export function FirstVisit({ children, onPlanCreated }: {
   children?: React.ReactNode;
   onPlanCreated?: () => void;
 }) {
-  const [open, setOpen] = React.useState<boolean | null>(null);
+  const [source, setSource] = React.useState<SetupSource | "closed" | null>(null);
   const [warning, setWarning] = React.useState(false);
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
 
   function reopen(trigger: HTMLElement | null) {
     returnFocusRef.current = trigger;
-    setOpen(true);
+    setSource("more_menu");
   }
 
   React.useEffect(() => {
     try {
-      setOpen(workspaceStorage().getItem(DISMISSED_KEY) !== "1");
+      setSource(workspaceStorage().getItem(DISMISSED_KEY) === "1" ? "closed" : "first_visit");
     } catch {
-      setOpen(true);
+      setSource("first_visit");
     }
   }, []);
 
@@ -51,7 +53,7 @@ export function FirstVisit({ children, onPlanCreated }: {
   };
 
   function dismiss(created = false) {
-    setOpen(false);
+    setSource("closed");
     try {
       workspaceStorage().setItem(DISMISSED_KEY, "1");
     } catch {
@@ -61,12 +63,12 @@ export function FirstVisit({ children, onPlanCreated }: {
   }
 
   return (
-    <Setup.Provider value={{ pending: open !== false, reopen }}>
+    <Setup.Provider value={{ pending: source !== "closed", reopen }}>
       <SetupWrite.Provider value={write}>
         {children}
-        {open && (
+        {source && source !== "closed" && (
           <React.Suspense fallback={null}>
-            <FirstVisitDialog onDismiss={dismiss} returnFocusRef={returnFocusRef} />
+            <FirstVisitDialog source={source} onDismiss={dismiss} returnFocusRef={returnFocusRef} />
           </React.Suspense>
         )}
       </SetupWrite.Provider>

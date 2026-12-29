@@ -13,7 +13,8 @@ import {
   calendarLabel,
   CURRENT_CALENDAR,
   isEngineeringProgram,
-  programInYear,
+  programEdition,
+  programKey,
   programYear,
   type CalendarYear,
 } from "@/lib/degree/calendar";
@@ -21,6 +22,7 @@ import { loadProgramCatalog } from "@/lib/degree/use-programs";
 import { CalendarSelect, DegreeExplorerLink } from "./calendar-select";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import {
+  engineeringCategory,
   engineeringCourseWeight,
   pendingInProgressCodes,
   projectProgramProgress,
@@ -30,9 +32,9 @@ import {
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { NO_OVERRIDES, useDegreePlanStore } from "@/stores/degree";
-import { creditWeightsFromCompleted } from "@/components/completed-courses/utils";
+import { creditWeightsFromCompleted, useCreditWeights } from "@/components/completed-courses/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { formatCredits, ProgramTypeBadge, ProgressBar } from "./program-meta";
@@ -51,7 +53,8 @@ export function programCardDomId(programId: string): string {
 
 /** Resolve course weights once for both completed and pinned courses. */
 function useProgramInputs(program: DegreeProgram, graph: RequisiteGraph | null) {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
+  const published = useCreditWeights();
   const overrides = useDegreePlanStore(
     (state) => state.manualOverrides[program.id] ?? NO_OVERRIDES,
   );
@@ -61,15 +64,12 @@ function useProgramInputs(program: DegreeProgram, graph: RequisiteGraph | null) 
   const weightFor = React.useMemo(
     () => isEngineeringProgram(program.id)
       ? engineeringCourseWeight(program, graph)
-      : undefined,
-    [program, graph],
+      : (code: string) => published?.get(code) ?? null,
+    [program, graph, published],
   );
   // Stored numbers are grades. Only pass credit weights to the evaluator.
   const creditWeights = React.useMemo(
-    () =>
-      weightFor
-        ? unionCreditWeights({}, Object.keys(completed), weightFor)
-        : creditWeightsFromCompleted(completed),
+    () => creditWeightsFromCompleted(completed, weightFor),
     [completed, weightFor],
   );
 
@@ -84,8 +84,8 @@ export function useProgramProgress(
   const { creditWeights, overrideSet } = useProgramInputs(program, graph);
 
   return React.useMemo(
-    () => evaluateProgram(program, creditWeights, overrideSet),
-    [program, creditWeights, overrideSet],
+    () => evaluateProgram(program, creditWeights, overrideSet, { engineeringCategory: engineeringCategory(graph) }),
+    [program, creditWeights, overrideSet, graph],
   );
 }
 
@@ -112,7 +112,9 @@ export function useProgramEvaluation(
   const inProgress = useInProgressCourseCodes();
 
   return React.useMemo(() => {
+    const options = { engineeringCategory: engineeringCategory(graph) };
     const progress = evaluateProgram(program, creditWeights, overrideSet, {
+      ...options,
       includeAssignments: true,
     });
     const pending = pendingInProgressCodes(creditWeights, inProgress);
@@ -123,6 +125,7 @@ export function useProgramEvaluation(
           program,
           unionCreditWeights(creditWeights, pending, weightFor),
           overrideSet,
+          options,
         );
 
     return {
@@ -130,7 +133,7 @@ export function useProgramEvaluation(
       progress,
       projection: projectProgramProgress(progress, projected),
     };
-  }, [program, creditWeights, overrideSet, inProgress, weightFor]);
+  }, [program, creditWeights, overrideSet, inProgress, weightFor, graph]);
 }
 
 function ProgramCalendar({ program }: { program: DegreeProgram }) {
@@ -144,11 +147,11 @@ function ProgramCalendar({ program }: { program: DegreeProgram }) {
     setError(null);
     try {
       const catalog = await loadProgramCatalog(next);
-      const id = programInYear(program.id, next);
-      if (catalog.programs.some((entry) => entry.id === id)) {
-        setYear(program.id, next);
+      const edition = programEdition(program, next, catalog.programs);
+      if (edition) {
+        setYear(program.id, next, edition.id);
       } else {
-        setError(`No entry for ${program.code} in ${calendarLabel(next)}. Your calendar is unchanged.`);
+        setError(`No entry for ${program.code ?? program.name} in ${calendarLabel(next)}. Your calendar is unchanged.`);
       }
     } catch {
       setError(`Couldn’t load ${calendarLabel(next)}. Select it again to retry.`);
@@ -215,7 +218,9 @@ export function ProgramCard({
   );
 
   // A saved check may belong to a previous version of the curriculum.
-  const overrideCount = Object.values(progress.clauses).filter((row) => row.manual).length;
+  const confirmation = progress.creditConfirmation;
+  const overrideCount = Object.values(progress.clauses).filter((row) => row.manual).length +
+    (confirmation?.confirmed ? 1 : 0);
 
   return (
     <article
@@ -308,7 +313,7 @@ export function ProgramCard({
           )}
         </div>
 
-        {!engineering && program.code && (
+        {!engineering && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <ProgramCalendar key={program.id} program={program} />
           </div>
@@ -332,23 +337,22 @@ export function ProgramCard({
           </div>
         ) : (
           <ProgramProgressSummary
-            earnedCredits={progress.earnedCredits}
-            totalCredits={progress.totalCredits}
-            percent={progress.percent}
+            earnedCredits={projection.earnedCredits}
+            totalCredits={projection.totalCredits}
+            percent={projection.percent}
             inProgressCredits={projection.inProgressCredits}
             projectedPercent={projection.projectedPercent}
             metClauses={progress.metClauses}
             totalClauses={progress.totalClauses}
-            // Nothing was recovered from the calendar text, so there is no
-            // requirement count or progress to report — only the raw text below.
-            parsed={completion?.confidence !== "none"}
+            // Manual progress remains visible even without an automatic match.
+            parsed={completion?.confidence !== "none" || progress.metClauses > 0}
           />
         )}
       </header>
 
       {expanded && (
         <div className="space-y-3 border-t p-3">
-          {!engineering && programYear(program.id) !== CURRENT_CALENDAR && (
+          {/\.pdf#/.test(program.url) && (
             <p className="text-xs text-muted-foreground">
               Requirements extracted from the{" "}
               <a href={program.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -375,7 +379,7 @@ export function ProgramCard({
             <p className="text-sm text-muted-foreground">
               {engineering
                 ? "The checklist is unavailable for this program."
-                : program.id === "biological-physics-specialist"
+                : programKey(program.id) === "biological-physics-specialist"
                   ? "Add your Biological Physics stream to see its requirements. Choose Biochemistry, Physiology, Advanced Physics or Immunology."
                   : "The calendar lists no completion requirements for this program."}
             </p>
@@ -412,6 +416,24 @@ export function ProgramCard({
                     onToggleOverride={handleToggleOverride}
                   />
                 </ReqProvider>
+              )}
+
+              {confirmation && progress.totalCredits !== null && (
+                <label className="flex items-start gap-2 rounded-md border p-2.5 text-xs leading-relaxed">
+                  <input
+                    type="checkbox"
+                    className="mt-1 shrink-0 accent-primary"
+                    checked={confirmation.confirmed}
+                    onChange={() => handleToggleOverride(confirmation.overrideKey)}
+                  />
+                  <span>
+                    I verified all {formatCredits(progress.totalCredits)} credits against the calendar.
+                    <span className="block text-muted-foreground">
+                      The checklist accounts for {formatCredits(confirmation.counted)} {confirmation.counted === 1 ? "credit" : "credits"}.
+                      This confirmation applies only to this program.
+                    </span>
+                  </span>
+                </label>
               )}
 
               <Separator />

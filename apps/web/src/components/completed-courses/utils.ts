@@ -1,4 +1,7 @@
+import { passedCourses } from "@/lib/passed-courses";
 import * as React from "react";
+
+import { courseCreditWeight } from "@better-ttb/shared";
 
 import { useCatalogStore } from "@/stores/catalog";
 
@@ -25,7 +28,7 @@ export function useCreditWeights(): Weights | undefined {
 }
 
 export function creditWeightForCode(code: string, weights?: Weights): number {
-  return weights?.get(code) ?? (/Y\d$/.test(code) ? 1 : 0.5);
+  return weights?.get(code) ?? courseCreditWeight(code) ?? 0.5;
 }
 
 export function totalCredits(codes: readonly string[], weights?: Weights): number {
@@ -38,15 +41,18 @@ export function totalCredits(codes: readonly string[], weights?: Weights): numbe
  *
  * The two maps are structurally identical (`Record<string, number | null>`)
  * but mean different things, so passing the store's map straight through makes
- * a course graded 78 count as 78 credits. Use the evaluator's default weights for Arts & Science.
+ * a course graded 78 count as 78 credits. `weightFor` gives the published weight,
+ * as many H courses are worth 0: work terms, or projects marked "0.0 credit".
+ * Without one, the evaluator uses the weight the code implies.
  */
 export function creditWeightsFromCompleted(
   courses: Readonly<Record<string, number | null>>,
+  weightFor?: (code: string) => number | null,
 ): Record<string, number | null> {
   const weights: Record<string, number | null> = {};
 
-  for (const code of Object.keys(courses)) {
-    weights[code] = null;
+  for (const code of Object.keys(passedCourses(courses))) {
+    weights[code] = weightFor?.(code) ?? null;
   }
 
   return weights;

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   enrolmentControlLineItems,
   enrolmentIndicatorDescription,
+  groupEnrolmentControls,
 } from "./enrolment";
 
 // ---------------------------------------------------------------------------
@@ -243,5 +244,45 @@ describe("enrolmentIndicatorDescription", () => {
   it("returns description for E code", () => {
     const result = enrolmentIndicatorDescription(indicators, "ARTSC", "E");
     expect(result).toBe("Enrolment in this course is restricted.");
+  });
+});
+
+describe("groupEnrolmentControls", () => {
+  const section = (name: string, enrolmentInd: string, ...programs: string[]) => ({
+    name,
+    enrolmentInd,
+    enrolmentControls: programs.map((program) =>
+      control(program === "*" ? {} : { subjectPost: { code: program, name: program } }),
+    ),
+  });
+
+  it("sorts sections and leaves out the ones open to everyone", () => {
+    expect(
+      groupEnrolmentControls([
+        section("TUT0201", "", "*"),
+        section("LEC5101", "P", "Math"),
+        section("LEC0101", "P", "Math"),
+        section("TUT0101", "", "Arts", "*"),
+      ]),
+    ).toEqual([
+      { code: "P", sectionNames: ["LEC0101", "LEC5101"], lineItems: ["All students in the Math"] },
+    ]);
+  });
+
+  it("separates sections whose rules differ, even with the same code", () => {
+    const groups = groupEnrolmentControls([
+      section("LEC0101", "R1", "Math"),
+      section("LEC0201", "R1", "Physics"),
+      section("LEC0301", "", "Engineering"),
+    ]);
+    expect(groups.map((group) => [group.code, group.sectionNames])).toEqual([
+      ["R1", ["LEC0101"]],
+      ["R1", ["LEC0201"]],
+      ["", ["LEC0301"]],
+    ]);
+  });
+
+  it("keeps coded sections that list no rules", () => {
+    expect(groupEnrolmentControls([section("LEC0101", "E")])).toHaveLength(1);
   });
 });

@@ -5,7 +5,7 @@ import * as React from "react";
 
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
+import { usePassedCourses } from "@/lib/use-passed-courses";
 import { PathCourseChip, SATISFIED_CHIP_CLASSES } from "./path-course-chip";
 import { formatCredits } from "./program-meta";
 
@@ -99,6 +99,9 @@ function toView(req: ProgramReq): ReqView | null {
     case "pool":
       return { kind: "leaf", req };
 
+    case "coverage":
+      return { kind: "text", text: tidyText(req.description) };
+
     case "text": {
       const text = tidyText(req.text);
       return text.length === 0 ? null : { kind: "text", text };
@@ -115,7 +118,9 @@ function toView(req: ProgramReq): ReqView | null {
         req,
         "credits",
         // The parser reads some credit counts as 0.
-        req.credits > 0 ? `${formatCredits(req.credits)} credits` : "Credits",
+        req.minCourses
+          ? `${req.minCourses} courses (${formatCredits(req.credits)} credits)`
+          : req.credits > 0 ? `${formatCredits(req.credits)} credits` : "Credits",
         req.from,
       );
   }
@@ -649,7 +654,7 @@ function CappedItems({
   items: readonly ReqView[];
   depth?: number;
 }): React.ReactElement {
-  const completed = useCompletedCoursesStore((state) => state.courses);
+  const completed = usePassedCourses();
   const [expanded, setExpanded] = React.useState(false);
 
   const isShown = (item: ReqView, index: number): boolean =>

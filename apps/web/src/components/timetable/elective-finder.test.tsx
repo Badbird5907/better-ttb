@@ -58,6 +58,12 @@ async function openFinder(courses: Course[]) {
   return document.querySelector<HTMLElement>('[role="dialog"]')!;
 }
 
+function compatibleSections(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll("select")).find(
+    (select) => select.getAttribute("aria-label") === "Compatible sections",
+  )!;
+}
+
 afterEach(async () => {
   await React.act(() => root.unmount());
   container.remove();
@@ -89,9 +95,7 @@ it("previews both faculties and saves the selected combination without changing 
   expect(dialog.textContent).toContain("HIS100H1");
   expect(dialog.textContent).toContain("MIE100H1");
   expect(dialog.textContent).not.toMatch(/BAD100H1|WIN100H1|APS100H1 title/);
-  const options = Array.from(dialog.querySelectorAll("select")).find(
-    (select) => select.getAttribute("aria-label") === "Compatible sections",
-  )!;
+  const options = compatibleSections(dialog);
   expect(Array.from(options.options, (o) => o.textContent)).toEqual([
     "LEC0201 + TUT0101", "LEC0301 + TUT0101",
   ]);
@@ -156,4 +160,28 @@ it("labels an asynchronous fall separately from a timed winter in the preview", 
   await React.act(() => winter!.click());
   expect(dialog.textContent).toContain("Mon 15:00–16:00");
   expect(dialog.textContent).not.toContain("Asynchronous");
+});
+
+it("tells sections with different topics apart in the picker", async () => {
+  // ENG378H1 F "Special Topics"
+  const topics = elective(
+    "ENG378H1",
+    { ...section("LEC0101", 9), subTitle: "Poetry of W.B. Yeats" },
+    { ...section("LEC0201", 9), subTitle: "Contemporary Dystopian Fiction" },
+  );
+  const dialog = await openFinder([topics]);
+  expect(Array.from(compatibleSections(dialog).options, (o) => o.textContent)).toEqual([
+    "LEC0101 · Poetry of W.B. Yeats",
+    "LEC0201 · Contemporary Dystopian Fiction",
+  ]);
+  expect(dialog.textContent).not.toContain("always overlap");
+});
+
+// MIE410H1 F: its only practical and only tutorial share an hour, and 17 students take both.
+it("offers an elective that overlaps itself in the official timetable, with a warning", async () => {
+  const dialog = await openFinder([
+    elective("MIE410H1", section("LEC0101", 9), section("PRA0101", 13), section("TUT0101", 13)),
+  ]);
+  expect(dialog.textContent).toContain("MIE410H1 title");
+  expect(dialog.textContent).toContain("sections of MIE410H1 always overlap each other");
 });

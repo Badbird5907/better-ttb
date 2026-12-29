@@ -3,21 +3,21 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import {
-  isBreadthCategory,
+  isBreadthAnswer,
+  type BreadthAnswer,
   type BreadthAssignments,
-  type BreadthCategory,
 } from "@/lib/degree/breadth";
 
 export const BREADTH_STORAGE_KEY = "better-ttb:breadth:v1";
 
 interface BreadthStore {
   /**
-   * Categories the student set for courses this year's timetable doesn't list,
-   * such as ones from another campus. 0 means the course has none.
+   * Categories the student set for courses this year's timetable doesn't list or
+   * can't settle, such as ones from another campus. 0 means the course has none.
    */
   assignments: BreadthAssignments;
   /** `null` forgets the answer. */
-  assign: (code: string, category: BreadthCategory | 0 | null) => void;
+  assign: (code: string, category: BreadthAnswer | null) => void;
 }
 
 export const useBreadthStore = create<BreadthStore>()(
@@ -48,7 +48,7 @@ export const useBreadthStore = create<BreadthStore>()(
 export function normalizeAssignments(value: unknown): BreadthAssignments {
   return Object.fromEntries(
     Object.entries(value && typeof value === "object" ? value : {}).filter(
-      ([, category]) => category === 0 || isBreadthCategory(category),
+      ([, answer]) => isBreadthAnswer(answer),
     ),
   );
 }
