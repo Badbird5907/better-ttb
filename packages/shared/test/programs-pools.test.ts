@@ -225,10 +225,10 @@ describe("credits stated without the word 'courses'", () => {
     expect(statusOf(text, "CSC108H5 CSC148H5 CSC207H5")).toBe("unmet");
   });
 
-  it("stay a manual check when the campus or department cannot be read (ERSPE2364)", () => {
+  it("reject unrelated subjects when the campus and departments are explicit (ERSPE2364)", () => {
     const text = "5.5 additional UTM BIO or JCB credits. At least 5.0 of these credits must be at the 300 level or above";
     expect(clauseOf(text)).toMatchObject({ advisory: false, credits: 5.5 });
-    expect(statusOf(text, "CSC301H5 CSC302H5")).toBe("unknown");
+    expect(statusOf(text, "CSC301H5 CSC302H5")).toBe("unmet");
   });
 
   it("do not turn a recommendation into a rule", () => {

@@ -708,8 +708,8 @@ describe("calendar wording, from the page to the result", () => {
       "<p><strong>5. 1.0 credit from the following:<br /></strong>" +
         "[one of the following: MGEA02H3, MGEA06H3, MGEB02H3, MGEB06H3, MGEC11H3, MGED11H3, MGED70H3]<br />" +
         "GGRB02H3 Geographic Thought: Critical Perspectives on Key Concepts in Human Geography</p>",
-      "MGEA02H3",
       "MGEA02H3 MGEB06H3",
+      "MGEA02H3 GGRB02H3",
     ],
     [
       "ASSPE1295 in 2020-21",
