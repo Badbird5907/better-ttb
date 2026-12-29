@@ -460,8 +460,9 @@ describe("a rule that names lists printed elsewhere", () => {
     const page = `1. 1.0 credit from the Core Group or Group A:
       2. 0.5 credit from the Core Group: CAR215H1 , CAR220H1 , CAR221H1
       Group A - Courses on Caribbean Studies: CRI493H1 , HIS221H1 , HIS222H1 , HIS291H1`;
-    expect(firstStatus(page, "CAR220H1 HIS221H1")).toBe("met");
-    expect(firstStatus(page, "CAR220H1 HIS101Y1")).not.toBe("met");
+    // The second row needs a Core course of its own.
+    expect(firstStatus(page, "CAR215H1 CAR220H1 HIS221H1")).toBe("met");
+    expect(firstStatus(page, "CAR215H1 CAR220H1 HIS101Y1")).not.toBe("met");
   });
 
   it("reads the options it gives before the lists (ASSPE1252, ASMAJ0797)", () => {

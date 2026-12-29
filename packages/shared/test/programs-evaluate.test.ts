@@ -339,9 +339,9 @@ describe("which clause a course counts towards", () => {
     expect(percent).toBe(100);
   });
 
-  it("gives the course to the first clause while nothing can replace it", () => {
+  it("keeps the capstone completed when another elective is added", () => {
     const { statuses } = evaluate(program(2.5, ...sustainability), "INS240Y1 ENV463H1");
-    expect(statuses).toEqual(["unmet", "met", "unmet"]);
+    expect(statuses).toEqual(["unmet", "partial", "met"]);
   });
 
   it("takes a course from an unfinished clause to finish another", () => {
@@ -917,9 +917,9 @@ describe("calendar wording, from the page to the result", () => {
     expect(electives("ENV463H1").matchedCourses).toEqual([]);
     expect(capstone("INS240Y1 MCS326H1 ENV463H1").status).toBe("met");
     expect(electives("INS240Y1 MCS326H1 ENV463H1").status).toBe("met");
-    // Finished electives keep the course.
-    expect(electives("INS240Y1 ENV463H1").status).toBe("met");
-    expect(capstone("INS240Y1 ENV463H1").status).toBe("unmet");
+    // Adding an elective must not reopen the capstone.
+    expect(electives("INS240Y1 ENV463H1").status).toBe("partial");
+    expect(capstone("INS240Y1 ENV463H1").status).toBe("met");
   });
 
   it("gives a named course to the clause that requires it (ASSPE1958)", () => {

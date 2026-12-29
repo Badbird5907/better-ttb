@@ -6426,11 +6426,10 @@ function judgeCoverage(
 ): ClauseStatus {
   switch (req.kind) {
     case "coverage": {
-      const { courses, ...pool } = req;
       const creditsIn = (codes: readonly string[]): number =>
         round2(
           codes
-            .filter((code) => courses?.includes(code) || poolAccepts(pool, code))
+            .filter((code) => countsFor(req, code))
             .reduce((sum, code) => sum + weightOf(code, completed), 0),
         );
       const credits = creditsIn(counted);
@@ -6570,6 +6569,29 @@ function openCreditsGained(changes: readonly (readonly [before: Claim, after: Cl
 }
 
 /**
+ * Estimate flexibility from the curriculum, independent of the transcript.
+ * Count courses named elsewhere that fit a pool. Use the target in half
+ * credits as a floor for large pools with few or no named options.
+ */
+function narrowestFirst(entries: readonly Entry[]): Entry[] {
+  const named = entries.map((entry) => reqCodes(entry.req));
+  const courses = new Set(named.flat());
+  const widths = new Map(entries.map((entry, index) => {
+    const options = new Set(named[index]);
+    if (!entry.explicit) {
+      for (const code of courses) {
+        if (!options.has(code) && matchingOption(entry.req, code)) options.add(code);
+      }
+    }
+    return [entry, Math.max(options.size, (entry.cap ?? 0) * 2)];
+  }));
+  return [...entries].sort((a, b) =>
+    Number(b.checkable) - Number(a.checkable) ||
+    widths.get(a)! - widths.get(b)! ||
+    (a.cap ?? Infinity) - (b.cap ?? Infinity));
+}
+
+/**
  * Decides which clause each completed course counts towards. Clauses are served
  * in the order given and each gets as much as it can. When a course it needs is
  * already taken, the clause holding it hands it over if another course would do
@@ -6577,8 +6599,8 @@ function openCreditsGained(changes: readonly (readonly [before: Claim, after: Cl
  * that stays open gives a course up without a replacement when that finishes the
  * other one and no credits are lost.
  *
- * A finished clause never becomes less complete for another one. One more course
- * can still change which clauses are finished, when that earns more credits.
+ * One large pool can block several smaller ones at once. Also try serving
+ * those first and compare the whole assignments before accepting a change.
  */
 function allocateCourses(
   entries: readonly Entry[],
@@ -6677,7 +6699,14 @@ function allocateCourses(
     const current = claims.get(entry)!;
     const next = claimFree(entry, current.claimed);
     if (trade === "advance" ? !isBetter(next, current) : rankOf(next) <= rankOf(current)) return undo();
-    if (trade === "finishAtCost" && openCreditsGained([...changes, [current, next]]) < 0) return undo();
+    if (trade === "finishAtCost") {
+      // A half course need not displace a full one that met the pool.
+      // Discount only courses the pool actually gives back.
+      const released = entry.req.kind === "pool"
+        ? current.claimed.filter((code) => !next.claimed.includes(code))
+        : [];
+      if (openCreditsGained([...changes, [current, next]]) + creditsOf(released, completed) < 0) return undo();
+    }
     hold(entry, next);
     return true;
   };
@@ -6697,11 +6726,26 @@ function allocateCourses(
   };
 
   let best = serve(entries);
+  const contested = (entry: Entry): boolean =>
+    rankOf(most.get(entry)!) > rankOf(best.get(entry)!);
+  if (entries.some(contested)) {
+    const retry = serve(narrowestFirst(entries));
+    let gained = 0;
+    let credits = 0;
+    for (const entry of entries) {
+      const before = best.get(entry)!;
+      const after = retry.get(entry)!;
+      gained += Number(after.status === "met") - Number(before.status === "met");
+      credits += Math.min(after.earned, entry.cap ?? Infinity) - Math.min(before.earned, entry.cap ?? Infinity);
+    }
+    if (gained >= 0 && round2(credits) >= 0) best = retry;
+  }
+
   // One course at a time can't trade a Y course for two H courses, so give a
   // clause that is still open the first pick when no other clause suffers.
   for (const entry of entries) {
     const rank = rankOf(best.get(entry)!);
-    if (rankOf(most.get(entry)!) <= rank) continue;
+    if (!contested(entry)) continue;
     const retry = serve([entry, ...entries.filter((other) => other !== entry)]);
     const changes = entries.map((other) => [best.get(other)!, retry.get(other)!] as const);
     if (
@@ -6712,7 +6756,118 @@ function allocateCourses(
       best = retry;
     }
   }
+
+  // A longer alternative can fill a cap before the last required part.
+  // Try omitting each optional course once to make room for a shorter one.
+  const free = new Set(codes);
+  for (const claim of best.values()) for (const code of claim.claimed) free.delete(code);
+  for (const [entry, original] of best) {
+    if (entry.req.kind !== "allOf" || entry.cap === null || original.status === "met") continue;
+    const spare = wanted.get(entry)!.filter((code) => free.has(code));
+    if (!spare.length) continue;
+    const required = mandatoryCourses(entry.req);
+    let choice = original;
+    for (const code of original.claimed) {
+      if (required.includes(code)) continue;
+      const trial = claimFrom(entry, [...original.claimed.filter((c) => c !== code), ...spare]);
+      if (trial.earned >= choice.earned && isBetter(trial, choice)) choice = trial;
+    }
+    best.set(entry, choice);
+    for (const code of choice.claimed) free.delete(code);
+  }
   return best;
+}
+
+type CoverageMinimum = Extract<ProgramReq, { kind: "coverage" }>;
+
+function minimums(req: ProgramReq): CoverageMinimum[] {
+  if (req.kind === "coverage") return [req];
+  return req.kind === "allOf" || req.kind === "oneOf" ? req.items.flatMap(minimums) : [];
+}
+
+function countsFor(minimum: CoverageMinimum, code: string): boolean {
+  return minimum.courses?.includes(code) || poolAccepts(minimum, code);
+}
+
+/**
+ * A full elective list can leave a required thesis or focus course unused.
+ * Try replacing the other choices, one at a time, with unused courses from
+ * the minimum. Re-run the whole clause so even a change of pathway must
+ * still meet its terms. Coverage itself never takes a course.
+ */
+function improveCoverage(
+  claims: Map<Entry, Claim>,
+  coverage: readonly Entry[],
+  completed: Readonly<Record<string, number | null>>,
+): void {
+  const codes = Object.keys(completed).sort();
+  const counted = () => [...new Set([...claims.values()].flatMap((claim) => claim.claimed))];
+  let used = counted();
+  const met = (req: ProgramReq, courses: string[]) =>
+    judgeCoverage(req, courses, completed, true) === "met";
+  const rules = coverage.map((entry) => entry.req);
+  for (const rule of rules) {
+    if (met(rule, used) || !met(rule, codes)) continue;
+    for (const target of minimums(rule)) {
+      if (met(rule, used)) break;
+      if (met(target, used) || !met(target, codes)) continue;
+      const eligible = (code: string) => countsFor(target, code);
+      const towards = (courses: string[]) => creditsOf(courses.filter(eligible), completed);
+      for (const [entry, original] of claims) {
+        if (met(target, used)) break;
+        const options = codes.filter((code) =>
+          eligible(code) && !used.includes(code) && matchingOption(entry.req, code));
+        if (!options.length) continue;
+        // Each original course gets at most one trial, even for a long list.
+        for (const remove of original.claimed) {
+          const before = claims.get(entry)!;
+          if (eligible(remove) || !before.claimed.includes(remove)) continue;
+          const available = new Set([...before.claimed, ...options]);
+          available.delete(remove);
+          const next = claimMatches(entry.req, available, completed, entry.cap);
+          if (rankOf(next) < rankOf(before) || next.earned < before.earned) continue;
+          claims.set(entry, next);
+          const trial = counted();
+          if (towards(trial) <= towards(used) ||
+              rules.some((other) => met(other, used) && !met(other, trial))) {
+            claims.set(entry, before);
+            continue;
+          }
+          used = trial;
+          if (met(target, used)) break;
+        }
+      }
+    }
+  }
+}
+
+function releaseConfirmedChoices(
+  claims: Map<Entry, Claim>,
+  ordered: readonly Entry[],
+  manualOverrides: ReadonlySet<string>,
+  completed: Readonly<Record<string, number | null>>,
+): void {
+  for (const entry of ordered) {
+    // A direct prose alternative (an approved thesis, for example)
+    // can stand on its own. A tick on a total or an "and" cannot.
+    if (entry.cap === null || !manualOverrides.has(entry.overrideKey)) continue;
+    if (entry.req.kind !== "oneOf" || !entry.req.items.some((item) => item.kind === "text")) continue;
+    const offer = claims.get(entry)!;
+    if (!offer.claimed.length) continue;
+    for (const other of ordered) {
+      if (manualOverrides.has(other.overrideKey)) continue;
+      const before = claims.get(other)!;
+      if (before.status === "met") continue;
+      const available = new Set([...before.claimed, ...offer.claimed]);
+      const next = claimMatches(other.req, available, completed, other.cap);
+      // Keep every course counted for coverage and credit. Only change
+      // which row holds it, and only if that improves the receiving row.
+      if (!isBetter(next, before) || next.earned < before.earned || available.size) continue;
+      claims.set(other, next);
+      claims.set(entry, { claimed: [], status: "unknown", earned: 0 });
+      break;
+    }
+  }
 }
 
 /**
@@ -6726,8 +6881,8 @@ function allocateCourses(
  * `allocateCourses` decides which. Clauses that courses alone can settle are
  * served first, then those partly left to the student. Within each group, lists
  * of named courses come before open-ended pools, and the rest follows document
- * order, which makes the result deterministic. Within a clause the order is the
- * one `claimMatches` documents: one branch per `oneOf`, best fit under a cap, and
+ * order. Contested lists also get a pass with the narrowest first. Within a
+ * clause, `claimMatches` takes one branch per `oneOf`, best fit under a cap, and
  * no claiming at all by a pool that cannot be scored.
  *
  * A clause never reports more than it is worth: `earnedCredits` is clamped to
@@ -6808,12 +6963,11 @@ export function evaluateProgram(
 
   let earnedCredits = overrideCredits;
 
-  const claims = allocateCourses(
-    // A clause that courses can't settle waits for the ones they can.
-    [...entries].sort((a, b) =>
-      Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit)),
-    completed,
-  );
+  const ordered = [...entries].sort((a, b) =>
+    Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit));
+  const claims = allocateCourses(ordered, completed);
+  if (coverage.length) improveCoverage(claims, coverage, completed);
+  if (manualOverrides.size) releaseConfirmedChoices(claims, ordered, manualOverrides, completed);
   /** Courses two clauses require are credited to the first one. */
   const credited = new Set<string>();
 
