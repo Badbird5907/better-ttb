@@ -68,19 +68,22 @@ function transcriptRules(row: ProgramClause, rows: ProgramClause[]): void {
     return;
   }
 
-  const permission = row.text.match(/Students cannot take more than ([\d.]+) (?:credits?|FCE) of the program-only courses without written permission from [^.]+\./);
-  if (!permission) return;
-  const source = rows.find((r) => /"Program-Only" courses/.test(r.text));
-  // A rotating list with no published range cannot be inferred from the level.
-  const pool = source?.req;
-  if (pool?.kind !== "pool" || !pool.between || !pool.subject) {
-    requireCheck(row);
-    return;
+  // Archived calendars put both permission limits in a single checklist row.
+  const limits: Coverage[] = [];
+  const permission = /Students cannot take more than (?:a )?([\d.]+) (?:credits?|FCE) (?:of the program-only courses|at the (400)[- ]level) without written permission from [^.]+\./g;
+  for (const [description, amount, level] of row.text.matchAll(permission)) {
+    const pool = rows.find((r) => level
+      ? r.req?.kind === "pool" && r.req.levels?.length === 1 && r.req.levels[0] === Number(level)
+      : /"Program-Only" courses/.test(r.text))?.req;
+    // A rotating list with no published range still needs confirmation.
+    if (pool?.kind !== "pool" || !pool.subject || (!level && !pool.between)) {
+      requireCheck(row);
+      return;
+    }
+    limits.push({ ...pool, kind: "coverage", maximum: true, credits: Number(amount), description });
   }
-  requireCheck(row, {
-    kind: "coverage", subject: pool.subject, between: pool.between, maximum: true,
-    credits: Number(permission[1]), description: permission[0],
-  });
+  if (!limits.length) return;
+  requireCheck(row, limits.length === 1 ? limits[0] : { kind: "allOf", items: limits });
   row.checkOnly = true;
 }
 

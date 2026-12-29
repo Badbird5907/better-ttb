@@ -3892,7 +3892,9 @@ export function scopeProgramPools(completion: ProgramCompletion, campus: "1" | "
   for (const section of completion.sections) {
     for (const clause of section.clauses) {
       if (!clause.req) continue;
-      const pools = openPools(clause.req);
+      const pools: PoolSpec[] = openPools(clause.req);
+      // Transcript limits see courses outside the allocation, including other campuses.
+      if (clause.checkOnly) pools.push(...minimums(clause.req));
       if (clause.substitution) pools.push(...openPools(clause.substitution.replacement));
       for (const pool of pools) {
         if (!namesSubject(pool) || pool.campus || pool.between || pool.utscLevel) continue;
@@ -8255,8 +8257,9 @@ export function evaluateProgram(
         const codes = Object.keys(completed);
         const verified = typeof clause.checkOnly === "object"
           ? meetsSubjectBalance(clause.checkOnly, codes, courseSubject, (code) => weightOf(code, completed))
-          : req?.kind === "coverage"
-            ? codes.some((code) => countsFor(req, code)) && judgeCoverage(req, codes, completed, true) === "met"
+          : req && hasCoverage(req)
+            ? minimums(req).every((limit) => codes.some((code) => countsFor(limit, code))) &&
+              judgeCoverage(req, codes, completed, true) === "met"
             : req && evaluateRequirement(req, codes, completed) === "met";
         const earned = manual ? (clause.credits ?? 0) : 0;
         overrideCredits = round2(overrideCredits + earned);

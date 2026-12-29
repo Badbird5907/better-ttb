@@ -171,6 +171,19 @@ describe("archived wording", () => {
     expect(run("PSY359H1 PSY311H1")).toMatchObject({ totalClauses: 2, metClauses: 2 });
   });
 
+  it("checks both ASSPE1013 limits when the archive prints them in one note", () => {
+    const run = page(
+      '4. 2.0 SOC credits from 300-level "Program-Only" courses (SOC317H1 – SOC354H1; Offerings will vary from year to year.).',
+      "5. 1.0 SOC credit at the 400-level",
+      "NOTES: Students cannot take more than 1.0 credit at the 400-level without written permission from the Undergraduate Program Administrator. Students cannot take more than 2.0 credits of the program-only courses without written permission from the Undergraduate Program Administrator.",
+    );
+    const core = "SOC332H1 SOC335H1 SOC348H1 SOC350H1 SOC409H1 SOC412H1";
+    expect(run(core)).toMatchObject({ totalClauses: 3, metClauses: 3, earnedCredits: 3 });
+    expect(run(core + " SOC338H1").clauses["0.2"]?.status).toBe("unknown");
+    expect(run(core + " SOC410H1").clauses["0.2"]?.status).toBe("unknown");
+    expect(run(core + " SOC410H1", ["0.2"]).metClauses).toBe(3);
+  });
+
   it("ASSPE1013 2019–20 does not infer a rotating program-only list from the current range", () => {
     const run = page(
       '4. 2.0 SOC FCEs from 300 level "Program-Only" courses (rotating list every year)',

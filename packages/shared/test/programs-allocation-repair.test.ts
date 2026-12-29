@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   evaluateProgram,
+  parseArtsScienceRequirements,
   parseCompletionRequirements,
   type DegreeProgram,
   type ProgramCatalog,
@@ -19,7 +20,7 @@ function program(id: string): DegreeProgram {
   const source = [...arts, ...engineering].find((entry) => entry.id === id)!;
   return id.startsWith("AE") ? source : {
     ...source,
-    completion: parseCompletionRequirements(source.completion!.rawHtml),
+    completion: parseArtsScienceRequirements(source.completion!.rawHtml),
   };
 }
 
@@ -83,12 +84,23 @@ describe("major credit limits", () => {
     expect(run(subject, list + " PSY410H1").percent).toBe(100);
   });
 
+  const sociology = "SOC100H1 SOC150H1 SOC201H1 SOC202H1 SOC204H1 SOC251H1 SOC252H1 " +
+    "SOC335H1 SOC348H1 SOC409H1 SOC205H1 SOC207H1 SOC212H1 SOC305H1";
+
+  it("checks only local SOC 400-level credits against the ASMAJ1013 permission limit", () => {
+    const subject = program("ASMAJ1013");
+    expect(run(subject, sociology + " PSY410H1 SOC463H5").percent).toBe(100);
+    const extra = sociology + " SOC412H1";
+    expect(run(subject, extra)).toMatchObject({
+      earnedCredits: 7, percent: 99, clauses: { "0.8": { status: "unknown" }, "0.9": { status: "met" } },
+    });
+    expect(run(subject, extra, ["0.8"]).percent).toBe(100);
+  });
+
   it("requires permission above 1.0 program-only credit anywhere on the ASMAJ1013 transcript", () => {
     const subject = program("ASMAJ1013");
-    const list = "SOC100H1 SOC150H1 SOC201H1 SOC202H1 SOC204H1 SOC251H1 SOC252H1 " +
-      "SOC335H1 SOC348H1 SOC410H1 SOC205H1 SOC207H1 SOC212H1 SOC305H1";
-    expect(run(subject, list).percent).toBe(100);
-    const extra = list.replace("SOC305H1", "SOC317H1");
+    expect(run(subject, sociology).percent).toBe(100);
+    const extra = sociology.replace("SOC305H1", "SOC317H1");
     const over = run(subject, extra);
     expect(over).toMatchObject({ earnedCredits: 7, percent: 99 });
     expect(over.clauses["0.9"]!.status).toBe("unknown");
