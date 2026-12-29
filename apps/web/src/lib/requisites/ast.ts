@@ -32,6 +32,8 @@ export type RuleAnnotations = {
   faculties?: readonly string[];
   exceptFaculties?: readonly string[];
   concurrentWith?: ReqNode;
+  /** A named course can settle a prose condition without a placement result. */
+  courseEvidence?: { completed: string[] } | { sameYear: string };
   condition?: "permission" | "equivalence" | "gpa" | "standing" | "review";
 };
 

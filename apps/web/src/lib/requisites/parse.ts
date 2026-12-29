@@ -27,12 +27,15 @@ export function parseRequisite(
   html: string | null | undefined,
   context: RequisiteContext = {},
 ): ParsedRequisite {
-  // Cache the resolved wording, never the first catalogue's guess for a short code.
-  const resolved = html && resolveAbbreviations(html, context);
+  // Join inline fragments before resolving short codes. A campus digit may
+  // be in a separate span from the rest of the code.
+  const resolved = resolveAbbreviations(htmlToLines(html, true).join("\n"), context);
   const additional = context.kind !== "prereq" && /\badditional\b/i.test(html ?? "");
-  const prior = additional && context.prerequisitesText ? resolveAbbreviations(context.prerequisitesText, context) : null;
+  const prior = additional && context.prerequisitesText;
+  // Cache the resolved wording, never the first catalogue's guess for a short code.
   const key = [
-    resolved ?? "\u0000__nullish__", context.kind, context.courseCode, context.corequisitesText, prior, !!context.catalogue,
+    resolved, context.kind, context.courseCode, context.corequisitesText,
+    prior && resolveAbbreviations(htmlToLines(prior, true).join("\n"), context), !!context.catalogue,
   ].join("\u0000");
   const cached = cache.get(key);
 
@@ -47,17 +50,16 @@ export function parseRequisite(
 }
 
 function computeParsedRequisite(
-  html: string | null | undefined,
+  plain: string,
   context: RequisiteContext,
   prerequisite: ReqNode | null,
 ): ParsedRequisite {
-  const plain = htmlToLines(html, true).join("\n");
   const lines = (context.catalogue ? plain : completeCampusDigits(plain)).split("\n").filter(Boolean);
   const courseCodes = scanCourseCodes(lines.join(" "));
 
   try {
     const statements = readStatements(lines, context.kind);
-    if (html && (context.kind ?? "prereq") === "prereq" && context.corequisitesText) {
+    if (plain && (context.kind ?? "prereq") === "prereq" && context.corequisitesText) {
       statements.push(...prerequisiteExemptions(context.corequisitesText));
     }
     const hasMainRule = statements.some((statement) => statement.kind === "rule");
@@ -81,7 +83,7 @@ function computeParsedRequisite(
 
     return { root, confidence, notes, courseCodes, ruleCodes };
   } catch {
-    const text = htmlToLines(html).join(" ");
+    const text = lines.join(" ");
     return {
       root: text.length > 0 ? { type: "text", text } : null,
       confidence: "none",

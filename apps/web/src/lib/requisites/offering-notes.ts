@@ -22,6 +22,18 @@ const PROGRAM = /\b(?:(?:restricted|limited) to students|must be enrolled in (?:
 const ACADEMIC = /\b(?:must (?:already )?have (?:a good command|mastered)|(?:less than|no more than) [\d.]+ (?:degree )?credits|year standing)\b/i;
 const GPA = /\b(?:must meet additional cumulative GPA|(?:required to have|minimum|must have) (?:a )?(?:minimum )?[ac]?gpa)\b/i;
 const APPLICATION = /\bmust (?:apply to|send an application|complete and submit)\b/i;
+const TEST_REQUIRED = new RegExp(
+  "^the placement test(?: \\(?https?://\\S+\\)?)? is mandatory for students who have not completed (" + CODE + ")\\.?$", "i",
+);
+const WITHOUT_COURSE = new RegExp(
+  "^(?:note: )?if you have not completed (" + CODE + "), you must take the (?:\\w+ )?placement test" +
+    "(?: at https?://\\S+)?(?: prior to enrolling in this course)?\\.?$", "i",
+);
+
+export function placementExemption(text: string): string | undefined {
+  return (text.match(TEST_REQUIRED) ?? text.match(WITHOUT_COURSE))?.[1];
+}
+
 const SAME_TERM = new RegExp(
   `^(${CODE})(?: \\(can be taken at the same time as (${CODE})\\)|;? ?Note: Students may also take (?:it )?\\1 with (${CODE}) to fulfill the prerequisite)`,
   "i",
@@ -110,6 +122,13 @@ export function offeringNotes(course: Course) {
         } else if (/\bother courses may meet the prerequisite|mandatory for students who do not have the prerequisites/i.test(sentence)) {
           alternatives.push(sentence);
           extra.prereq.source.push(sentence);
+        } else if (placementExemption(sentence)) {
+          mandatory.push(sentence);
+          extra.prereq.source.push(sentence);
+        } else if (/^you must complete the (?:\w+ )?language placement test\b/i.test(sentence)) {
+          // The preceding sentence can qualify this instruction by school grade.
+          mandatory.push(line);
+          extra.prereq.source.push(line);
         } else if ([PERMISSION, PROGRAM, ACADEMIC, GPA, APPLICATION].some((pattern) => pattern.test(sentence))) {
           if (/\b(?:initially restricted|priority|not included in|will become|no longer satisfy|recommended|encouraged|not required)\b/i.test(sentence)) {
             continue;
