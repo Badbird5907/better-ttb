@@ -36,6 +36,50 @@ Waivers, some mixed-credit lists and conditional equivalents still need review.
 Exclusion extraction found course references in 1,393 of 1,439 fields. An
 explanatory note can mention a course without excluding it.
 
+### Repeat the course requirement audit offline
+
+From the repository root with the workspace dependencies installed, supply a
+local JSON array of timetable `Course` records or an object containing `courses`.
+Use the original offerings, including their IDs, section codes and
+`cmCourseInfo`. Keep the catalogue and reports outside the repository. No
+network, account or student records are needed.
+
+```sh
+pnpm audit:requisites /tmp/courses.json --output /tmp/before.json
+pnpm audit:requisites /tmp/courses.json --previous /tmp/before.json --output /tmp/after.json
+pnpm --filter @better-ttb/web exec vitest run src/lib/requisites/catalog-audit.test.ts
+```
+
+With `--output`, the terminal shows the summary and any changes. Omit it for
+the full JSON on standard output. The report uses `code:sectionCode:id` to
+distinguish offerings, including separate sessions of a full-year course.
+Duplicate keys are rejected. An ID change appears as a removal and an addition.
+
+- `summary.fields` counts prerequisites, corequisites and recommended preparation
+  separately. `missing` means the calendar source was unavailable. `noneListed`
+  means the source was available and the parser found no rule. Other fields
+  are `full`, `partial` or `unsupported` (parser confidence `none`).
+- `commonPatterns` lists up to 20 frequent fragments from partial or unsupported
+  fields, counting a phrase once per field and replacing course codes with
+  `<course>`. Use the example key to inspect the parse. `bindingNotes` and
+  `facultyWording` flag wording for review, even on full parses. They can miss
+  conditions or flag advice. Compare them with `facultyBranches`, which records
+  where the parser actually applied faculty restrictions.
+- `offerings` includes the parsed trees and eligibility results. Each offering
+  gets a synthetic empty, complete history with unknown faculty. Courses in
+  the [fixture](../apps/web/src/lib/requisites/__fixtures__/eligibility-cases.ts)
+  also get their named profiles. `changes` lists additions, removals, changed
+  wording by SHA-256, changed parses and changed results including reasons and
+  options. Use the same input twice to isolate code changes.
+- `regression` runs the fixture independently on fixed 2026–27 wording, even
+  when a course is absent from the input. It compares actual eligibility
+  statuses with hand-written expectations. A mismatch writes the report and
+  exits with status 1. Catalogue differences alone do not fail the command.
+  Neither parse coverage nor passing examples establish eligibility to enrol.
+
+**Backlog** — Future AI proposals would need human review and would expire
+when calendar wording changes.
+
 ## Program calendars
 
 The [Arts & Science feed](https://artsci.calendar.utoronto.ca/jsonapi/node/programs)
