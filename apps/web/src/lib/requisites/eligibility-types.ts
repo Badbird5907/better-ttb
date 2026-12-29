@@ -5,7 +5,12 @@ import type { CompletedCourses } from "./satisfies";
 /** Evidence for a course check. A faculty chosen for browsing alone is not evidence. */
 export interface EligibilityContext {
   completed: CompletedCourses;
-  planned: readonly { courseCode: string; sectionCode: SectionCode }[];
+  planned: readonly {
+    courseCode: string;
+    sectionCode: SectionCode;
+    /** Earlier plan when checking a course in the next academic year. */
+    previousYear?: boolean;
+  }[];
   faculty?: string | undefined;
   /** False until the student confirms their completed course list is complete. */
   historyComplete: boolean;
