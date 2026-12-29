@@ -95,4 +95,12 @@ describe("course details", () => {
   it("omits the elective section when there are no Engineering labels", () => {
     expect(details({})).not.toContain("Engineering electives");
   });
+
+  it("shows one prerequisites card and skips empty requirement cards", () => {
+    const html = details({});
+    expect(html.match(/Prerequisite/g)).toHaveLength(1);
+    expect(html).toContain("None listed");
+    expect(html).not.toContain("Corequisites");
+    expect(html).not.toContain("Exclusions");
+  });
 });

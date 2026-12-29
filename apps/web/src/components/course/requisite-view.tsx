@@ -1,42 +1,38 @@
 import * as React from "react";
 
-import {
-  isCourseNode,
-  isCreditsNode,
-  isGroupNode,
-  isTextNode,
-  type ParsedRequisite,
-  type ReqNode,
-} from "@/lib/requisites/ast";
+import type { ParsedRequisite } from "@/lib/requisites/ast";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
-import { preferredOffering } from "@/lib/requisites/use-graph";
 import { extractCourseCodes, parseRequisite } from "@/lib/requisites/parse";
-import { courseStatus, evaluateReq } from "@/lib/requisites/satisfies";
 import { sanitizeHtml } from "@/lib/sanitize";
-import { cn } from "@/lib/utils";
-import { useCompletedCoursesStore } from "@/stores/completed-courses";
-import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { CourseChip, OptionList, RequisiteTree } from "./requisite-tree";
+
+const DEPENDENT_CAP = 12;
 
 interface RequisiteViewProps {
   title: string;
+  /** The course these requirements belong to. */
+  code: string;
   html: string | null;
   graph: RequisiteGraph | null;
   onOpenCourse?: ((code: string) => void) | undefined;
+  /** List the course codes without any all-of / one-of structure. */
   flat?: boolean;
+  /** Render nothing, instead of "None listed", when there is no requirement. */
+  hideEmpty?: boolean;
+  /** Extra control for the card header. */
+  action?: React.ReactNode;
 }
 
 export function RequisiteView({
   title,
+  code,
   html,
   graph,
   onOpenCourse,
   flat = false,
+  hideEmpty = false,
+  action,
 }: RequisiteViewProps) {
   const [showOriginal, setShowOriginal] = React.useState(false);
   const parsed = React.useMemo(() => parseRequisite(html), [html]);
@@ -56,9 +52,16 @@ export function RequisiteView({
       (!flat || flatCodes.length === 0));
 
   if (isEmpty) {
+    if (hideEmpty) {
+      return null;
+    }
+
     return (
       <section className="rounded-md border p-3">
-        <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {action}
+        </div>
         <p className="text-sm text-muted-foreground">None listed</p>
       </section>
     );
@@ -75,17 +78,20 @@ export function RequisiteView({
     <section className="rounded-md border p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
-        {hasHtml && canRenderStructured && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="text-muted-foreground"
-            onClick={() => setShowOriginal((current) => !current)}
-          >
-            {showOriginal ? "Show parsed" : "Show original"}
-          </Button>
-        )}
+        <div className="flex items-center gap-1">
+          {hasHtml && canRenderStructured && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              onClick={() => setShowOriginal((current) => !current)}
+            >
+              {showOriginal ? "Show parsed" : "Show original"}
+            </Button>
+          )}
+          {action}
+        </div>
       </div>
 
       {showStructured ? (
@@ -98,6 +104,7 @@ export function RequisiteView({
           />
         ) : (
           <StructuredRequisiteBody
+            code={code}
             parsed={parsed}
             sanitized={sanitized}
             graph={graph}
@@ -112,18 +119,20 @@ export function RequisiteView({
 }
 
 function StructuredRequisiteBody({
+  code,
   parsed,
   sanitized,
   graph,
   onOpenCourse,
 }: {
+  code: string;
   parsed: ParsedRequisite;
   sanitized: string;
   graph: RequisiteGraph | null;
   onOpenCourse: ((code: string) => void) | undefined;
 }) {
   // No parsed structure (confidence "none" with content, or no graph): fall back
-  // to the sanitized original, exactly like RequirementBlock does today.
+  // to the sanitized original.
   if (parsed.confidence === "none" || parsed.root === null) {
     if (parsed.root !== null || parsed.notes.length === 0) {
       return <OriginalHtml sanitized={sanitized} />;
@@ -134,7 +143,12 @@ function StructuredRequisiteBody({
 
   return (
     <div className="space-y-2">
-      <ReqNodeView node={parsed.root} graph={graph} onOpenCourse={onOpenCourse} />
+      <RequisiteTree
+        node={parsed.root}
+        graph={graph}
+        onOpenCourse={onOpenCourse}
+        path={[code]}
+      />
       <RequisiteNotes notes={parsed.notes} />
     </div>
   );
@@ -153,16 +167,19 @@ function FlatRequisiteBody({
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5">
-        {codes.map((code) => (
-          <CourseChip
-            key={code}
-            code={code}
-            graph={graph}
-            onOpenCourse={onOpenCourse}
-          />
-        ))}
-      </div>
+      <OptionList
+        group={{ type: "or", children: codes.map((code) => ({ type: "course", code })) }}
+        graph={graph}
+        renderOption={(node) =>
+          node.type === "course" && (
+            <CourseChip
+              code={node.code}
+              graph={graph}
+              onOpenCourse={onOpenCourse}
+            />
+          )
+        }
+      />
       <RequisiteNotes notes={notes} />
     </div>
   );
@@ -193,193 +210,60 @@ function RequisiteNotes({ notes }: { notes: string[] }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// AST renderer (shared with mini-prereq-tree.tsx)
-// ---------------------------------------------------------------------------
-
-const GROUP_LABELS: Record<"and" | "or" | "nOf", (n: number) => string> = {
-  and: () => "ALL OF",
-  or: () => "ONE OF",
-  nOf: (n) => `${n} OF`,
-};
-
-const SATISFIED_COURSE_CLASSES =
-  "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300";
-
-const SATISFIED_GROUP_CLASSES =
-  "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300";
-
-export function ReqNodeView({
-  node,
-  graph,
-  onOpenCourse,
-}: {
-  node: ReqNode;
-  graph: RequisiteGraph | null;
-  onOpenCourse: ((code: string) => void) | undefined;
-}) {
-  const courses = useCompletedCoursesStore((state) => state.courses);
-
-  if (isCourseNode(node)) {
-    return (
-      <CourseChip
-        code={node.code}
-        minGrade={node.minGrade}
-        graph={graph}
-        onOpenCourse={onOpenCourse}
-      />
-    );
-  }
-
-  if (isCreditsNode(node)) {
-    const met = evaluateReq(node, courses) === "met";
-    return (
-      <span
-        className={cn(
-          "text-sm font-medium",
-          met && SATISFIED_GROUP_CLASSES,
-          met && "rounded-md px-1.5",
-        )}
-      >
-        {met && <span className="sr-only">Satisfied: </span>}
-        {node.raw}
-      </span>
-    );
-  }
-
-  if (isTextNode(node)) {
-    return <span className="text-sm italic text-muted-foreground">{node.text}</span>;
-  }
-
-  // Group node (and / or / nOf).
-  const n = node.type === "nOf" ? node.n : 0;
-  const label = GROUP_LABELS[node.type](n);
-  const status = evaluateReq(node, courses);
-  const allLeaves = node.children.every(
-    (child) => isCourseNode(child) || isCreditsNode(child) || isTextNode(child),
-  );
-
-  return (
-    <div className="space-y-1">
-      <GroupBadge label={label} satisfied={status === "met"} />
-      {allLeaves ? (
-        <div className="flex flex-wrap items-center gap-1.5 pl-1">
-          {node.children.map((child, index) => (
-            <ReqNodeView
-              key={index}
-              node={child}
-              graph={graph}
-              onOpenCourse={onOpenCourse}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="ml-1 space-y-1.5 border-l border-border/70 pl-3">
-          {node.children.map((child, index) => (
-            <div key={index}>
-              <ReqNodeView node={child} graph={graph} onOpenCourse={onOpenCourse} />
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function GroupBadge({
-  label,
-  satisfied = false,
-}: {
-  label: string;
-  satisfied?: boolean;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-        satisfied
-          ? SATISFIED_GROUP_CLASSES
-          : "bg-muted text-muted-foreground",
-      )}
-    >
-      {label}
-    </span>
-  );
-}
-
-export function CourseChip({
+/** Courses that list `code` as a prerequisite. */
+export function RequiredBy({
   code,
-  minGrade,
   graph,
   onOpenCourse,
 }: {
   code: string;
-  minGrade?: number | undefined;
-  graph: RequisiteGraph | null;
+  graph: RequisiteGraph;
   onOpenCourse: ((code: string) => void) | undefined;
 }) {
-  const courses = useCompletedCoursesStore((state) => state.courses);
-  const node = graph?.nodes.get(code);
-  const inCatalog = node?.inCatalog ?? false;
-  const status = courseStatus(code, minGrade, courses);
-  const courseName = React.useMemo(() => {
-    if (!node || node.offerings.length === 0) {
-      return null;
-    }
-    return preferredOffering(node.offerings)?.name ?? null;
-  }, [node]);
-
-  const label = (
-    <>
-      {code}
-      {minGrade !== undefined && (
-        <span className="font-normal opacity-80">{` ≥${minGrade}%`}</span>
-      )}
-    </>
+  const [expanded, setExpanded] = React.useState(false);
+  const dependents = React.useMemo(
+    () =>
+      (graph.edgesFrom.get(code) ?? [])
+        .filter((edge) => edge.kind === "prereq")
+        .map((edge) => edge.to)
+        .sort((a, b) => a.localeCompare(b)),
+    [graph, code],
   );
 
-  if (inCatalog && onOpenCourse) {
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className={cn(
-              badgeVariants({ variant: "secondary" }),
-              "cursor-pointer font-mono text-xs hover:bg-secondary/70 focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              status === "met" && SATISFIED_COURSE_CLASSES,
-            )}
-            onClick={() => onOpenCourse(code)}
-          >
-            {label}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-xs">
-          {courseName ?? code}
-        </TooltipContent>
-      </Tooltip>
-    );
+  if (dependents.length === 0) {
+    return null;
   }
 
-  // Out-of-catalog: dimmed, non-interactive.
+  const visible = expanded ? dependents : dependents.slice(0, DEPENDENT_CAP);
+  const remaining = dependents.length - visible.length;
+
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className={cn(
-            badgeVariants({ variant: "outline" }),
-            "cursor-default border-dashed font-mono text-xs",
-            status === "met"
-              ? SATISFIED_COURSE_CLASSES
-              : "text-muted-foreground opacity-70",
-          )}
-        >
-          {label}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs">
-        Not in this plan’s catalog
-      </TooltipContent>
-    </Tooltip>
+    <section className="space-y-2">
+      <h3 className="text-sm font-semibold">
+        Required by{" "}
+        <span className="font-normal text-muted-foreground">{dependents.length}</span>
+      </h3>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {visible.map((dependent) => (
+          <CourseChip
+            key={dependent}
+            code={dependent}
+            graph={graph}
+            onOpenCourse={onOpenCourse}
+          />
+        ))}
+        {remaining > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground"
+            onClick={() => setExpanded(true)}
+          >
+            +{remaining} more
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
