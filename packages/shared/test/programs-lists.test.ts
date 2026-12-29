@@ -662,3 +662,21 @@ describe("whole alternatives in a list that also offers individual courses", () 
     expect(statusOf(text, "MAT158H1")).not.toBe("met");
   });
 });
+
+describe("a credit from one language (ASMAJ1626)", () => {
+  it("keeps languages with a shared subject separate and respects pairs under a heading", () => {
+    const text = "1.0 credit from one the following languages: French: ( FSL100H1 and FSL102H1 )/ ( FSL120H1 and FSL122H1 ) Polish: SLA106H1 and SLA116H1 Bosnian, Croatian, and Serbian: SLA117H1 and SLA118H1";
+    expect(statusOf(text, "FSL100H1 FSL120H1")).not.toBe("met");
+    expect(statusOf(text, "SLA106H1 SLA118H1")).not.toBe("met");
+    expect(statusOf(text, "FSL120H1 FSL122H1")).toBe("met");
+    expect(statusOf(text, "SLA117H1 SLA118H1")).toBe("met");
+  });
+
+  it("allows two French options while keeping the consultation route manual", () => {
+    const text = "1.0 credit from one of the following languages, or 1.0 credit in non-language courses related to your chosen language of study, selected in consultation with the Program Coordinator: French: FSL420H1 / FSL442H1 / FSL443H1 German: GER300Y1 / ( GER370H1 and GER372H1 )/ GER400H1";
+    expect(statusOf(text, "FSL420H1 GER400H1")).not.toBe("met");
+    expect(statusOf(text, "GER370H1 GER400H1")).not.toBe("met");
+    expect(statusOf(text, "FSL420H1 FSL443H1")).toBe("met");
+    expect(JSON.stringify(clauseOf(text).req)).toContain("selected in consultation");
+  });
+});

@@ -2053,16 +2053,9 @@ class ReqParser {
       : hasWorth(item) && leastCredits(item) === credits);
     const sets = options.filter((item) => item.kind === "allOf");
     if (sets.length > 1 && options.every(isWhole)) return finish(combine("oneOf", options));
-
-    // Some lists also allow an equal amount from individual courses. Only
-    // protect explicit pairs here, as a subject heading can group loose options.
-    if (sets.length > 1 && sets.every(isWhole) && !minimums.length && !this.caps.length &&
-        options.every((item) => item.kind === "course" || item.kind === "allOf" ||
-          (item.kind === "text" && /^(?:any combination of|see note \d+|.*possibilities include but are not limited to)$/i.test(item.text)))) {
-      const singles = options.filter((item) => item.kind === "course");
-      const other: ProgramReq[] = options.filter((item) => item.kind === "text" && /not limited to$/i.test(item.text));
-      if (singles.length) other.push({ kind: "chooseCredits", credits, from: singles });
-      return finish(combine("oneOf", [...sets, ...other]));
+    if (sets.length > 1 && !minimums.length && !this.caps.length) {
+      const mixed = wholeSetsOrCourses(options, credits);
+      if (mixed) return finish(mixed);
     }
 
     const pick: Extract<ProgramReq, { kind: "chooseCredits" }> = { kind: "chooseCredits", credits, from: options };
@@ -2416,6 +2409,22 @@ function pickCount(count: number, options: ProgramReq[], stated: number | null =
     return ways.length <= 3 ? combine("oneOf", ways) : null;
   }
   return pickWholeOptions(named, count);
+}
+
+/** "1 credit from (A, B) / (C, D) / E / F". Only protect explicit pairs,
+ * as a subject heading can group loose options in parentheses. */
+function wholeSetsOrCourses(options: ProgramReq[], credits: number): ProgramReq | null {
+  const sets: ProgramReq[] = [];
+  const singles: ProgramReq[] = [];
+  for (const item of options) {
+    if (item.kind === "course") singles.push(item);
+    else if (item.kind === "allOf" && hasWorth(item) && leastCredits(item) === credits) sets.push(item);
+    else if (item.kind === "text" && /possibilities include but are not limited to$/i.test(item.text)) sets.push(item);
+    else if (item.kind !== "text" || !/^(?:any combination of|see note \d+)$/i.test(item.text)) return null;
+  }
+  if (!sets.length) return null;
+  if (singles.length) sets.push({ kind: "chooseCredits", credits, from: singles });
+  return combine("oneOf", sets);
 }
 
 function pickWholeOptions(named: ProgramReq[], count: number): ProgramReq | null {
@@ -4089,10 +4098,35 @@ function parseElectiveLists(text: string): ProgramReq | null {
   return combine("allOf", [first, rest]);
 }
 
+/** "One of the following languages: Estonian: ... Finnish: ..." offers
+ * a choice within one heading. Different languages can share a subject code. */
+function parseLanguageOptions(text: string): ProgramReq | null {
+  const [, amount, alternative, list] = text.match(
+    /^([\d.]+) credits? from one (?:of )?the following languages(?:, or ([^:]+))?: (.+)$/,
+  ) ?? [];
+  if (!list) return null;
+  const groups = list.split(/(?:^| )([A-Z][a-z]+(?:,? (?:and )?[A-Z][a-z]+)*): /);
+  if (groups[0] || groups.length < 5) return null;
+
+  const choices: ProgramReq[] = [];
+  for (let i = 1; i < groups.length; i += 2) {
+    const courses = groups[i + 1]!;
+    const parsed = reparseClause(`${amount} credits from: ${courses}`);
+    if (parsed && !containsTextLeaf(parsed) && leastCredits(parsed) === Number(amount) &&
+        extractCourseCodes(courses).reduce((sum, code) => sum + (courseCreditWeight(code) ?? 0), 0) >= Number(amount)) {
+      choices.push(parsed.kind === "chooseCredits" ? wholeSetsOrCourses(parsed.from, parsed.credits) ?? parsed : parsed);
+    } else {
+      choices.push({ kind: "text", text: `${groups[i]}: ${courses}` });
+    }
+  }
+  if (alternative) choices.push({ kind: "text", text: alternative });
+  return combine("oneOf", choices);
+}
+
 /** Rules whose options are more than courses: whole selections, lettered
  * options, or an activity that no course code stands for. */
 function parsePickedOptions(text: string): ProgramReq | null {
-  const grouped = parseWorkTerms(text) ?? parseElectiveLists(text);
+  const grouped = parseWorkTerms(text) ?? parseElectiveLists(text) ?? parseLanguageOptions(text);
   if (grouped) return grouped;
   // "At least two of International Relations and/or Comparative Politics
   // (1.0 credit)": the slash belongs to the title, not to the requirements.
