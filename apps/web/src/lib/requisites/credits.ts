@@ -14,7 +14,7 @@ export const CREDIT_HEAD = /^(?:at least |a minimum of )?(\d+(?:\.\d+)?)\s*credi
 
 const CODE = "[A-Z]{3,4}\\d{2,3}[HY]\\d";
 
-/** "One B-level course in the group FREB01H3-FREB84H3, except FREB17H3 and FREB18H3". */
+/** FRED90Y3: "One B-level course in the group FREB01H3-FREB84H3, except FREB17H3 and FREB18H3". */
 export const COURSE_FROM_RANGE = new RegExp(
   `^one (?:[A-D]-level )?course in the group (?:${CODE})\\s*[-–—]\\s*${CODE}` +
     `(?:,? (?:except|excluding) ${CODE}(?:(?:,| and|, and) ${CODE})*)?`,

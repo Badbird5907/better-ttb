@@ -14,18 +14,17 @@ const clausesOf = (html: string) =>
 const textsOf = (html: string) => clausesOf(html).map((clause) => clause.text);
 const course = (code: string): ProgramReq => ({ kind: "course", code });
 
+const progressOf = (html: string, codes: string[], checks: string[] = []) =>
+  evaluateProgram(
+    { id: "ASMAJ0000", completion: parseCompletionRequirements(html) } as unknown as DegreeProgram,
+    Object.fromEntries(codes.map((code) => [code, null])), new Set(checks),
+  );
+
 /** Status of every counted clause for a transcript of these courses. */
-function statuses(html: string, ...codes: string[]) {
-  const program = {
-    id: "ASMAJ0000", completion: parseCompletionRequirements(html),
-  } as unknown as DegreeProgram;
-  const progress = evaluateProgram(
-    program, Object.fromEntries(codes.map((code) => [code, null])), new Set(),
+const statuses = (html: string, ...codes: string[]) =>
+  Object.fromEntries(
+    Object.entries(progressOf(html, codes).clauses).map(([key, clause]) => [key, clause.status]),
   );
-  return Object.fromEntries(
-    Object.entries(progress.clauses).map(([key, clause]) => [key, clause.status]),
-  );
-}
 
 describe("course links and styling", () => {
   it("counts the printed code when its link goes to another course (SCCER1020)", () => {
@@ -251,8 +250,17 @@ describe("tables", () => {
       .toEqual({ "0.0": "met", "0.1": "met", "0.2": "partial" });
   });
 
+  it("keeps a note below the rules in view as a row of its own", () => {
+    expect(clausesOf(wrapped)[3]).toMatchObject({
+      text: "Note: Courses for which students have selected the CR/NCR option, cannot be used.", advisory: true,
+    });
+    // Without a table the note stays in its row, so saved checks keep their place.
+    expect(textsOf("<p>1. ESS241H1<br /><br /><strong>Note:</strong> ESS241H1 has a field trip.</p>"))
+      .toEqual(["ESS241H1 Note: ESS241H1 has a field trip."]);
+  });
+
   it("shows the rows as reference lists instead of requiring every elective", () => {
-    const rows = clausesOf(wrapped).slice(3);
+    const rows = clausesOf(wrapped).slice(4);
     expect(rows.map((clause) => [clause.text.slice(0, 8), clause.advisory, clause.credits])).toEqual([
       ["A-level:", true, null], ["B-level:", true, null], ["C-level:", true, null], ["D-level:", true, null],
     ]);

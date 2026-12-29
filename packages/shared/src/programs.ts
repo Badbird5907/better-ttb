@@ -845,7 +845,7 @@ function matchPool(rest: string): { len: number; pool: PoolSpec } | null {
 
 const COURSE_RANGE_RE = new RegExp(`^(${COURSE_CODE_SOURCE})\\s*[-–—]\\s*(${COURSE_CODE_SOURCE})`);
 
-/** `1.0 SOC credit from 300-level "Program-Only" courses (SOC317H1 – SOC354H1; ...)`. */
+/** ASMAJ1013: `1.0 SOC credit from 300-level "Program-Only" courses (SOC317H1 – SOC354H1; ...)`. */
 const PROGRAM_ONLY_RE = new RegExp(
   `^(\\d+(?:\\.\\d+)?) (?:[A-Z]{3} )?credits? from (?:[1-9]00-level )?[^()\\d]*\\bcourses ` +
     `\\( ?(${COURSE_RANGE_RE.source.slice(1)}) ?(?:; ?offerings will vary[^()]*)?\\)\\.?$`,
@@ -1609,7 +1609,11 @@ export function parseCompletionRequirements(
     return current;
   };
 
-  const blocks = extractBlocks(rawHtml);
+  // Below the rules that pick from a table, a note set apart is a row of its own.
+  const html = /<table\b/i.test(rawHtml)
+    ? rawHtml.replace(/(?:<br\s*\/?>\s*){2,}(?=(?:<[^>]+>\s*)*note\s*:)/gi, "</p><p>")
+    : rawHtml;
+  const blocks = extractBlocks(html);
   let blockIndex = 0;
   /** How many `<ul>` bullets have been merged into the current clause. */
   let bulletCount = 0;
@@ -1868,10 +1872,10 @@ function markAsReference(clause: ProgramClause): void {
 
 /**
  * "At least 0.5 credit at the A- or B-level, from the list of electives in
- * Table 1 below". A grading note that applies to every course may follow.
+ * Table 1 below" (SCCER1010 and SCCER1050, the only pages with such tables).
  */
 const TABLE_CHOICE_RE =
-  /^(?:at least )?(\d+(?:\.\d+)?) credits?(?: at the ([^.,;:]+)-level)?,? from [^.,;:]*\btable (\d+)(?: below)?\s*\.?(?:\s*note: .*\bCR\/NCR\b.*)?$/i;
+  /^(?:at least )?(\d+(?:\.\d+)?) credits?(?: at the ([^.,;:]+)-level)?,? from [^.,;:]*\btable (\d+)(?: below)?\s*\.?$/i;
 
 /**
  * A clause can pick from a table elsewhere on the page. Its rows are then the
