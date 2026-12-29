@@ -36,7 +36,7 @@ import { BrowseFacultyMenu, FacultyLabel } from "@/components/faculty-menu";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { formatCredits } from "@/lib/credits";
-import { sectionTopic } from "@/lib/meeting-notes";
+import { sectionTitle } from "@/lib/meeting-notes";
 import { createScheduleFitFilter } from "@/lib/schedule-fit";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import {
@@ -1870,9 +1870,7 @@ function formatSectionSummary(section: Section): string {
 }
 
 function formatSectionOption(section: Section): string {
-  return [section.name, sectionTopic(section), formatSectionSummary(section)]
-    .filter(Boolean)
-    .join(" · ");
+  return `${sectionTitle(section)} · ${formatSectionSummary(section)}`;
 }
 
 function detectPlanConflictKeys(

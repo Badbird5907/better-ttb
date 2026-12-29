@@ -287,7 +287,7 @@ function emptyCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
  * judged as offered, closed sections included, so a clash that comes from a
  * lock or an exclusion the student could undo does not count.
  */
-function unavoidableClashes(course: Course): number {
+export function unavoidableClashes(course: Course): number {
   const sectionsByMethod = new Map<TeachMethod, Section[]>();
 
   for (const section of course.sections) {

@@ -1,3 +1,4 @@
+import { unavoidableClashes } from "@better-ttb/generator";
 import {
   formatDay,
   isSectionFull,
@@ -23,8 +24,8 @@ import { Input } from "@/components/ui/input";
 import { isEngineeringProgram, programKey } from "@/lib/degree/calendar";
 import { programElectiveCodes } from "@/lib/degree/engineering-plan";
 import { useProgramCatalogs } from "@/lib/degree/use-programs";
-import { sectionTopic } from "@/lib/meeting-notes";
-import { createScheduleFitFinder } from "@/lib/schedule-fit";
+import { sectionTitle, sectionTopic } from "@/lib/meeting-notes";
+import { createScheduleFitFinder, unavoidableOverlapNote } from "@/lib/schedule-fit";
 import { ENGINEERING_ELECTIVES, getEngineeringElectives } from "@/lib/search";
 import { TERM_LABELS, TERMS } from "@/lib/term";
 import {
@@ -261,6 +262,7 @@ function SectionPreview({ course, lists, find, term, onAdded }: {
     }
     return options;
   }, [course, find, limit]);
+  const overlapsItself = React.useMemo(() => unavoidableClashes(course) > 0, [course]);
   const sections = options[index] ?? options[0]!;
   const preview = sections.reduce(
     (plan, section) => chooseSection(plan, course.code, course.sectionCode, section.teachMethod, section.name),
@@ -289,6 +291,11 @@ function SectionPreview({ course, lists, find, term, onAdded }: {
         </h3>
         {lists.length > 0 && <p className="text-xs text-muted-foreground">{lists.join(" · ")}</p>}
       </div>
+      {overlapsItself && (
+        <p className="text-xs text-amber-800 dark:text-amber-300">
+          {unavoidableOverlapNote([course.code])}
+        </p>
+      )}
       {options.length > 1 && (
         <div className="flex gap-2">
           <select
@@ -298,7 +305,7 @@ function SectionPreview({ course, lists, find, term, onAdded }: {
             onChange={(event) => setIndex(Number(event.target.value))}
           >
             {options.slice(0, limit).map((option, i) => (
-              <option key={i} value={i}>{option.map((s) => s.name).join(" + ")}</option>
+              <option key={i} value={i}>{option.map(sectionTitle).join(" + ")}</option>
             ))}
           </select>
           {options.length > limit && (
