@@ -6551,12 +6551,64 @@ function isNamedAfter(items: readonly ProgramReq[], total: ProgramReq, code: str
   return false;
 }
 
+/** The annual elective table pairs two term lists, each with a second
+ * option allowing one outside elective. A half-year thesis may be on both
+ * lists. Reserve it for Winter in a second trial, independently of which
+ * term needs an outside elective offered in both. The full-year alternative
+ * already has a separate branch with one fewer slot in each term. */
+function claimTermPair(
+  items: readonly ProgramReq[],
+  state: ClaimState,
+  completed: Readonly<Record<string, number | null>>,
+  cap: number | null,
+): ClaimStatus | undefined {
+  const [fall, winter, year] = items;
+  if (items.length > 3 || (year && year.kind !== "course") ||
+      fall?.kind !== "oneOf" || winter?.kind !== "oneOf") return;
+  if (fall.items.length !== 2 || winter.items.length !== 2 ||
+      fall.items[0]?.kind !== "chooseCredits" || winter.items[0]?.kind !== "chooseCredits") return;
+  const first = fall.items[1];
+  const second = winter.items[1];
+  if (first?.kind !== "chooseCredits" || !first.limit ||
+      second?.kind !== "chooseCredits" || !second.limit) return;
+  const shared = [...state.available].filter((code) =>
+    matchingOption(first, code) && matchingOption(second, code));
+  if (!shared.length) return;
+  const outside = first.limit.courses;
+  const named = shared.filter((code) => !outside.includes(code));
+  const extra = shared.filter((code) => outside.includes(code));
+  const reservations: string[][] = [[]];
+  if (named.length) reservations.push(named);
+  if (extra.length) reservations.push(...reservations.map((codes) => [...codes, ...extra]));
+
+  let best: ClaimState | undefined;
+  let status: ClaimStatus = "unmet";
+  for (const reserved of reservations) {
+    const trial = forkState(state);
+    for (const code of reserved) trial.available.delete(code);
+    const results = [claimReq(fall, trial, completed, cap)];
+    for (const code of reserved) trial.available.add(code);
+    results.push(claimReq(winter, trial, completed, cap));
+    if (year) results.push(claimReq(year, trial, completed, cap));
+    const result = results.every((s) => s === "met") ? "met" : trial.claimed.length ? "partial" : "unmet";
+    if (!best || result === "met" || trial.earned > best.earned) {
+      best = trial;
+      status = result;
+    }
+    if (status === "met") break;
+  }
+  if (best) keepTrial(state, best);
+  return status;
+}
+
 function claimEvery(
   items: readonly ProgramReq[],
   state: ClaimState,
   completed: Readonly<Record<string, number | null>>,
   cap: number | null,
 ): ClaimStatus {
+  const terms = claimTermPair(items, state, completed, cap);
+  if (terms) return terms;
   const first = state.claimed.length;
   const start = state.earned;
   const needed = neededParts(items);

@@ -145,3 +145,26 @@ describe("old and new Mechanical Engineering curricula", () => {
     expect(run(subject, extra + " MIE422H1 MIE458H1")).toMatchObject({ metClauses: 3, earnedCredits: 4 });
   });
 });
+
+describe("Aerospace Engineering term choices", () => {
+  it.each([
+    // Winter thesis with a Fall-only elective and a Winter-only elective.
+    "AER407H1 AER506H1 ECE430H1 AER406H1 ESC499H1 ECE463H1",
+    // APS470 can be in either term. Leave it for Winter.
+    "BME455H1 AER407H1 AER506H1 APS470H1 AER406H1 ESC499H1",
+    // Fall thesis and full-year thesis.
+    "AER407H1 AER506H1 ESC499H1 AER406H1 AER503H1 ECE463H1",
+    "AER407H1 AER506H1 AER406H1 AER503H1 ESC499Y1",
+  ])("fits the thesis and the other electives into both terms in AEESCBASEA with %s", (list) => {
+    const subject = program("AEESCBASEA");
+    const result = run(subject, list);
+    const used = Object.values(result.clauses).find((row) => row.requiredCredits === 3)!;
+    expect(used).toMatchObject({ status: "met", earnedCredits: 3 });
+    expect(used.matchedCourses.sort()).toEqual(list.split(" ").sort());
+  });
+
+  it("does not use two Fall-only extras to fill a Winter slot in AEESCBASEA", () => {
+    const result = run(program("AEESCBASEA"), "AER407H1 AER506H1 ECE430H1 AER406H1 ESC499H1 BME455H1");
+    expect(Object.values(result.clauses).find((row) => row.requiredCredits === 3)!.status).toBe("partial");
+  });
+});
