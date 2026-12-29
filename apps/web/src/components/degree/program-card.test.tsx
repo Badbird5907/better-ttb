@@ -336,8 +336,12 @@ describe("Engineering program card", () => {
     expect(html).not.toContain("Fulfilled:");
   });
 
+  it("takes a choice's weight from the calendar when it has no offering", () => {
+    expect(render(choice, {}, ["CIV100H1"])).toContain("+0.5 cr in progress");
+  });
+
   it("does not infer Engineering weights from the H suffix for unlisted courses", () => {
-    expect(render(choice, {}, ["CIV100H1"])).not.toContain("cr in progress");
+    expect(render(choice, {}, ["CSC108H1"])).not.toContain("cr in progress");
   });
 
   it("keeps A&S code-based weights even when the graph has a different weight", () => {

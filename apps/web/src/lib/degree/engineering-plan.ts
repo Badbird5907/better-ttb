@@ -27,19 +27,26 @@ function plain(html: string) {
 }
 
 // The structured clauses decide what's required. The source tables preserve
-// the session column and several elective catalogues omitted from the clauses.
-function calendarTables(program: DegreeProgram) {
+// the session and weight columns, and elective catalogues omitted from the clauses.
+export function calendarTables(program: DegreeProgram) {
   const html = program.completion?.rawHtml ?? "";
   let end = 0;
   return [...html.matchAll(/<table\b[^>]*>(.*?)<\/table>/gis)].map((table) => {
     const before = plain(html.slice(end, table.index));
     end = table.index! + table[0].length;
     const [header, ...rows] = [...table[0].matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gis)].map((row) => {
-      const cells = row[0].matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gis);
-      const name = plain(cells.next().value?.[0] ?? "");
-      const session = plain(cells.next().value?.[0] ?? "");
-      const code = name.match(/^\*?\s*([A-Z]{3,4}\d{2,3}[HY]\d)/)?.[1];
-      return { name, session, code };
+      const cells = [...row[0].matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gis)].map((cell) =>
+        plain(cell[0]),
+      );
+      const name = cells[0] ?? "";
+      const weight = cells[5] ?? "";
+      return {
+        name,
+        session: cells[1] ?? "",
+        code: name.match(/^\*?\s*([A-Z]{3,4}\d{2,3}[HY]\d)/)?.[1],
+        former: [...name.matchAll(/formerly ([A-Z]{3,4}\d{2,3}[HY]\d)/gi)].map((match) => match[1]!),
+        credits: /^\d+(?:\.\d+)?$/.test(weight) ? Number(weight) : null,
+      };
     });
     return { before, label: header?.name ?? "", rows };
   });

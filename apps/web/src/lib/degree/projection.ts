@@ -1,5 +1,6 @@
-import type { DegreeProgram, ProgramProgress } from "@better-ttb/shared";
+import { courseCreditWeight, type DegreeProgram, type ProgramProgress } from "@better-ttb/shared";
 
+import { calendarTables } from "@/lib/degree/engineering-plan";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
 import { preferredOffering } from "@/lib/requisites/use-graph";
 
@@ -18,25 +19,42 @@ function round2(value: number): number {
 
 /**
  * Engineering credit weights vary even among courses with the same H/Y suffix.
- * Only a single named course has an unambiguous weight in a calendar row.
- * For choices, use the offering's own weight, never the entire choice target.
+ * A required course is worth what its row says. An option in a choice uses its
+ * offering's weight, never the entire choice target. The calendar also lists
+ * options that don't run this year: those keep the weight printed for them.
  */
 export function engineeringCourseWeight(
   program: DegreeProgram,
   graph: RequisiteGraph | null,
 ): (code: string) => number {
-  const published = new Map<string, number>();
+  const required = new Map<string, number>();
+  const listed = new Map<string, number>();
+  for (const { rows } of calendarTables(program)) {
+    for (const { code, former, credits } of rows) {
+      if (!code || credits === null) continue;
+      for (const name of [code, ...former]) {
+        if (!listed.has(name)) listed.set(name, credits);
+      }
+    }
+  }
   for (const section of program.completion?.sections ?? []) {
-    for (const { advisory, req, credits } of section.clauses) {
-      if (!advisory && req?.kind === "course" && credits !== null) {
-        published.set(req.code, credits);
+    for (const { advisory, req, credits, courses } of section.clauses) {
+      if (advisory || credits === null) continue;
+      if (req?.kind === "course") {
+        required.set(req.code, credits);
+        continue;
+      }
+      // First-year substitutes and prose lists have no row of their own.
+      for (const code of courses) {
+        if (!listed.has(code)) listed.set(code, Math.min(credits, courseCreditWeight(code) ?? 0));
       }
     }
   }
 
   return (code) => {
-    const weight = published.get(code)
-      ?? preferredOffering(graph?.nodes.get(code)?.offerings ?? [])?.maxCredit;
+    const weight = required.get(code)
+      ?? preferredOffering(graph?.nodes.get(code)?.offerings ?? [])?.maxCredit
+      ?? listed.get(code);
     // Leave unknown weights for manual review instead of inventing credits.
     return weight !== undefined && Number.isFinite(weight) && weight >= 0 ? weight : 0;
   };
