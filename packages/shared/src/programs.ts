@@ -2352,6 +2352,12 @@ function claimConstrainedChoice(
       (code, bound) => {
         const limited = node.limit?.courses.includes(code);
         if (limited && remaining <= 0) return;
+        // "GGR347H1 (formerly JGE347H1)" is one option, so its second code adds nothing.
+        const isTaken = (item: ProgramReq): boolean =>
+          item.kind === "oneOf" &&
+          item.items.every((option) => option.kind === "course") &&
+          state.claimed.some((other) => requirementAccepts(item, other));
+        if (!node.from.some((item) => requirementAccepts(item, code) && !isTaken(item))) return;
         const before = state.earned;
         // Constrained choices select codes directly, bypassing claimReq.
         // Attribute each one to only one option, preferring a named course.

@@ -87,3 +87,24 @@ describe("a minimum over the whole program", () => {
     expect(requirementAccepts(atLeast, "CSC413H1")).toBe(false);
   });
 });
+
+describe("a list with a minimum that gives a course's former code", () => {
+  it("counts the two codes once", () => {
+    // AEMINENR: "GGR347H1 (formerly JGE347H1)", with at least one course from its own list.
+    const course = (code: string): ProgramReq => ({ kind: "course", code });
+    const renamed: ProgramReq = { kind: "oneOf", items: [course("GGR347H1"), course("JGE347H1")] };
+    const minor = program(
+      clause({
+        kind: "chooseCredits",
+        credits: 1.5,
+        from: [renamed, course("FOR310H1"), course("APS510H1")],
+        limit: { credits: 1, courses: ["GGR347H1", "JGE347H1", "FOR310H1"] },
+      }),
+    );
+    const earned = (...codes: string[]) => evaluate(minor, codes).clauses["0.0"]!.earnedCredits;
+    expect(earned("GGR347H1", "JGE347H1")).toBe(0.5);
+    expect(earned("GGR347H1", "JGE347H1", "APS510H1")).toBe(1);
+    expect(earned("GGR347H1", "FOR310H1", "APS510H1")).toBe(1.5);
+    expect(earned("JGE347H1", "FOR310H1", "APS510H1")).toBe(1.5);
+  });
+});
