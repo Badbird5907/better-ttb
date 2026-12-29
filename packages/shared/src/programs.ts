@@ -131,6 +131,7 @@ export function isEngineeringProgram(id: string): boolean {
 const COURSE_CODE_SOURCE = "[A-Z]{3,4}\\d{2,3}[HY]\\d";
 const COURSE_CODE_ANCHORED = new RegExp(`^${COURSE_CODE_SOURCE}$`);
 const COURSE_CODE_GLOBAL = new RegExp(COURSE_CODE_SOURCE, "g");
+const COURSE_CODE_IN_TEXT = new RegExp(COURSE_CODE_SOURCE);
 
 /** Credit weight implied by a course code's session-length letter. */
 export function courseCreditWeight(code: string): number | null {
@@ -175,6 +176,12 @@ export function courseLevel(code: string): number | null {
   }
 
   return null;
+}
+
+/** Place in the subject's numbering, e.g. "SOC317H1" -> 317, "FREB17H3" -> 217. */
+function courseNumber(code: string): number | null {
+  const level = courseLevel(code);
+  return level === null ? null : level + Number(code.match(/\d{2}(?=[HY])/)?.[0]);
 }
 
 /**
@@ -316,22 +323,31 @@ function decodeEntities(value: string): string {
   );
 }
 
+const COURSE_LINK_RE = new RegExp(
+  `<a\\b[^>]*href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})[^'"]*['"][^>]*>([\\s\\S]*?)<\\/a>`,
+  "gi",
+);
+
+/** The code a course link prints. A mistyped link target must not replace it. */
+function linkedCourse(target: string, label: string): string {
+  const printed = label.replace(/<[^>]+>/g, "").trim().toUpperCase();
+  return COURSE_CODE_ANCHORED.test(printed) ? printed : target.toUpperCase();
+}
+
+/** A capital styled apart from the rest of its word: "<strong>E</strong>thics". */
+const SPLIT_WORD_RE =
+  /(^|[^\p{L}\p{N}])(\p{Lu})(?:<\/?(?:b|em|i|span|strong|u)\b[^>]*>)+(?=\p{Ll})/gu;
+
 /**
  * Converts a fragment of requirement HTML to plain text: course anchors become
  * their bare code, remaining tags are dropped, entities are decoded and the
  * zero-width space used as the calendar's "or" marker is removed.
  */
 function htmlToText(html: string): string {
-  const withCodes = html.replace(
-    new RegExp(
-      `<a\\b[^>]*href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})[^'"]*['"][^>]*>[\\s\\S]*?<\\/a>`,
-      "gi",
-    ),
-    (_, code: string) => " " + code.toUpperCase() + " ",
-  );
-
   return decodeEntities(
-    withCodes
+    html
+      .replace(COURSE_LINK_RE, (_, target: string, label: string) => ` ${linkedCourse(target, label)} `)
+      .replace(SPLIT_WORD_RE, "$1$2")
       .replace(/<br\s*\/?>/gi, " ")
       .replace(/<\/(p|li|ol|ul|div|tr)\s*>/gi, " ")
       .replace(/<[^>]+>/g, " "),
@@ -342,34 +358,79 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-/** Course codes referenced by a fragment: anchor hrefs plus a bare-text scan. */
-function extractCourseCodes(html: string): string[] {
-  const codes: string[] = [];
-  const seen = new Set<string>();
+/**
+ * Joins a spaced code ("POL 200Y1", "CHM397H 0") and gives slash shorthand its
+ * subject ("ITA360H1/ 363H1/371H1"). Nothing here is inferred.
+ */
+function spellOutCourses(text: string): string {
+  return text
+    .replace(/\b([A-Z]{3,4}) (\d{2,3}[HY]\d?)\b/g, "$1$2")
+    .replace(/\b([A-Z]{3,4}\d{2,3}[HY]) (\d)(?=\s*(?:[,;)\]]|$))/g, "$1$2")
+    .replace(
+      /\b([A-Z]{3})\d{3}[HY]\d(?:\s*\/\s*\d{3}[HY]\d\b)+/g,
+      (list, subject: string) => list.replace(/(\/\s*)(?=\d)/g, `$1${subject}`),
+    );
+}
 
-  const push = (code: string): void => {
-    if (!seen.has(code)) {
-      seen.add(code);
-      codes.push(code);
+const SHORT_CODE_RE = /\b[A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY]\b/g;
+
+/** The rest of a sentence about a list of courses, "..., EAS325H, and EAS361Y are counted". */
+const CODES_IN_PROSE_RE =
+  /^(?:[\s,/]*(?:(?:and|or)\s+)?[A-Z]{3,4}\d{2,3}[HY]\d?)*\s+(?:will|is|are|cannot|recommended)\b/i;
+
+/**
+ * Completes codes printed without their campus digit ("CDN307H"). The other
+ * codes in the text settle which campus is meant, those of the same subject
+ * first. UTSC numbers its own courses differently, so beside those "MAT240H" is
+ * either other campus's course.
+ */
+export function completeCampusDigits(text: string): string {
+  const codes = (text.match(COURSE_CODE_GLOBAL) ?? []).filter((code) => !code.endsWith("0"));
+  if (codes.length === 0) return text;
+  return text.replace(SHORT_CODE_RE, (code, at: number) => {
+    // "These do not count: ENG100H", "PHY136H will not be accepted" and "in the
+    // same term as ECE361H" are prose.
+    if (
+      /\bnot\b[^.;]*$|\bas\s+$/i.test(text.slice(0, at)) ||
+      CODES_IN_PROSE_RE.test(text.slice(at + code.length))
+    ) {
+      return code;
     }
-  };
+    if (/^[A-Z]{4}/.test(code)) return `${code}3`;
+    const sameSubject = codes.filter((other) => courseSubject(other) === courseSubject(code));
+    const [campus, ...others] = new Set(
+      (sameSubject.length ? sameSubject : codes).map((other) => other.slice(-1)),
+    );
+    return others.length === 0 && campus !== "3" ? code + campus : `(${code}1 / ${code}5)`;
+  });
+}
 
-  const anchorRe = new RegExp(
-    `href=['"][^'"]*\\/course\\/(${COURSE_CODE_SOURCE})`,
-    "gi",
+/** Makes a course and the number it used to have one choice instead of two requirements. */
+function joinFormerCodes(text: string): string {
+  const code = `(${COURSE_CODE_SOURCE})`;
+  const formerly = "(?:formerly|previously)";
+  return text
+    // "JPE251H5 and JPE252H5 (formerly JPE250Y5)": one full course became two halves.
+    .replace(
+      new RegExp(`${code} and ${code} ?\\( ?${formerly} ([A-Z]{3,4}\\d{2,3}Y\\d) ?\\)`, "g"),
+      (all, first: string, second: string, former: string) =>
+        courseCreditWeight(first) === 0.5 && courseCreditWeight(second) === 0.5
+          ? `((${first}, ${second}) / ${former})`
+          : all,
+    )
+    .replace(new RegExp(`${code} ?\\( ?${formerly} ${code} ?\\)`, "g"), "($1 / $2)")
+    .replace(new RegExp(`^${code} ?\\( ?${code} ?\\)\\.?$`), "$1 / $2");
+}
+
+/** Course codes referenced by a fragment: linked codes plus a bare-text scan. */
+function extractCourseCodes(html: string): string[] {
+  const linked = [...html.matchAll(COURSE_LINK_RE)].map((match) =>
+    linkedCourse(match[1]!, match[2]!),
   );
-  for (const match of html.matchAll(anchorRe)) {
-    const code = match[1];
-    if (code !== undefined) push(code.toUpperCase());
-  }
-
   // ~200 references across the catalogue are plain text rather than links
   // (mostly UTM/UTSC codes), so union in a text scan.
-  for (const match of htmlToText(html).matchAll(COURSE_CODE_GLOBAL)) {
-    push(match[0]);
-  }
-
-  return codes;
+  const printed = spellOutCourses(htmlToText(html)).match(COURSE_CODE_GLOBAL) ?? [];
+  return [...new Set([...linked, ...printed])];
 }
 
 /** Finds the index just past the matching close tag for `name` opened at `from`. */
@@ -399,10 +460,13 @@ interface RawBlock {
   list: ListKind | null;
   /** 1-based position within a decimal list. */
   ordinal: number | null;
+  /** 1-based position of the table this row came from. */
+  table?: number;
+  /** Text set straight into a wrapper instead of a paragraph. */
+  loose?: boolean;
 }
 
-const BLOCK_TAG_RE = /<(p|ol|ul|div|h[1-6]|table)\b([^>]*)>/gi;
-const LIST_ITEM_RE = /<li\b[^>]*>/gi;
+const BLOCK_TAG_RE = /<(p|ol|ul|table)\b([^>]*)>/gi;
 
 function listKindFromAttrs(tag: string, attrs: string): ListKind {
   if (tag === "ul") return "bullet";
@@ -411,63 +475,70 @@ function listKindFromAttrs(tag: string, attrs: string): ListKind {
     : "decimal";
 }
 
-function extractListItems(inner: string): string[] {
+/** Contents of each `tags` element in a fragment, e.g. "li" or "td|th". */
+function extractElements(inner: string, tags: string): string[] {
   const items: string[] = [];
-  LIST_ITEM_RE.lastIndex = 0;
+  const openRe = new RegExp(`<(${tags})\\b[^>]*>`, "gi");
   let match: RegExpExecArray | null;
 
-  while ((match = LIST_ITEM_RE.exec(inner)) !== null) {
+  while ((match = openRe.exec(inner)) !== null) {
     const start = match.index + match[0].length;
-    const end = findBlockEnd(inner, "li", start);
+    const end = findBlockEnd(inner, match[1]!, start);
     items.push(inner.slice(start, end));
-    LIST_ITEM_RE.lastIndex = Math.max(end, start);
+    openRe.lastIndex = Math.max(end, start);
   }
 
   return items;
 }
 
-/** Splits requirement HTML into ordered paragraph / list-item blocks. */
+/** Text a page sets straight into its wrappers, between paragraphs and lists. */
+function looseBlocks(html: string): RawBlock[] {
+  return html
+    // A heading tag only introduces the rows below it.
+    .replace(/<(h[1-6])\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .split(/<\/?div\b[^>]*>/i)
+    .filter((piece) => /[\p{L}\p{N}]/u.test(htmlToText(piece)))
+    .map((piece) => ({ html: piece, list: null, ordinal: null, loose: true }));
+}
+
+/** Splits requirement HTML into ordered paragraph / list-item / table-row blocks. */
 function extractBlocks(html: string): RawBlock[] {
   const blocks: RawBlock[] = [];
+  let tables = 0;
+  let done = 0;
   BLOCK_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
 
+  // Wrappers such as div are not matched, so the search descends into them.
   while ((match = BLOCK_TAG_RE.exec(html)) !== null) {
     const tag = (match[1] ?? "").toLowerCase();
     const attrs = match[2] ?? "";
     const start = match.index + match[0].length;
     const end = findBlockEnd(html, tag, start);
     const inner = html.slice(start, end);
-
-    if (tag === "ol" || tag === "ul") {
-      const kind = listKindFromAttrs(tag, attrs);
-      let ordinal = 0;
-      for (const item of extractListItems(inner)) {
-        ordinal += 1;
-        blocks.push({
-          html: item,
-          list: kind,
-          ordinal: kind === "decimal" ? ordinal : null,
-        });
-      }
-      BLOCK_TAG_RE.lastIndex = Math.max(end, start);
-      continue;
-    }
+    blocks.push(...looseBlocks(html.slice(done, match.index)));
+    done = Math.max(end, start);
+    BLOCK_TAG_RE.lastIndex = done;
 
     if (tag === "p") {
       blocks.push({ html: inner, list: null, ordinal: null });
-      BLOCK_TAG_RE.lastIndex = Math.max(end, start);
-      continue;
+    } else if (tag === "table") {
+      tables += 1;
+      for (const row of extractElements(inner, "tr")) {
+        const cells = extractElements(row, "td|th").filter((cell) => htmlToText(cell));
+        blocks.push({ html: cells.join(": "), list: null, ordinal: null, table: tables });
+      }
+    } else {
+      const kind = listKindFromAttrs(tag, attrs);
+      for (const [i, item] of extractElements(inner, "li").entries()) {
+        blocks.push({ html: item, list: kind, ordinal: kind === "decimal" ? i + 1 : null });
+      }
     }
-
-    // div / heading / table wrappers: descend so nested paragraphs are found.
   }
 
-  if (blocks.length === 0 && html.trim().length > 0) {
-    blocks.push({ html, list: null, ordinal: null });
-  }
-
-  return blocks;
+  // A page without any paragraph or list is one block.
+  if (blocks.length === 0) return html.trim() ? [{ html, list: null, ordinal: null }] : [];
+  return [...blocks, ...looseBlocks(html.slice(done))];
 }
 
 const NUMBER_PREFIX_RE = /^\s*(?:<[^>]+>\s*)*(\d{1,2}[a-z]?)[.)]\s/;
@@ -596,6 +667,8 @@ interface PoolSpec {
   minLevel?: number;
   levels?: number[];
   excludes?: string[];
+  /** "SOC317H1 – SOC354H1": first and last course of a numbered run. */
+  between?: [string, string];
   description: string;
 }
 
@@ -771,10 +844,47 @@ function matchPool(rest: string): { len: number; pool: PoolSpec } | null {
   };
 }
 
+const COURSE_RANGE_RE = new RegExp(`^(${COURSE_CODE_SOURCE})\\s*[-–—]\\s*(${COURSE_CODE_SOURCE})`);
+
+/** ASMAJ1013: `1.0 SOC credit from 300-level "Program-Only" courses (SOC317H1 – SOC354H1; ...)`. */
+const PROGRAM_ONLY_RE = new RegExp(
+  `^(\\d+(?:\\.\\d+)?) (?:[A-Z]{3} )?credits? from (?:[1-9]00-level )?[^()\\d]*\\bcourses ` +
+    `\\( ?(${COURSE_RANGE_RE.source.slice(1)}) ?(?:; ?offerings will vary[^()]*)?\\)\\.?$`,
+  "i",
+);
+
+/** A run of consecutive courses, "FREB01H3-FREB84H3, except FREB17H3". */
+function matchCourseRange(rest: string): { len: number; pool: PoolSpec } | null {
+  const match = rest.match(COURSE_RANGE_RE);
+  if (!match) return null;
+  const [run, first, last] = match as unknown as [string, string, string];
+  const subject = courseSubject(first);
+  const start = courseNumber(first);
+  const end = courseNumber(last);
+  if (
+    subject === null || subject !== courseSubject(last) || first.slice(-1) !== last.slice(-1) ||
+    start === null || end === null || start >= end
+  ) return null;
+
+  const comma = rest.slice(run.length).match(/^\s*,?/)![0].length;
+  const excludes = matchExclusions(rest.slice(run.length + comma));
+  const len = excludes ? run.length + comma + excludes.len : run.length;
+  return {
+    len,
+    pool: {
+      credits: null,
+      subject,
+      between: [first, last],
+      ...(excludes?.codes.length ? { excludes: excludes.codes } : {}),
+      description: rest.slice(0, len).replace(/\s+/g, " ").trim(),
+    },
+  };
+}
+
 /** Parse a complete subject/level qualifier. A prefix match could silently
  * discard conditions such as a required grade or department approval. */
 export function parseCoursePool(qualifier: string): Extract<ProgramReq, { kind: "pool" }> | null {
-  const match = matchPool(qualifier);
+  const match = matchCourseRange(qualifier) ?? matchPool(qualifier);
   if (!match || match.len !== qualifier.length) return null;
   return { kind: "pool", ...match.pool };
 }
@@ -797,9 +907,17 @@ const SUBSET_MARKER_RE = /^(?:including|of\s+which|which\s+must\s+include)\b/i;
 const FROM_FILLER_RE =
   /^(?:selected|chosen|taken|from|of|in|among|amongst|the|following|list|lists|groups?|courses?|total|these|below|credit|credits)\b/;
 
+/**
+ * "2.0 credits to be chosen among the FRE courses in Teaching and Learning:
+ * FRE325H5, ..." (ERSPE1092). The label only names the list after its colon, so
+ * it must not be read as a choice of any FRE course.
+ */
+const LIST_LABEL_RE = new RegExp(`^to be chosen [^:;()]*(?=:\\s*${COURSE_CODE_SOURCE})`);
+
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let buffer: string[] = [];
+  let depth = 0;
 
   const flush = (): void => {
     const joined = buffer.join(" ").replace(/\s+/g, " ").trim();
@@ -822,11 +940,26 @@ function tokenize(text: string): Token[] {
     if (ch === "(" || ch === "[") {
       flush();
       tokens.push({ k: "lparen" });
+      depth += 1;
       i += 1;
       continue;
     }
 
     if (ch === ")" || ch === "]") {
+      if (depth === 0) {
+        // "ENGC78H3)/FLMC78H3" is missing its opening bracket. The list goes on.
+        if (/[A-Z]{3,4}\d{2,3}(?:[HY]\d)?\s*$/.test(text.slice(0, i))) {
+          i += 1;
+          continue;
+        }
+        if (!/\w/.test(text.slice(i))) break;
+        // "I) HIS476Y1 and a seminar; or II) ..." labels parts of a sentence.
+        const label = buffer.pop() ?? "";
+        flush();
+        tokens.push({ k: "text", text: label + text.slice(i) });
+        break;
+      }
+      depth -= 1;
       flush();
       tokens.push({ k: "rparen" });
       i += 1;
@@ -847,6 +980,14 @@ function tokenize(text: string): Token[] {
     }
 
     const rest = text.slice(i);
+
+    const range = matchCourseRange(rest);
+    if (range) {
+      flush();
+      tokens.push({ k: "pool", pool: range.pool });
+      i += range.len;
+      continue;
+    }
 
     const course = rest.match(new RegExp(`^${COURSE_CODE_SOURCE}`));
     if (course) {
@@ -874,6 +1015,12 @@ function tokenize(text: string): Token[] {
       if (filler) {
         if (lastToken.k !== "from") tokens.push({ k: "from" });
         i += filler[0].length;
+        continue;
+      }
+      const label = rest.match(LIST_LABEL_RE);
+      if (label) {
+        tokens.push({ k: "text", text: label[0] });
+        i += label[0].length;
         continue;
       }
     }
@@ -1406,11 +1553,37 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** The most a program can be worth: an honours degree. */
+const DEGREE_CREDITS = 20;
+
+const BRACKETED_TOTAL_RE =
+  /\((?:(?:a )?total of |no more than )?(\d+(?:\.\d+)?) credits?(?: in total)?\)/gi;
+
+/**
+ * The total a clause prints beside its courses, as a label ("Core courses (1.5
+ * credits): A and B") or at the end ("A and B (total of 1.0 credit)"). It says
+ * what the listed courses add up to, or how much of the list to take.
+ */
+function printedTotal(text: string, sum: number): number | null {
+  const plain = normalizeCreditUnits(text);
+  const [total, ...others] = plain.matchAll(BRACKETED_TOTAL_RE);
+  if (!total || others.length) return null;
+  const credits = Number(total[1]);
+  const before = plain.slice(0, total.index);
+  if (ANY_CREDITS_RE.test(before)) return null;
+  if (!COURSE_CODE_IN_TEXT.test(before)) return /[a-z]/i.test(before) ? credits : null;
+  // `sum` counts the printed amount too. If the courses are worth less than it,
+  // it is the heading of the rows below: "TRN250Y1 Year 3 (2 FCEs)".
+  const closes = /^\.?$/.test(plain.slice(total.index + total[0].length).trim());
+  return closes && credits <= sum - credits ? credits : null;
+}
+
 /**
  * Credits a clause contributes. Normally `creditsForReq`, except when the
- * clause uses "including" / "of which": those name a *subset* of the credits
- * already required, so the clause is worth the largest component rather than
- * the sum ("4.0 credits, including 1.0 credit at the 300+ level" is 4.0).
+ * clause prints its own total, or uses "including" / "of which": those name a
+ * *subset* of the credits already required, so the clause is worth the largest
+ * component rather than the sum ("4.0 credits, including 1.0 credit at the 300+
+ * level" is 4.0).
  */
 function creditsForClause(req: ProgramReq, text: string): number | null {
   const additional = text.match(ADDITIONAL_CREDITS_RE) ?? text.match(SUBJECT_CREDITS_RE);
@@ -1435,7 +1608,9 @@ function creditsForClause(req: ProgramReq, text: string): number | null {
     return max;
   }
 
-  return creditsForReq(req);
+  const sum = creditsForReq(req);
+  if (sum === null || req.kind !== "allOf") return sum;
+  return printedTotal(text, sum) ?? sum;
 }
 
 const SUBSET_TEXT_RE = /\b(?:including|of\s+which|which\s+must\s+include)\b/i;
@@ -1456,6 +1631,8 @@ const SUBSET_TEXT_RE = /\b(?:including|of\s+which|which\s+must\s+include)\b/i;
  *   are advisory.
  * - `<ul>` bullets attach to the preceding clause (they enumerate its groups
  *   or restate its constraints) rather than becoming clauses of their own.
+ * - A table row is a clause, unless another clause picks "from Table N". Then
+ *   its courses are that clause's options.
  * - Within a clause: `;` and `,` are AND, `/` is OR, `( ... )` groups an AND
  *   pair acting as one alternative.
  */
@@ -1474,7 +1651,11 @@ export function parseCompletionRequirements(
     return current;
   };
 
-  const blocks = extractBlocks(rawHtml);
+  // Below the rules that pick from a table, a note set apart is a row of its own.
+  const html = /<table\b/i.test(rawHtml)
+    ? rawHtml.replace(/(?:<br\s*\/?>\s*){2,}(?=(?:<[^>]+>\s*)*note\s*:)/gi, "</p><p>")
+    : rawHtml;
+  const blocks = extractBlocks(html);
   let blockIndex = 0;
   /** How many `<ul>` bullets have been merged into the current clause. */
   let bulletCount = 0;
@@ -1483,9 +1664,12 @@ export function parseCompletionRequirements(
   let noteList = false;
   let referenceSection = false;
 
-  for (const block of blocks) {
-    const lines =
-      block.list === null ? splitParagraphLines(block.html) : [block.html];
+  const tableRows = new Map<ProgramClause, number>();
+
+  for (const [position, block] of blocks.entries()) {
+    const lines = block.list === null && !block.table
+      ? splitParagraphLines(block.html)
+      : [block.html];
 
     for (const lineHtml of lines) {
       blockIndex += 1;
@@ -1546,7 +1730,7 @@ export function parseCompletionRequirements(
         // Keep a standalone total as a note in its original slot. This keeps
         // persisted section.clause keys stable and avoids claiming courses
         // for program-wide level minimums a second time.
-        const plain = normalized.match(/^(\d+(?:\.\d+)?)\s*credits?\b(?:\s*,?\s*including\b.*|\s*\(total\)|\s*specified as follows)?[.:]?$/i);
+        const plain = normalized.match(/^(\d+(?:\.\d+)?)\s*credits?\b(?:\s*,?\s*including\b.*|\s*\(total\)|\s*specified as follows|\s*are required)?[.:]?$/i);
         if (plain && courses.length === 0 && (blocks.length > 1 || lines.length > 1)) {
           totalCredits = Number(plain[1]);
           summary = true;
@@ -1574,9 +1758,7 @@ export function parseCompletionRequirements(
             .trim();
           bulletCount += 1;
 
-          for (const code of courses) {
-            if (!target.courses.includes(code)) target.courses.push(code);
-          }
+          target.courses = [...new Set([...target.courses, ...courses])];
 
           // The lead-in alone may have looked advisory ("Completion of either"
           // has no courses); re-judge now that the bullets are attached.
@@ -1585,12 +1767,25 @@ export function parseCompletionRequirements(
             target.courses.length > 0,
           );
           target.req = target.advisory ? null : reparseClause(target.text);
+          if (target.req) target.courses = withCompletedCodes(target.courses, target.text);
           target.credits =
             target.req === null
               ? null
               : creditsForClause(target.req, target.text);
           continue;
         }
+      }
+
+      // "Economics: 7.0 credits" loose above a numbered list names its section.
+      const part = block.loose && blocks[position + 1]?.ordinal === 1 &&
+        text.match(/^([^:()\d]{1,60}):\s*(\d+(?:\.\d+)?) credits?\b\.?(.*)$/i);
+      if (part && !courses.length) {
+        current = { label: part[1]!, credits: Number(part[2]), clauses: [] };
+        sections.push(current);
+        if (!part[3]) continue;
+        // What the credits must include stays a row for the student to check.
+        text = text.slice(part[1]!.length + 1).trim();
+        levelMinimum = true;
       }
 
       // Section headers.
@@ -1632,14 +1827,16 @@ export function parseCompletionRequirements(
         : manual ? { kind: "text", text } : reparseClause(text);
 
       bulletCount = 0;
-      ensureSection().clauses.push({
+      const clause: ProgramClause = {
         index,
         text,
         req,
         credits: req && !manual ? creditsForClause(req, text) : null,
-        courses,
+        courses: req && !manual ? withCompletedCodes(courses, text) : courses,
         advisory,
-      });
+      };
+      ensureSection().clauses.push(clause);
+      if (block.table) tableRows.set(clause, block.table);
     }
   }
 
@@ -1693,11 +1890,25 @@ export function parseCompletionRequirements(
       }
     }
   }
+  resolveTables(clauses, tableRows);
   resolveReferences(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
     if (only?.kind === "chooseCredits") totalCredits = only.credits;
+  }
+  // What a list of electives adds up to is not what the student has to earn. A
+  // clause is such a list if it is worth more than the program (or than a degree,
+  // if the page has no total), or if it follows "The following clusters of
+  // courses are neither mutually exclusive nor meant to limit choice"
+  // (ASMAJ2745). Those clusters end at the next numbered rule or stated amount.
+  for (const section of sections) {
+    let suggestions = false;
+    for (const clause of section.clauses) {
+      if (clause.index !== null || ANY_CREDITS_RE.test(normalizeCreditUnits(clause.text))) suggestions = false;
+      if (suggestions || (totalCredits ?? DEGREE_CREDITS) < (clause.credits ?? 0)) clause.credits = null;
+      suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
+    }
   }
   const confidence = scoreConfidence(sections);
   return {
@@ -1712,6 +1923,47 @@ function markAsReference(clause: ProgramClause): void {
   clause.advisory = true;
   clause.credits = null;
   clause.req = null;
+}
+
+/**
+ * "At least 0.5 credit at the A- or B-level, from the list of electives in
+ * Table 1 below" (SCCER1010 and SCCER1050, the only pages with such tables).
+ */
+const TABLE_CHOICE_RE =
+  /^(?:at least )?(\d+(?:\.\d+)?) credits?(?: at the ([^.,;:]+)-level)?,? from [^.,;:]*\btable (\d+)(?: below)?\s*\.?$/i;
+
+/**
+ * A clause can pick from a table elsewhere on the page. Its rows are then the
+ * options of that clause and not requirements of their own.
+ */
+function resolveTables(clauses: ProgramClause[], tableRows: Map<ProgramClause, number>): void {
+  const referenced = new Set<number>();
+  for (const clause of clauses) {
+    if (clause.advisory || tableRows.has(clause)) continue;
+    for (const match of clause.text.matchAll(/\btable (\d+)/gi)) referenced.add(Number(match[1]));
+
+    const choice = clause.text.match(TABLE_CHOICE_RE);
+    if (!choice) continue;
+    const rows = [...tableRows].filter(([, table]) => table === Number(choice[3])).map(([row]) => row);
+    // Every level the clause names needs its own row, "B-level: AFSB51H3, ...".
+    const levels = choice[2]?.split(/-? or |, ?/i).map((level) => `${level}-level:`.toLowerCase());
+    const picked = levels
+      ? rows.filter((row) => levels.some((level) => row.text.toLowerCase().startsWith(level)))
+      : rows;
+    if (picked.length < (levels?.length ?? 1)) continue;
+
+    clause.credits = Number(choice[1]);
+    clause.courses = [...new Set(picked.flatMap((row) => row.courses))];
+    clause.req = {
+      kind: "chooseCredits",
+      credits: clause.credits,
+      from: dedupe(picked.flatMap((row) => {
+        const options = normalizeCourseCodes(row.text.replace(/^[^:]*:\s*/, ""));
+        return flattenOptions(new ReqParser(tokenize(options)).parseSequence(true));
+      })),
+    };
+  }
+  for (const [row, table] of tableRows) if (referenced.has(table)) markAsReference(row);
 }
 
 /**
@@ -1743,7 +1995,7 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
   );
   for (const [i, heading] of clauses.entries()) {
     if (/\b(?:all required|must complete|mandatory)\b/i.test(heading.text)) continue;
-    const group = hasGroups && heading.text.match(/^(Group [A-Z0-9]|Cluster [A-Z]|List [A-Z]|Core Group)\b/);
+    const group = hasGroups && heading.text.match(/^(Group (?:[A-Z0-9]|\d[A-Z])|Cluster [A-Z]|List [A-Z]|Core Group)\b/);
     const title = heading.text.split(":", 1)[0]!.trim().toLowerCase();
     const key = group ? group[1]!.toLowerCase() : titles.has(title) ? title : null;
     const appendix = /^(?:\(sub-group: [^)]+\)|temporal requirement|(?:equivalent|methodology) courses)$/i.test(heading.text);
@@ -1946,8 +2198,47 @@ function parseLevelChoice(text: string): ProgramReq | null {
   return { kind: "chooseCredits", credits: Number(head[1]), from, minimums };
 }
 
+const COURSE_PAIR = `\\(? ?(${COURSE_CODE_SOURCE}) ?(?:\\+|and) ?(${COURSE_CODE_SOURCE}) ?\\)?`;
+
+/** "SOC101Y1, or a combination of SOC102H1+ SOC103H1, ..., or SOC100H1+ SOC150H1" (2020-21 ASMAJ1013). */
+const COMBINATIONS_RE = new RegExp(
+  `^(${COURSE_CODE_SOURCE}), or a combination of (${COURSE_PAIR}(?:, (?:or )?${COURSE_PAIR})*)\\.?$`,
+);
+
+/** Makes each pair of half courses a whole alternative to the full course before it. */
+function joinCombinations(text: string): string {
+  return text.replace(COMBINATIONS_RE, (_, full: string, list: string) => {
+    const pairs = [...list.matchAll(new RegExp(COURSE_PAIR, "g"))];
+    return [full, ...pairs.map(([, first, second]) => `(${first}, ${second})`)].join(" / ");
+  });
+}
+
+/** Rewrites the ways a clause can print its courses into plain full codes. */
+function normalizeCourseCodes(text: string): string {
+  return joinCombinations(joinFormerCodes(completeCampusDigits(spellOutCourses(text))))
+    // "ISP100H5 (0.5 credit)" restates what the course is worth.
+    .replace(
+      new RegExp(`^(${COURSE_CODE_SOURCE}) \\((\\d\\.\\d) credits?\\)\\.?$`, "i"),
+      (all, code: string, credits: string) =>
+        courseCreditWeight(code) === Number(credits) ? code : all,
+    )
+    // The bracket says which courses the label before it stands for.
+    .replace(PROGRAM_ONLY_RE, "$1 credits from $2");
+}
+
+/** Adds the codes that only become readable once `normalizeCourseCodes` has completed them. */
+function withCompletedCodes(courses: string[], text: string): string[] {
+  return [...new Set([...courses, ...(normalizeCourseCodes(text).match(COURSE_CODE_GLOBAL) ?? [])])];
+}
+
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = normalizeCreditUnits(text.trim())
+  const trimmed = normalizeCreditUnits(normalizeCourseCodes(text.trim()))
+    // ERMAJ1056: "2.0 credits to be chosen among ...: A, B ; C ; 1.5 credits". One
+    // list, whose semicolons only separate departments, runs to the next amount.
+    .replace(
+      /\bcredits? to be chosen [^:;]*:.*?(?=;\s*\d+(?:\.\d+)? credits?\b|$)/gi,
+      (list) => list.replace(/;/g, ","),
+    )
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     // A permission-only alternative does not create another credit target.
     .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "")
@@ -2126,6 +2417,13 @@ function poolAccepts(pool: PoolSpec, code: string): boolean {
 
   if (pool.subject !== undefined && courseSubject(code) !== pool.subject) {
     return false;
+  }
+
+  if (pool.between) {
+    const [first, last] = pool.between;
+    const number = courseNumber(code) ?? 0;
+    if (code.slice(-1) !== first.slice(-1)) return false;
+    if (number < courseNumber(first)! || number > courseNumber(last)!) return false;
   }
 
   const level = courseLevel(code);
