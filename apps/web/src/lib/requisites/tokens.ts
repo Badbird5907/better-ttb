@@ -29,7 +29,9 @@ export type Token =
   | { kind: "text"; text: string }
   | { kind: "minGrade"; minGrade: number; wholeList: boolean }
   | { kind: "op"; value: ";" | "," | "/" }
-  | { kind: "and" | "or" }
+  | { kind: "and" }
+  // `any` marks "and/or", where each option is clearly enough.
+  | { kind: "or"; any?: boolean }
   // A closing "or permission of the instructor". It stands in for everything
   // before it in the brackets ("group") or in the comma list ("list").
   | { kind: "waiver"; text: string; covers: "group" | "list" }
@@ -189,7 +191,7 @@ function consumeJoin(rest: string, tokens: Token[]): number {
   if (isOr) {
     if (separator) tokens.pop();
     if (readable) {
-      tokens.push({ kind: "or" });
+      tokens.push(/^and/i.test(join[1]!) ? { kind: "or", any: true } : { kind: "or" });
       return join[0].length;
     }
     return join[0].length + consumeAlternative(following, separator, tokens);

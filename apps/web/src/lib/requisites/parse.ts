@@ -256,6 +256,20 @@ class Parser {
     );
   }
 
+  /** True when nothing follows the bracket that opens here in this segment. */
+  private bracketEndsSegment(): boolean {
+    let depth = 0;
+    let end = this.pos;
+    do {
+      const kind = this.tokens[end]?.kind;
+      if (kind === "lparen") depth += 1;
+      else if (kind === "rparen") depth -= 1;
+      end += 1;
+    } while (depth > 0 && end < this.tokens.length);
+    const following = this.tokens[end];
+    return following === undefined || following.kind === "rparen" || (following.kind === "op" && following.value === ";");
+  }
+
   /** A sequence separated by `;` (AND). */
   parseSequence(): ReqNode {
     const parts: ReqNode[] = [this.parseCommaList()];
@@ -325,7 +339,15 @@ class Parser {
       // does not leak in as a spurious text leaf here.
     }
 
-    const type = orMode || isEnumeration(this.tokens.slice(start, this.pos)) ? "or" : "and";
+    const list = this.tokens.slice(start, this.pos);
+    const last = orMode ? null : closingOption(list);
+    const join = list.at(-2);
+    if (last?.kind === "course" && join?.kind === "or" && !join.any) {
+      // "A, B or C" can mean any one of them, or A and either of the others.
+      const needs = parts.map((part) => (part.type === "or" ? part.children : [part]));
+      return this.withWaiver("list", bothReadings(needs.flat().map((option) => [option]), needs));
+    }
+    const type = orMode || last ? "or" : "and";
     return this.withWaiver("list", parts.length === 1 ? parts[0]! : { type, children: parts });
   }
 
@@ -353,10 +375,18 @@ class Parser {
 
   /**
    * `nOf`: consumes a comma-separated list (each element may be an OR of
-   * `/`-joined items) until the segment ends (rparen, `;`, or end of input).
+   * `/`-joined items) until the segment ends (rparen, `;`, or end of input) or
+   * a comma leads to a credit total or prose, which is a rule of its own.
    */
   private parseNOf(n: number): ReqNode {
     const children: ReqNode[] = [];
+    // "one of [A, B, or C]" brackets the list itself.
+    if (this.peek()?.kind === "lparen" && this.bracketEndsSegment()) {
+      this.next();
+      const list = this.parseNOf(n);
+      this.next();
+      return list;
+    }
 
     while (!this.atSegmentEnd()) {
       // Repeated quantifiers introduce separate requirements (HMB310H1).
@@ -365,11 +395,11 @@ class Parser {
       // and slash chains still form a single choice within the count.
       children.push(this.parseWordAnd());
 
-      if (this.peek()?.kind === "or" || this.atOperator(",")) {
-        this.next();
-        continue;
-      }
-      break;
+      const afterOr = this.peek()?.kind === "or";
+      if (!afterOr && !this.atOperator(",")) break;
+      this.next();
+      const following = this.peek()?.kind;
+      if (!afterOr && (following === "credits" || following === "text")) break;
     }
 
     return { type: "nOf", n, children };
@@ -473,11 +503,11 @@ function courseNode(code: string, minGrade: number | undefined): ReqNode {
     : { type: "course", code, minGrade };
 }
 
-/** "A, B or C" and "A, B, or C": plain courses whose last separator is "or". */
-function isEnumeration(tokens: readonly Token[]): boolean {
+/** The last item of "A, B or C", where only courses come before the "or". */
+function closingOption(tokens: readonly Token[]): Token | null {
   const last = tokens.at(-1);
   const others = tokens.slice(0, -1);
-  return (
+  const isList =
     others.length > 3 &&
     others.every((token, index) =>
       index % 2 === 0
@@ -485,9 +515,9 @@ function isEnumeration(tokens: readonly Token[]): boolean {
         : index === others.length - 1
           ? token.kind === "or"
           : token.kind === "op" && token.value === ",",
-    ) &&
-    (last?.kind === "course" || (last?.kind === "text" && !EQUIVALENT.test(last.text)))
-  );
+    );
+  if (!isList || !last) return null;
+  return last.kind === "course" || (last.kind === "text" && !EQUIVALENT.test(last.text)) ? last : null;
 }
 
 function splitAt(items: ReqNode[], joins: Array<"and" | "or">, separator: "and" | "or"): ReqNode[][] {

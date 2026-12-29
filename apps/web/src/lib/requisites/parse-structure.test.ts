@@ -171,6 +171,17 @@ describe("and, or, slashes and brackets", () => {
     expect(status(raw, "CJH332H1")).toBe("unknown");
   });
 
+  it("only trusts \"A, B or C\" as a free choice when the wording says so", () => {
+    // SPA201H1, then THRC21H3
+    expect(status("SPA102H1, SPA100Y1, or Spanish placement test", "SPA102H1")).toBe("met");
+    expect(status("THRA10H3 and one of [THRB20H3, THRB21H3, or THRB22H3]", "THRA10H3 THRB20H3")).toBe("met");
+    // BMS422H1 could need the first two courses as well.
+    const unclear = "Students are also required to complete BMS110Y1, BMS331H1, BMS310Y1 or BMS421H1.";
+    expect(status(unclear, "BMS110Y1")).toBe("unknown");
+    expect(status(unclear, "BMS110Y1 BMS331H1 BMS421H1")).toBe("met");
+    expect(status(unclear, "BMS100H1")).toBe("unmet");
+  });
+
   it("accepts the listed option of MIE540H1 although the next one is missing", () => {
     expect(status("MIE231H1/MIE236H1, or", "MIE236H1")).toBe("met");
     expect(status("MIE231H1/MIE236H1, or", "")).toBe("unknown");
@@ -179,6 +190,14 @@ describe("and, or, slashes and brackets", () => {
   it("keeps an \"and permission\" condition required", () => {
     expect(status("CSC148H1 and permission of the instructor", "CSC148H1")).toBe("unknown");
     expect(status("CSC148H1 and permission of the instructor", "")).toBe("unmet");
+  });
+
+  it("ends PHL340H1's \"one of\" list where a rule in prose follows", () => {
+    const raw = "One of COG250Y1/PHL240H1, 7.5 courses (in any field) with at least 1.5 in philosophy";
+    expect(status(raw, "COG250Y1")).toBe("unknown");
+    expect(status(raw, "PHL100Y1")).toBe("unmet");
+    // BIO313H5
+    expect(status("one of the following courses: BIO259H5 or PSY201H5 or equivalent", "PSY201H5")).toBe("met");
   });
 
   // PHL357H1
