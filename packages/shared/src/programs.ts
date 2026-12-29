@@ -555,6 +555,45 @@ function normalizeCreditUnits(text: string): string {
   );
 }
 
+const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/** "(MAT148H1, MAT149H1/ MAT137Y1)": two half courses, or the year course that covers both. */
+const PAIR_OR_YEAR_RE =
+  /\(\s*(([A-Z]{3,4})\d{2,3}H\d)\s*,\s*(\2\d{2,3}H\d)\s*\/\s*(\2\d{2,3}Y\d)\s*(?:\)|(?=;))/g;
+const ONE_OR_BOTH_RE = new RegExp(
+  `\\bone or both of \\(\\s*(${COURSE_CODE_SOURCE}) and (${COURSE_CODE_SOURCE})\\s*\\)`,
+  "gi",
+);
+const BRACKETED_PAIR_RE = new RegExp(
+  `(\\bor |\\[)\\((${COURSE_CODE_SOURCE})\\) and \\((${COURSE_CODE_SOURCE})\\)`,
+  "g",
+);
+/** One amount for one list. A second amount in the clause may belong to its own list. */
+const WORDED_AMOUNT_RE = new RegExp(
+  `^(${NUMBER_WORDS.join("|")}) (FCE(?:['’]?s)?|(full|half)[- ]courses?(?:[- ]equivalents?)?) ` +
+    `(?=from(?: the following[a-z ]*)?:?[\\s(]*${COURSE_CODE_SOURCE}` +
+    "(?!.*\\b(?:FCEs?|full|half|credits?|note)\\b))",
+  "i",
+);
+
+/**
+ * Regroups wordings the grammar would misread. Only the parse uses the result:
+ * the clause keeps the calendar's own text.
+ */
+function regroupOptions(text: string): string {
+  return text
+    .replace(PAIR_OR_YEAR_RE, "(($1, $3)/ $4)")
+    .replace(ONE_OR_BOTH_RE, "$1/ $2")
+    // "[or (SOCA03Y3) or (SOCA01H3) and (SOCA02H3)]"
+    .replace(BRACKETED_PAIR_RE, "$1($2 and $3)")
+    // "1.0 credit at the C-level in VPS courses"
+    .replace(/\bat the ([A-D])-level in ([A-Z]{3}) courses\b/g, (_, letter: string, subject: string) =>
+      `in ${subject} courses at the ${letter.charCodeAt(0) - 64}00-level`)
+    // "One full-course equivalent from the following list"
+    .replace(WORDED_AMOUNT_RE, (_, count: string, _unit: string, size?: string) =>
+      `${(NUMBER_WORDS.indexOf(count.toLowerCase()) + 1) * (size?.toLowerCase() === "half" ? 0.5 : 1)} credits `);
+}
+
 /** A Notes list can mix program requirements with advice and exceptions. */
 function classifyNote(text: string, hasCourses: boolean): "advisory" | "manual" | "required" {
   // A qualification on a later, optional alternative does not make the
@@ -1952,7 +1991,7 @@ function parseLevelChoice(text: string): ProgramReq | null {
 }
 
 function reparseClause(text: string): ProgramReq | null {
-  const trimmed = normalizeCreditUnits(text.trim())
+  const trimmed = regroupOptions(normalizeCreditUnits(text.trim()))
     .replace(/^(?:foundations course|capstone course|in (?:first|second) year (?:or|and) higher) \([\d.]+ credits?\):\s*/i, "")
     // A permission-only alternative does not create another credit target.
     .replace(/\s+or another (?:\d+(?:\.\d+)? credits?|[HY]) course approved by\b.*$/i, "")
