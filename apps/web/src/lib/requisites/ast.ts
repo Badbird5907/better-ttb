@@ -8,6 +8,8 @@ export interface CreditsNode {
   campus?: string;
   /** Set for "3.0 credits in PHL, including ...". What stands beside it is part of the total. */
   includes?: true;
+  /** A following list explicitly identifies courses in this field. */
+  includedCodes?: string[];
   /** Rules beside it whose courses do not clearly count here again. */
   besides?: ReqNode[];
 }

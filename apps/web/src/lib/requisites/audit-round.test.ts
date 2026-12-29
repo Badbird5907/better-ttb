@@ -123,3 +123,106 @@ describe("marks on a credit amount", () => {
     expect(status(done.replace("70", "90").replace("212H1", "212H5"))).toBe("unknown");
   });
 });
+
+describe("fields, course counts and levels", () => {
+  it.each([
+    ["AST310H1", "Any AST 100-level or AST 200-level course", "AST201H1", "AST301H1"],
+    ["VIC170Y1", "1.0 credit selected from first-year course offerings in the sciences (0.5 credit must be a BIO course)",
+      "BIO120H1 BIO130H1", "CHM135H1 CHM136H1"],
+    ["ANT426H1", "0.5 credit at the 300-level from Anthropology Group C: Society, Culture, and Language, or Jewish Studies or History",
+      "CJS392H1", "HIS103Y1"],
+    ["CDN406H1", "4.0 credits or 1.0 credit in Canadian Studies", "CDN265H1 CDN267H1", "CDN265H1"],
+    ["HIS477H1", "9.0 credits including 1.0 credit in History", full(8) + " HIS103Y1", full(8)],
+    ["ESS245H1", "1.0 credit from first-year math, or physics courses except MAT193H1, PHY198H1, PHY199H1",
+      "MAT135H1 MAT136H1", "PHY198H1 PHY199H1"],
+    ["TEP440H1", "4.0 full courses", full(4), full(3)],
+    ["POL352H1", "0.5 POL 200-level course", "POL208H1", "POL308H1"],
+    ["SDS455H1", "Coursework in SDS at the 300 level or higher", "SDS345H1", "SDS245H1"],
+    ["CAR329H1", "0.5 credit in Caribbean Studies", "CAR120Y1", ""],
+    ["EDS368H1", "One 200-level course in Education and Society", "EDS260H1", "EDS160H1"],
+    ["ENV307H1", "An environmental studies half course", "ENV100H1", ""],
+    ["HPS245H1", "0.5 credit in any of the following: HPS, history, sociology, or another field that intersects with the social sciences",
+      "HPS100H1", ""],
+    ["HPS208H1", "0.5 credit in HPS/ PHL/ VIC (Science, Technology, and Society courses)", "HPS200H1", ""],
+    ["CLA497H5", "2.5 credits in Classics, including at least 1.5 credits at the 300 level",
+      "CLA204H5 CLA231H5 CLA303H5 CLA310H5 CLA317H5", "CLA204H5 CLA231H5 CLA303H5 CLA310H5"],
+    ["RLG497Y5", "2.0 RLG credtis", "RLG101H5 RLG203H5 RLG205H5 RLG210H5", "RLG101H5 RLG203H5 RLG205H5"],
+    ["BIOD43H3", "Completion of an A-level Physics course.", "PHYA11H3", "PHYB11H3"],
+    ["POLB30H3", "0.5 credit in Political Science", "POLA01H3", ""],
+    ["POLC40H3", "One B-level full credit in Political Science", "POLB56H3 POLB57H3", "POLB56H3"],
+    ["CITC01H3", "8.0 credits, including at least 1.5 credits at the B-level from City Studies, Geography, Political Science or Sociology.",
+      full(7) + " CITB01H3 CITB04H3 POLB56H3", full(7) + " CITB01H3 CITB04H3 POLA01H3"],
+    ["VPHC74H3", "2.0 credits at the B-level in Art History, Asian History, and/or Global Asia Studies courses, " +
+      "including at least 0.5 credit from the following: VPHB39H3, VPHB73H3, HISB58H3, GASB33H3.",
+      "VPHB39H3 VPHB73H3 HISB58H3 GASB33H3", "VPHB39H3 VPHB73H3 HISB58H3"],
+    ["WSTC25H3", "[1.0 credit at the A-level] and [1.0 credit at the B-level in WST courses, or other Humanities and Social Sciences courses]",
+      "WSTA01H3 WSTA03H3 WSTB05H3 WSTB11H3", "WSTA01H3 WSTA03H3"],
+  ])("%s checks both the field and amount", (host, raw, enough, short) => {
+    expect(check(host, raw)(enough)).toBe("met");
+    expect(check(host, raw)(short)).toBe("unmet");
+  });
+
+  it.each([
+    ["FRE490Y1", "Any 300+ FRE Linguistics/Literature/Second Language Learning course", "FRE245H1", "FRE304H1"],
+    ["MAT382H1", "2.5 AMP/MAT credits at the 100/200-level. Possible additional topic-specific prerequisites.", "MAT137Y1", full(3)],
+    ["CSC492H5", "At least three 300-level CSC half-courses and permission of the department.",
+      "CSC301H5 CSC309H5", "CSC301H5 CSC309H5 CSC311H5"],
+    ["FAH484H5", "Six FAH courses including a 300+ level half course and permission of instructor",
+      "FAH101H5 FAH105H5 FAH202H5 FAH287H5 FAH288H5 FAH289H5", "FAH101H5 FAH105H5 FAH202H5 FAH287H5 FAH288H5 FAH301H5"],
+    ["JFL454H5", "1.0 credit of FRE Linguistics at the 300-level", "FRE181H5 FRE227H5", "FRE301H5 FRE302H5"],
+    ["PSY400Y5", "0.5 credits in advanced laboratory or research courses in Psychology at the 300 or 400 level",
+      "PSY202H5", "PSY309H5"],
+    ["ANTB42H3", "any 4.0 credits in ANT, HLT, IDS, CIT, GGR, POL, SOC, GAS, HCS or Africa and Asia Area HIS courses",
+      "ANTB19H3", full(4)],
+    ["ANTD32H3", "2.0 full credits in Anthropology, one of which must be at the C-level", "ANTA01H3 ANTA02H3 ANTB19H3 ANTB20H3",
+      "ANTA01H3 ANTA02H3 ANTC11H3 HISC12H3"],
+    ["MUZD81H3", "A minimum overall average of B+ in MUZ/VPM courses, and at least 1.0 full credit in music at the C-level.",
+      "MUZA80H3 MUZB80H3", "MUZC80H3 MUZC81H3"],
+    ["WSTC10H3", "4.0 credits at the A or B-level in Humanities and Social Sciences, including 1.0 credit in WST courses or 1.0 credit in IDS courses",
+      full(4) + " WSTC02H3 WSTC13H3", full(4) + " WSTB05H3 WSTB11H3"],
+  ])("%s still checks a minimum beside a manual condition", (host, raw, short, possible) => {
+    expect(check(host, raw)(short)).toBe("unmet");
+    expect(check(host, raw)(possible)).toBe("unknown");
+  });
+
+  it("AFSD20H3 reads a total without the word credits", () => {
+    const status = check("AFSD20H3", "[12.0 including (IDSA01H3 or AFSA01H3 or POLC09H3)] or by instructor’s permission");
+    expect(status(full(12) + " IDSA01H3")).toBe("met");
+    expect(status(full(11) + " IDSA01H3")).toBe("unknown");
+  });
+
+  it("keeps other fields and content-based qualifications open", () => {
+    expect(check("POLB30H3", "0.5 credit in Political Science")("HISA01H3")).toBe("unknown");
+    expect(check("HPS208H1", "0.5 credit in HPS/ PHL/ VIC (Science, Technology, and Society courses)")("VIC200H1")).toBe("unknown");
+    const creative = check("ENGD95H3", "1.0 credit at the C-level in Creative Writing courses");
+    expect(creative("ENGC86H3 ENGC87H3")).toBe("unknown");
+    expect(creative("ENGB86H3 ENGB87H3")).toBe("unmet");
+  });
+});
+
+describe("breadth and distribution", () => {
+  const graph = buildRequisiteGraph([
+    ["CLA204H5", "Humanities"], ["MAT223H5", "Science"], ["PHL100Y1", "(2)"], ["GGR221H1", "(3)"], ["GGR270H1", "(5)"],
+  ].map(([code, category]) => ({
+    code, sectionCode: "F", cmCourseInfo: { distributionRequirements: [category], breadthRequirements: ["Category " + category] },
+  }) as unknown as Course));
+  it.each([
+    ["ANT359H5", "6.0 credits of which 0.5 credits must be a social science or humanities credit at the 200-level or higher",
+      full(5) + " MAT135H5 CLA204H5", full(5) + " MAT135H5 MAT223H5"],
+    ["NMC316H1", "1.0 credit in BR 1/BR 2", "PHL100Y1", "GGR270H1 GGR221H1"],
+    ["NMC256H1", "1.0 credit in Humanities/BR=1 or 2", "PHL100Y1", "GGR270H1 GGR221H1"],
+    ["GGR343H1", "0.5 credit in Geography (SOC SCI/BR=3)", "GGR221H1", "GGR270H1"],
+  ])("%s uses the timetable category", (host, text, enough, wrong) => {
+    const { root } = parseRequisite(text, { courseCode: host });
+    const status = (codes: string) => evaluateReq(root, transcript(codes), creditWeights(graph));
+    expect(status(enough)).toBe("met");
+    expect(status(wrong)).toBe("unmet");
+    expect(evaluateReq(root, transcript(enough))).toBe("unknown");
+  });
+
+  it.each(["GASB17H3", "WSTB09H3"])("%s leaves UTSC distribution for review", (courseCode) => {
+    const { root } = parseRequisite("1.0 credit at the A-level in any Humanities or Social Science courses", { courseCode });
+    expect(evaluateReq(root, transcript("ENGA01H3 ENGA02H3"), { get: () => 0.5, matchesCategory: () => true })).toBe("unknown");
+    expect(evaluateReq(root, transcript("ENGB01H3 ENGB02H3"))).toBe("unmet");
+  });
+});

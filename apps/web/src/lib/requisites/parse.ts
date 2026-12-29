@@ -259,6 +259,9 @@ function withRulesBeside(
 ): ReqNode {
   if (node.type === "credits") {
     if (campus) node = { ...node, campus };
+    if (node.includes && siblings.length === 1 && siblings[0]?.type === "nOf" && siblings[0].credits) {
+      node = { ...node, includedCodes: collectCourseCodes(siblings[0]) };
+    }
     const besides = rulesUsingCredits(node, siblings);
     if (!besides.length && prerequisite && isAdditional(node)) besides.push(prerequisite);
     return besides.length > 0 ? { ...node, besides } : node;

@@ -150,7 +150,7 @@ function coursesDone(node: ReqNode, completed: CompletedCourses): string[] {
 
 function creditStatus(node: CreditsNode, completed: CompletedCourses, weights?: CreditWeights): ReqStatus {
   const progress = (used?: ReadonlySet<string>) =>
-    creditProgress(node.raw, Object.keys(completed), weights, used, completed, node.campus)?.status ?? "unknown";
+    creditProgress(node.raw, Object.keys(completed), weights, used, completed, node.campus, node.includedCodes)?.status ?? "unknown";
   const status = progress();
   const additional = isAdditional(node);
   const besides = node.besides ?? [];

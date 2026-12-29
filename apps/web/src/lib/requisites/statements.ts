@@ -436,7 +436,7 @@ function classify(raw: string, kind: RequisiteKind, isFirst: boolean): Statement
 /** "Students must be in the final year of the Major in Ethics, Society, and Law." */
 function isPlainSentence(text: string, kind: RequisiteKind): boolean {
   if (kind === "recprep" && HAS_COURSE.test(text)) return talksAboutCourses(text);
-  return TALKS_ABOUT.test(text) && !HAS_COURSE.test(text) && !/;|\d\s*credits?\b/i.test(text);
+  return TALKS_ABOUT.test(text) && !HAS_COURSE.test(text) && !/;|\d\s*(?:full )?credits?\b/i.test(text);
 }
 
 function coursesDropped(text: string): Statement | null {

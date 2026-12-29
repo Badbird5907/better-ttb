@@ -340,7 +340,19 @@ function applySubjects(tokens: Token[]): Token[] {
 
   tokens.forEach((total, index) => {
     // The brackets open after the comma that stands for "including".
-    if (total.kind !== "credits" || !total.includes || tokens[index + 2]?.kind !== "lparen") return;
+    if (total.kind !== "credits" || !total.includes) return;
+    // In "A or B-level ... including 1.0 in X or 1.0 in Y", both
+    // alternatives must be at the stated level.
+    const levels = total.raw.match(/\bat the ([A-D](?:-? or [A-D])?-level)\b/);
+    if (levels && tokens[index + 2]?.kind === "credits") {
+      for (let i = index + 2; i < tokens.length; i += 2) {
+        const token = tokens[i];
+        if (token?.kind !== "credits" || /level/i.test(token.raw)) break;
+        result[i] = { ...token, raw: `${token.raw} at the ${levels[1]}` };
+        if (tokens[i + 1]?.kind !== "or") break;
+      }
+    }
+    if (tokens[index + 2]?.kind !== "lparen") return;
     for (let i = index + 2, depth = 0; i < tokens.length; i += 1) {
       const token = result[i]!;
       if (token.kind === "lparen") depth += 1;

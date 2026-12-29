@@ -127,6 +127,21 @@ const FINAL_CHOICE = new RegExp(
 const CONCURRENT_GROUP = new RegExp(`\\[(${CODE_LIST} as co-?requisites? with permission)\\]`, "gi");
 const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken )?concurrently)\\.?$`, "gi");
 
+/** Expand omitted units and shared qualifiers before splitting alternatives. */
+function expandCreditUnits(text: string): string {
+  return text
+    .replace(/\bcredtis\b/gi, "credits")
+    .replace(/\b(\d+\.\d+) including\b/gi, "$1 credits including")
+    .replace(/\b([A-Z]{3}) (\d00-level) or \1 (\d00-level) course\b/g, "$1 $2 or $3 course")
+    .replace(/\b(\d00-level course in [A-Z]{3}) or equivalent\b/g, "one $1 or equivalent")
+    .replace(/^Coursework in ([A-Z]{3}) at the (\d00 level or higher)\b/i, "one $2 $1 course")
+    .replace(/\bincluding (first[ -]year [a-z]+ and\/or [a-z]+)\.?$/i, "including one $1 course")
+    .replace(/(\d+(?:\.\d+)? full credits? in [a-z ]+), one of which must be at the ([A-D]-level)/gi,
+      "$1, including 1.0 credit at the $2")
+    .replace(/selected from first-year course offerings in the sciences \((\d\.\d credit) must be a ([A-Z, or]+) course\)/g,
+      "in first-year sciences, including $1 in $2");
+}
+
 /**
  * Rewrites bracket shorthand into the plain list form the parser reads:
  * alternatives in brackets, renamed courses, and a slash or bracket that the
@@ -134,7 +149,7 @@ const CONCURRENT_LIST = new RegExp(`(^|; )(${CODE}(?:\\s*/\\s*${CODE})* (?:taken
  */
 export function regroupBrackets(text: string): string {
   return (
-    separateFullYear(groupNumberedOptions(repairOptions(text))).replace(FINAL_CHOICE, "$1, $2")
+    separateFullYear(groupNumberedOptions(repairOptions(expandCreditUnits(text)))).replace(FINAL_CHOICE, "$1, $2")
       .replace(CONCURRENT_GROUP, (_group, body: string) => `[${protectProse(body)}]`)
       .replace(CONCURRENT_LIST, (_list, join: string, body: string) => join + protectProse(body))
       // "LIN104H5 (formerly LIN208H5)": either code counts

@@ -65,13 +65,13 @@ function matchesCategory(course: Course, categories: readonly string[]): boolean
   if (categories.includes("SSc")) {
     const distribution = course.cmCourseInfo?.distributionRequirements ?? [];
     if (course.code.endsWith("5") && distribution.length) {
-      if (distribution.includes("Social Science")) return true;
+      if (distribution.includes("Social Science") || (categories.includes("Hum") && distribution.includes("Humanities"))) return true;
       if (distribution.some((name) => ["Humanities", "Science", "None"].includes(name))) return false;
     }
     for (const { org, breadthTypes } of course.breadths ?? []) {
       if (!org || typeof org !== "object" || !("code" in org) || org.code !== "ERIN" || !Array.isArray(breadthTypes)) continue;
       const codes = breadthTypes.map((type) => type?.code);
-      if (codes.includes("SSc")) return true;
+      if (codes.some((code) => categories.includes(code))) return true;
       if (codes.includes("Hum") || codes.includes("Sci")) return false;
     }
     return undefined;
