@@ -16,6 +16,8 @@ afterEach(() => {
   resetProgramCatalogCache();
 });
 
+const CATALOGUES: readonly CatalogKey[] = [...CALENDAR_YEARS, "engineering"];
+
 const published = async (edition: CatalogKey) => (await loadProgramCatalog(edition)).programs;
 
 const found = (programs: readonly DegreeProgram[], query: string) =>
@@ -68,6 +70,24 @@ describe("ranking", () => {
       // Canadian Studies has the same initials and stays in the list.
       expect(results).toContain("ASMAJ0728");
     }
+  });
+
+  it.each(CALENDAR_YEARS)("reads an acronym as the subject before counting the type in %s", async (year) => {
+    // Drama Specialist, Forest Conservation Specialist and Economics Major share these letters.
+    const programs = await published(year);
+    const names = Object.fromEntries(programs.map((program) => [programKey(program.id), program.name]));
+    for (const query of ["ds", "ds specialist"]) {
+      expect(names[found(programs, query)[0]!]).toBe("Data Science Specialist");
+    }
+    expect(names[found(programs, "fcs specialist")[0]!]).toBe("Forest Conservation Science Specialist");
+    expect(names[found(programs, "em")[0]!]).toMatch(/^Economics (?:&|and) Mathematics Specialist$/);
+    // Counting the type still works.
+    expect(found(programs, "csm")).toContain("ASMAJ1689");
+    expect(found(programs, "ds")).toContain("ASSPE2148");
+  });
+
+  it("keeps an Engineering degree's acronym, which includes its type", async () => {
+    expect(found(await published("engineering"), "ee")[0]).toBe("AEELEBASC");
   });
 
   it("puts an exact name before a longer one that shares its words", async () => {
@@ -147,6 +167,27 @@ describe("official wording", () => {
     const missed = programs.filter((program) => program.degree &&
       !filterPrograms(index, `${program.name} ${program.degree}`, "all", 1000).matches.includes(program));
     expect(missed).toEqual([]);
+  });
+
+  it.each(CATALOGUES)("finds each program by its whole official title in %s", async (edition) => {
+    const programs = await published(edition);
+    const index = buildProgramIndex(programs);
+    const missed = programs.filter((program) =>
+      !filterPrograms(index, program.title, "all", 1000).matches.includes(program));
+    expect(missed).toEqual([]);
+    expect(found(UTSC, UTSC[2]!.title)).toEqual(["SCMAJ1688C"]);
+  });
+
+  it("isn't matched by a part of a word that most titles share", async () => {
+    // Nearly every title says "Program", and most say "(Arts Program)" or "(Science Program)".
+    const programs = await published("2026-27");
+    for (const query of ["am", "gr", "pr", "prog", "ram", "art", "sci"]) {
+      expect(found(programs, query).length, query).toBeLessThan(programs.length / 3);
+    }
+    expect(found(UTSC, "pro")).toEqual([]);
+    expect(found(UTSC, "in")).not.toContain("SCMAJCIT");
+    // "art" is a subject. The whole word names a degree.
+    expect(found(UTM, "geography art")).toEqual([]);
   });
 
   it("accepts every spelling of co-op, and only for co-op programs", () => {

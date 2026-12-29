@@ -1,6 +1,6 @@
 import { courseSubject, type DegreeProgram, type ProgramType } from "@better-ttb/shared";
 
-import { programKey } from "./calendar";
+import { focusCodes, programKey } from "./calendar";
 
 /**
  * Client-side search over the selected calendar.
@@ -30,10 +30,14 @@ export interface ProgramSearchEntry {
   words: string[];
   /** First letter of each name word, e.g. "Computer Science Major" -> "csm". */
   initials: string;
+  /** The initials before the program type, e.g. "cs". */
+  subjectInitials: string;
   /** Familiar abbreviations that the name doesn't spell out. */
   aliases: string[];
-  /** Lowercased official title and subject areas, joined. The title states the degree. */
-  details: string;
+  /** Lowercased subject areas, joined. */
+  sections: string;
+  /** Lowercased words of the official title, which states the degree. */
+  title: string[];
 }
 
 const PROGRAM_ALIASES: Readonly<Record<string, string[]>> = {
@@ -45,10 +49,16 @@ const PROGRAM_ALIASES: Readonly<Record<string, string[]>> = {
 };
 
 const WORD_SPLIT = /[^a-z0-9]+/;
-const FOCUS_CODE = /\b[A-Z]{2}FOC\d{4}[A-Z0-9]*\b/gi;
 
-const splitWords = (text: string): string[] =>
+const splitText = (text: string): string[] =>
   text.toLowerCase().split(WORD_SPLIT).filter((word) => word.length > 0);
+
+/** Lowercased words, with every spelling of co-op, such as "co-operative", as "coop". */
+const splitWords = (text: string): string[] => splitText(text.replace(/\bco[- ]?op[a-z]*/gi, "coop"));
+
+/** Most official titles say "Program in", so neither word tells programs apart. */
+const tellingWords = (words: readonly string[]): string[] =>
+  words.filter((word) => word !== "program" && word !== "in");
 
 /** Precomputes the lowercased haystacks. Do this once per catalogue load. */
 export function buildProgramIndex(
@@ -57,25 +67,22 @@ export function buildProgramIndex(
   return programs.map((program) => {
     const words = splitWords(program.name);
     const code = program.code ?? "";
-    // Shared focuses have one calendar entry and a code per parent program.
-    const codes = code || program.type !== "focus"
-      ? [code]
-      : program.enrolmentRawHtml?.match(FOCUS_CODE) ?? [];
-    // Already matched by its own rules, and "AECER" would match "ece".
-    const title = program.title.replace(code, "");
+    const codes = code ? [code] : focusCodes(program);
+    const nameWords = splitText(program.name);
+    const initials = nameWords.map((word) => word[0] ?? "").join("");
+    // "Electrical Engineering" is a subject, though "engineering" is also its type.
+    const typeAt = program.type === "engineering" ? -1 : nameWords.indexOf(program.type);
     return {
       program,
       name: program.name.toLowerCase(),
       // "SC CEVAN" is also written SCCEVAN.
       codes: codes.map((value) => splitWords(value).join("")).filter(Boolean),
       words: words.includes(program.type) ? words : [...words, program.type],
-      initials: words.map((word) => word[0] ?? "").join(""),
+      initials,
+      subjectInitials: typeAt > 0 ? initials.slice(0, typeAt) : initials,
       aliases: PROGRAM_ALIASES[programKey(program.id)] ?? [],
-      details: [
-        title,
-        ...program.sections,
-        /\bco-?op/i.test(title) ? "coop cooperative" : "",
-      ].join(" ").toLowerCase(),
+      sections: program.sections.join(" ").toLowerCase(),
+      title: tellingWords(splitWords(program.title)),
     };
   });
 }
@@ -109,17 +116,21 @@ function codeIncludes(code: string, token: string): boolean {
 function scoreToken(entry: ProgramSearchEntry, token: string): number {
   if (entry.codes.includes(token)) return -1;
   if (entry.name.startsWith(token)) return 0;
-  if (entry.initials.startsWith(token)) {
+  if (entry.subjectInitials.startsWith(token)) {
     // Computer, Canadian and Cinema Studies share "cs", but only one teaches CSC.
     // Archived programs parse on first use, so look only once the letters match.
     return mainSubject(entry.program).startsWith(token) ? 1 : 2;
   }
   if (entry.aliases.some((alias) => alias.startsWith(token))) return 2;
   if (entry.words.some((word) => word.startsWith(token))) return 3;
-  if (entry.codes.some((code) => code.startsWith(token))) return 4;
-  if (entry.codes.some((code) => codeIncludes(code, token))) return 5;
-  if (entry.name.includes(token)) return 6;
-  if (entry.details.includes(token)) return 7;
+  // "ds" is Data Science before it is Drama Specialist.
+  if (entry.initials.startsWith(token)) return 4;
+  if (entry.codes.some((code) => code.startsWith(token))) return 5;
+  if (entry.codes.some((code) => codeIncludes(code, token))) return 6;
+  if (entry.name.includes(token)) return 7;
+  if (entry.sections.includes(token)) return 8;
+  // A short start of a word would find every program: "art" is a subject, "arts" a degree.
+  if (entry.title.some((word) => word === token || (token.length > 3 && word.startsWith(token)))) return 9;
   return NO_MATCH;
 }
 
@@ -128,9 +139,6 @@ function scoreProgram(
   entry: ProgramSearchEntry,
   tokens: readonly string[],
 ): number {
-  // Streams of one program can share every word of a full name.
-  if (tokens.join(" ") === entry.words.join(" ")) return -1;
-
   let total = 0;
 
   for (const token of tokens) {
@@ -156,9 +164,15 @@ function matchEntries(
   index: readonly ProgramSearchEntry[],
   query: string,
 ): ScoredEntry[] {
-  const tokens = splitWords(query);
+  const words = splitWords(query);
+  const telling = tellingWords(words);
+  const tokens = telling.length > 0 ? telling : words;
   const matches = index
-    .map((entry) => ({ entry, score: scoreProgram(entry, tokens) }))
+    .map((entry) => ({
+      entry,
+      // Streams of one program can share every word of a full name.
+      score: words.join(" ") === entry.words.join(" ") ? -1 : scoreProgram(entry, tokens),
+    }))
     .filter(({ score }) => score !== NO_MATCH);
   if (matches.length > 0 || !/^[a-z]{2}foc\d{4}[a-z0-9]*$/.test(tokens.join(""))) return matches;
 
