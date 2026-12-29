@@ -3377,6 +3377,31 @@ function openPools(req: ProgramReq): CourseList["pools"] {
 /** "Group C: Environmental Policy (no more than 0.5 credit from Group C)". */
 const OWN_CAP_RE = /\(no more than [\d.]+ credits? from Group [A-Z]\)/i;
 
+/** "2 credits from one group and 1 from the other" allows either order.
+ * The first heading can be part of the rule or on the next line. */
+function linkPairedGroups(clauses: ProgramClause[], i: number): void {
+  const rule = clauses[i]!;
+  const amounts = rule.text.match(/\(([\d.]+) credits?\):? Students are required to take ([\d.]+) credits? from one group and ([\d.]+) credits? from the other group: ?/i);
+  if (!amounts || Number(amounts[1]) !== Number(amounts[2]) + Number(amounts[3])) return;
+  const start = rule.courses.length ? i : i + 1;
+  const first = clauses[start];
+  const second = clauses[start + 1];
+  if (!first || !second || second.index !== null || (first !== rule && first.index !== null)) return;
+  const heading = first.text.split(amounts[0]).at(-1)!;
+  if (![heading, second.text].every((text) => /^[A-Za-z-]+ Grouping\b/.test(text) &&
+      !/\b(?:permission|approval|excluding|except|only if|must|credits?)\b/i.test(text))) return;
+  if (!first.courses.length || !second.courses.length || first.courses.some((code) => second.courses.includes(code))) return;
+  const pick = (group: ProgramClause, amount: string): ProgramReq => ({
+    kind: "chooseCredits", credits: Number(amount), from: group.courses.map((code) => ({ kind: "course", code })),
+  });
+  rule.req = combine("oneOf", [[first, second], [second, first]].map(([a, b]) =>
+    combine("allOf", [pick(a!, amounts[2]!), pick(b!, amounts[3]!)])));
+  rule.credits = Number(amounts[1]);
+  rule.courses = [...first.courses, ...second.courses];
+  if (first !== rule) markAsList(first);
+  markAsList(second);
+}
+
 /**
  * Calendar appendices define eligible courses, sometimes in the paragraph
  * after the heading. Keep their slots and original course indexes, but do not
@@ -3405,6 +3430,15 @@ function resolveCourseLists(clauses: ProgramClause[]): void {
     /\b(?:from|in|of|the|across)\b.*\b(?:groups?|lists?|clusters?)\b/i.test(c.text),
   );
   for (const [i, heading] of clauses.entries()) {
+    linkPairedGroups(clauses, i);
+    // Optional concentrations describe what a combination of earlier
+    // electives earns. The next numbered requirement ends that appendix.
+    if (/students can obtain the following concentrations\b/i.test(heading.text)) {
+      for (const option of clauses.slice(i + 1)) {
+        if (option.index !== null || !option.courses.length || !/^[^:]+:/.test(option.text) || RULE_WORDS_RE.test(option.text)) break;
+        markAsReference(option);
+      }
+    }
     if (/\b(?:all required|must complete|mandatory)\b/i.test(heading.text)) continue;
     const group = hasGroups && heading.text.match(/^(Group (?:[A-Z0-9]|\d[A-Z])\b|Subgroup [A-Z] ?\([ivx]+\)|Cluster [A-Z]\b|List [A-Z]\b|Core Group\b)/);
     const title = heading.text.split(":", 1)[0]!.trim().toLowerCase();
@@ -3510,7 +3544,9 @@ function printedListTitle({ clauses, label }: ProgramReqSection, i: number, inRu
   const clause = clauses[i]!;
   if (clause.advisory || !clause.req || clause.index !== null || !clause.courses.length) return null;
   const text = normalizeCreditUnits(clause.text);
-  const lead = text.slice(0, text.search(COURSE_CODE_IN_TEXT)).replace(/[\s:([–-]+$/, "").trim();
+  const lead = text.slice(0, text.search(COURSE_CODE_IN_TEXT))
+    .replace(/Students are responsible for checking the co- and prerequisites for all courses\. /i, "")
+    .replace(/[\s:([–-]+$/, "").trim();
   if (STATES_AMOUNT_RE.test(text) || RULE_WORDS_RE.test(text) || RULE_LEAD_RE.test(lead)) return null;
   // "4.5 credits chosen from the list below" and then "Third Year Courses" with its list.
   if (!lead && i === 0) return previous && /^[a-z]+[- ]year courses$/i.test(label ?? "") && POINTS_BELOW_RE.test(previous.text) ? "" : null;

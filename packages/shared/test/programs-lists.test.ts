@@ -725,3 +725,31 @@ it("continues the list after an example within a subject pool (ASSPE1762)", () =
   expect(statusOf(text, "BCH440H1 BCB420H1")).toBe("met");
   expect(statusOf(text, "BCH310H1 BCB420H1")).not.toBe("met");
 });
+
+describe("lists following a campus choice", () => {
+  it("treats the prerequisite reminder as part of the electives heading (ERMAJ1443)", () => {
+    const page = `1. 1.5 additional credits in WGS at any level or from the list of electives below
+      Electives : Students are responsible for checking the co- and prerequisites for all courses. Anthropology: ANT211H5 or ANT331H5 or ANT335H5 Classical Civilization: CLA319H5`;
+    expect(clausesOf(page)[1]!.advisory).toBe(true);
+    expect(firstStatus(page, "ANT211H5 ANT335H5 CLA319H5")).toBe("met");
+    expect(firstStatus(page, "ANT211H5 ANT335H5")).not.toBe("met");
+  });
+
+  it.each([" ", "\n"])("accepts either distribution across two groups (SCMAJ1160M, SCSPE1160M/N) %j", (gap) => {
+    const page = `1. Psychosocial and Psychobiological Breadth (1.5 credits): Students are required to take 1.0 credit from one group and 0.5 credit from the other group:${gap}Psycho-Social Grouping PSYB38H3 PSYC15H3 PSYC17H3
+      Psycho-Biological Grouping PSYB55H3 PSYB64H3 PSYC31H3`;
+    expect(clausesOf(page).filter((clause) => !clause.advisory)).toHaveLength(1);
+    expect(firstStatus(page, "PSYB38H3 PSYC15H3 PSYB55H3")).toBe("met");
+    expect(firstStatus(page, "PSYB38H3 PSYB64H3 PSYC31H3")).toBe("met");
+    expect(firstStatus(page, "PSYB38H3 PSYC15H3 PSYC17H3")).not.toBe("met");
+  });
+
+  it("stops optional concentrations before the next numbered rule (SCSPE24320)", () => {
+    const page = `1. Concentration Courses – 1.5 credits from: MGEC11H3 MGSC05H3 MGSC10H3 MGSC14H3 MGSC35H3 MGSD15H3 MGSD55H3
+      Based on courses selected, students can obtain the following concentrations within the Management Strategy stream:
+      Quantitative Strategy and Analysis : MGSC10H3 , MGEC11H3 and MGSD55H3
+      Technology Strategy : MGSC10H3 , MGSC35H3 , and [ MGSD15H3 or MGSD55H3 ]
+      2. Advanced Course – 0.5 credit: MGSD01H3`;
+    expect(clausesOf(page).map((clause) => clause.advisory)).toEqual([false, true, true, true, false]);
+  });
+});
