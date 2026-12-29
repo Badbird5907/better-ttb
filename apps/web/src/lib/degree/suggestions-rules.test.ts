@@ -29,7 +29,11 @@ type SectionInfo = [method: string, enrolled: number, places: number, extra?: "c
 function course(
   code: string,
   sectionCode: SectionCode,
-  { prereq = "", sections = [["LEC", 10, 100]] }: { prereq?: string; sections?: SectionInfo[] } = {},
+  {
+    prereq = "",
+    excludes = "",
+    sections = [["LEC", 10, 100]],
+  }: { prereq?: string; excludes?: string; sections?: SectionInfo[] } = {},
 ): Course {
   return {
     code,
@@ -51,7 +55,7 @@ function course(
     cmCourseInfo: {
       prerequisitesText: prereq,
       corequisitesText: "",
-      exclusionsText: "",
+      exclusionsText: excludes,
       breadthRequirements: [],
     },
   } as unknown as Course;
@@ -80,6 +84,10 @@ function suggest(
     ...input,
   });
 }
+
+/** For a student in more than one program. */
+const programs = (...html: string[]) =>
+  html.map((each) => ({ program: program(each), overrides: new Set<string>() }));
 
 const codes = (...input: Parameters<typeof suggest>) => suggest(...input).map(({ code }) => code);
 const pin = (courseCode: string, sectionCode: SectionCode) => ({ courseCode, sectionCode, chosen: {} });
@@ -142,6 +150,41 @@ describe("offerings the student can really take", () => {
     expect(pick).toMatchObject({ code: "FAH101H1", full });
     // This year's enrolment says nothing about next year's.
     expect(suggest(courses, "<p>1. FAH101H1</p>", { target: nextFall })[0]!.full).toBe(false);
+  });
+
+  // Every lecture is full, though the tutorials have places.
+  const full: SectionInfo[] = [["LEC", 150, 150], ["TUT", 20, 40]];
+
+  it("lists a full course a program needs last instead of hiding it", () => {
+    // Caribbean Studies Major (ASMAJ1545): HIS231H1 S has no places left in its lecture.
+    const needs = "<p>2. 1.0 credit from CAR215H1, HIS230H1, HIS231H1</p><p>3. SOC210H1/ RLG217H1</p>";
+    const courses = [course("HIS231H1", "S", { sections: full }), course("SOC210H1", "S")];
+
+    expect(suggest(courses, needs, { target: winter }).map(({ code, full }) => [code, full])).toEqual([
+      ["SOC210H1", false],
+      ["HIS231H1", true],
+    ]);
+    // Too advanced for a first-year student whether it's full or not.
+    expect(
+      codes([course("HIS431H1", "S", { sections: full })], "<p>1. 0.5 credit from HIS430H1/ HIS431H1</p>", {
+        target: winter,
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not suggest a full course that rules out one the program requires", () => {
+    // Drama Major (ASMAJ2148): UNI102H1 is one option among many, and DRM101Y1 excludes it.
+    const courses = [
+      course("UNI102H1", "S", { sections: full }),
+      course("DRM101Y1", "Y", { excludes: "(THRA10H3, UNI102H1)" }),
+    ];
+    const needs = "<p>1. DRM101Y1</p><p>2. 0.5 credit from UNI102H1/ UNI106H1/ DRM286H1</p>";
+
+    expect(codes(courses, needs, { target: winter })).toEqual([]);
+    // Without DRM101Y1 to lose, it's worth listing.
+    expect(codes(courses, "<p>1. 0.5 credit from UNI102H1/ UNI106H1</p>", { target: winter })).toEqual([
+      "UNI102H1",
+    ]);
   });
 });
 
@@ -255,6 +298,122 @@ describe("one calculus start", () => {
       { done: ["MAT148H1"] },
     ).find(({ code }) => code === "MAT158H1");
     expect(pick!.leadsTo).toContain("MAT257Y1");
+  });
+});
+
+describe("the next course after the one taken", () => {
+  const computing = [
+    course("CSC108H1", "F"),
+    course("CSC110Y1", "F"),
+    course("CSC148H1", "F", { prereq: "CSC108H1/ (equivalent programming experience)" }),
+    course("CSC207H1", "S", { prereq: "CSC148H1" }),
+  ];
+  const minor = "<p>1. CSC148H1, CSC207H1</p>";
+
+  it("is not a repeat when a credit list ends in the courses it recommends", () => {
+    // Astronomy & Astrophysics Major (ASMAJ1423).
+    const physics = [
+      course("PHY131H1", "S", { excludes: "PHY151H1" }),
+      course("PHY132H1", "S", { prereq: "PHY131H1/ PHY151H1", excludes: "PHY152H1" }),
+      course("PHY152H1", "S", { prereq: "PHY131H1/ PHY151H1", excludes: "PHY132H1" }),
+      course("PHY252H1", "F", { prereq: "PHY132H1/ PHY152H1" }),
+    ];
+    const needs = `<p>2. 1.0 credit from PHY131H1/ PHY151H1, PHY132H1/ PHY152H1 (PHY151H1, PHY152H1
+      recommended)</p><p>3. PHY252H1</p>`;
+
+    for (const first of ["PHY151H1", "PHY131H1"]) {
+      const [pick] = suggest(physics, needs, { target: winter, done: [first] });
+
+      expect([pick!.code, ...pick!.alternatives.map(({ code }) => code)].sort()).toEqual([
+        "PHY132H1",
+        "PHY152H1",
+      ]);
+    }
+    expect(codes(physics, needs, { target: nextFall, done: ["PHY151H1"], assumed: ["PHY152H1"] })).toEqual(
+      ["PHY252H1"],
+    );
+  });
+
+  it.each([
+    // Astronomy & Astrophysics Major (ASMAJ1423): the remark names a single course.
+    `0.5 credit from CSC108H1/ CSC110Y1/ CSC148H1 or another course that gives a foundation in computer
+      programming approved by the Undergraduate Chair (CSC108H1 recommended for non-Computer Science majors)`,
+    // Cognitive Science Major (ASMAJ1445A).
+    "COG100H1, CSC108H1/ CSC110Y1/ CSC148H1, PSY100H1",
+  ])("stays open to another program: %s", (start) => {
+    const picked = codes(computing, minor, {
+      programs: programs(`<p>1. ${start}</p>`, minor),
+      done: ["CSC108H1"],
+    });
+
+    expect(picked).toEqual(["CSC148H1"]);
+  });
+
+  it("can be the next sequence in the same list", () => {
+    // European Affairs Major (ASMAJ1626), with a program that takes any beginner's French.
+    const french = [
+      course("FSL100H1", "F", { excludes: "FSL102H1, FSL120H1, FSL122H1" }),
+      course("FSL120H1", "F", { prereq: "FSL102H1" }),
+      course("FSL122H1", "S", { prereq: "FSL120H1" }),
+    ];
+
+    expect(
+      codes(french, "", {
+        programs: programs(
+          "<p>1. 1.0 credit from the following: (FSL100H1, FSL102H1)/ (FSL120H1, FSL122H1)</p>",
+          "<p>1. FSL100H1/ FSL120H1</p>",
+        ),
+        done: ["FSL102H1"],
+      }),
+    ).toEqual(["FSL120H1"]);
+    // Certificate in International Affairs (ASCER1469): this sequence starts over instead.
+    expect(
+      codes(
+        [course("SPA101H1", "F"), course("PRT101H1", "F")],
+        "<p>1. 2.0 credits from PRT100Y1/ (PRT101H1, PRT102H1), SPA100Y1/ (SPA101H1, SPA102H1)</p>",
+        { done: ["SPA100Y1"] },
+      ),
+    ).toEqual(["PRT101H1"]);
+  });
+
+  it("is not held back by another course of the subject in the same credit list", () => {
+    // Statistical Science Specialist (ASSPE2290): linear algebra is not a way to do calculus.
+    const courses = [
+      course("MAT149H1", "F", { prereq: "MAT148H1" }),
+      course("MAT158H1", "F"),
+      course("MAT224H1", "F", { prereq: "MAT223H1" }),
+    ];
+    const picked = codes(
+      courses,
+      `<p>1. 2.5 to 3.0 credits from STA130H1, (MAT148H1, MAT149H1)/ MAT137Y1/ (MAT158H1, MAT159H1)/
+        MAT157Y1, MAT223H1/ MAT224H1/ MAT240H1</p>`,
+      { done: ["MAT148H1", "MAT223H1"] },
+    );
+
+    expect(picked.sort()).toEqual(["MAT149H1", "MAT224H1"]);
+  });
+});
+
+describe("a course another program asks for by name", () => {
+  it("is suggested although a list elsewhere would settle for the one taken", () => {
+    // Cognitive Science Major (ASMAJ1446B) with a life science program.
+    const biology = [course("BIO120H1", "F"), course("BIO130H1", "F")];
+    const both = programs("<p>1. BIO120H1/ BIO130H1</p>", "<p>1. BIO120H1, BIO130H1</p>");
+
+    expect(codes(biology, "", { programs: both, done: ["BIO120H1"] })).toEqual(["BIO130H1"]);
+    expect(codes(biology, "", { programs: both.slice(0, 1), done: ["BIO120H1"] })).toEqual([]);
+  });
+
+  it("stays a repeat when that program takes the course done in its place", () => {
+    // Mathematics Specialist (ASSPE1165) with Mathematics & Its Applications (ASSPE1890).
+    const analysis = [course("MAT158H1", "F"), course("MAT159H1", "F", { prereq: "MAT158H1" })];
+    const both = programs(
+      "<p>1. Analysis: (MAT158H1, MAT159H1/ MAT157Y1), MAT257Y1</p>",
+      "<p>1. 2.5 credits from (MAT158H1, MAT159H1)/ MAT157Y1/ ((MAT148H1, MAT149H1)/ MAT137Y1, MAT246H1)</p>",
+    );
+
+    expect(codes(analysis, "", { programs: both, done: ["MAT148H1"] })).toContain("MAT158H1");
+    expect(codes(analysis, "", { programs: both, done: ["MAT157Y1"] })).toEqual([]);
   });
 });
 

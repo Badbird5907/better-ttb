@@ -170,7 +170,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     // Past a couple of breadth courses, what's left is the student's own choice.
     const eligible = scored.filter(
       (entry) =>
-        entry.score >= MIN_SCORE &&
+        isWorthListing(entry) &&
         (!isFullYear(entry) || fullYearPicks < fullYearCount) &&
         (!entry.gap.startsWith("breadth:") ||
           (breadthPicks.length < MAX_BREADTH_PICKS &&
@@ -217,11 +217,21 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     const standing = yearOfStudy(taken);
     const states = programs.map((entry) => programState(entry, weights));
     const leads = leadsToByCode(states, graph, taken, completed);
-    const redundant = redundantCourses(programs, taken);
+    const redundant = redundantCourses(programs, taken, graph);
+    const insisted = new Set(states.flatMap((state) => insistedOn(state, taken)));
+    const stillOpen = [...insisted].filter(
+      (code) => ![...taken].some((earlier) => isRuledOut(graph, code, earlier)),
+    );
+    // A full course isn't worth waiting for when it rules out one a program asks for.
+    const costsMore = ({ code, full }: Candidate) =>
+      full && stillOpen.some((other) => isRuledOut(graph, other, code));
     const scored: Scored[] = [];
 
     for (const candidate of pool.values()) {
-      if (redundant.has(candidate.code)) {
+      if (
+        !insisted.has(candidate.code) &&
+        (redundant.has(candidate.code) || costsMore(candidate))
+      ) {
         continue;
       }
 
@@ -303,7 +313,7 @@ function findCandidates(
       course,
       prereq:
         prereq === "unknown" &&
-        missingLeaves(node.requisites.prereq?.root ?? null, finished).size === 0
+        missingLeaves(node.requisites.prereq?.root ?? null, finished, graph).size === 0
           ? "text"
           : prereq,
       check:
@@ -371,7 +381,7 @@ function coreqCheck(
     return null;
   }
 
-  const missing = [...missingLeaves(coreq.root, taken)];
+  const missing = [...missingLeaves(coreq.root, taken, graph)];
 
   return missing.length === 0 || (coreq.root.type === "and" && missing.length > 1)
     ? "Check its corequisites"
@@ -429,7 +439,14 @@ function isRuledOut(graph: RequisiteGraph, code: string, taken: string): boolean
   return (
     (node?.exclusions.includes(taken) ?? false) ||
     ((graph.nodes.get(taken)?.exclusions.includes(code) ?? false) &&
-      !node?.requisites.prereq?.courseCodes.includes(taken))
+      !buildsOn(graph, code, taken))
+  );
+}
+
+/** Whether `code` names `earlier` in its prerequisites. */
+function buildsOn(graph: RequisiteGraph, code: string, earlier: string): boolean {
+  return (
+    graph.nodes.get(code)?.requisites.prereq?.courseCodes.includes(earlier) ?? false
   );
 }
 
@@ -473,8 +490,8 @@ interface ProgramState extends SuggestionProgram {
   progress: ProgramProgress;
   earned: number;
   open: OpenClause[];
-  /** Every course its requirements name, whether or not they are met. */
-  named: string[];
+  /** What `namedCourses` finds in all its requirements, met or not. */
+  named: ReadonlyMap<string, boolean>;
 }
 
 function programState(
@@ -483,7 +500,7 @@ function programState(
 ): ProgramState {
   const progress = evaluateProgram(entry.program, weights, entry.overrides);
   const open: OpenClause[] = [];
-  const named: string[] = [];
+  const named = new Map<string, boolean>();
 
   entry.program.completion?.sections.forEach((section, sectionIndex) => {
     section.clauses.forEach((clause, clauseIndex) => {
@@ -493,17 +510,14 @@ function programState(
         return;
       }
 
-      named.push(...namedCourses(clause.req).keys());
+      const elective = isElectiveList(
+        clause.req,
+        entry.program.completion?.totalCredits ?? null,
+      );
+      namedCourses(clause.req, !elective, named);
 
       if (progress.clauses[key]?.status !== "met") {
-        open.push({
-          key,
-          req: clause.req,
-          elective: isElectiveList(
-            clause.req,
-            entry.program.completion?.totalCredits ?? null,
-          ),
-        });
+        open.push({ key, req: clause.req, elective });
       }
     });
   });
@@ -516,6 +530,26 @@ function earnedAcrossClauses(progress: ProgramProgress): number {
   return Object.values(progress.clauses).reduce(
     (sum, clause) => sum + clause.earnedCredits,
     0,
+  );
+}
+
+/**
+ * Courses the program asks for by name, so another program's alternatives can't
+ * replace them. Leaves out subjects where it names the student's first-year
+ * course as an option itself.
+ */
+function insistedOn(
+  { open, named }: ProgramState,
+  taken: ReadonlySet<string>,
+): string[] {
+  const settled = [...named].flatMap(([code, required]) =>
+    !required && taken.has(code) && courseLevel(code) === 100 ? [courseSubject(code)] : [],
+  );
+
+  return open.flatMap(({ req, elective }) =>
+    [...namedCourses(req, !elective)].flatMap(([code, required]) =>
+      required && !settled.includes(courseSubject(code)) ? [code] : [],
+    ),
   );
 }
 
@@ -551,8 +585,8 @@ function leadsToByCode(
   // One course listing two calculus sequences as alternatives settles it for the
   // others, which may only name half of one. A start the program itself still asks
   // for is no repeat.
-  const shared = [...new Set(states.flatMap(({ named }) => named))]
-    .flatMap((code) => restartsIn(prereqOf(code), known))
+  const shared = [...new Set(states.flatMap(({ named }) => [...named.keys()]))]
+    .flatMap((code) => restartsIn(prereqOf(code), known, graph))
     .filter((code) => !targets.has(code));
   const result = new Map<string, LeadsTo[]>();
 
@@ -562,9 +596,9 @@ function leadsToByCode(
     }
 
     const prereq = prereqOf(code);
-    const restarts = new Set([...restartsIn(prereq, known), ...shared]);
+    const restarts = new Set([...restartsIn(prereq, known, graph), ...shared]);
 
-    for (const missing of missingLeaves(prereq, known, restarts)) {
+    for (const missing of missingLeaves(prereq, known, graph, restarts)) {
       const list = result.get(missing) ?? [];
       list.push({ code, required });
       result.set(missing, list);
@@ -587,7 +621,8 @@ function leadsToByCode(
 function missingLeaves(
   node: ReqNode | null,
   known: CompletedCourses,
-  restarts: ReadonlySet<string> = new Set(restartsIn(node, known)),
+  graph: RequisiteGraph,
+  restarts: ReadonlySet<string> = new Set(restartsIn(node, known, graph)),
 ): Set<string> {
   if (node === null || evaluateReq(node, known) === "met") {
     return new Set();
@@ -601,7 +636,7 @@ function missingLeaves(
     return new Set();
   }
 
-  const missing = node.children.map((child) => missingLeaves(child, known, restarts));
+  const missing = node.children.map((child) => missingLeaves(child, known, graph, restarts));
 
   if (node.type !== "or") {
     return new Set(missing.flatMap((codes) => [...codes]));
@@ -618,12 +653,16 @@ function missingLeaves(
 }
 
 /** First-year courses that would start over something finished or under way. */
-function restartsIn(node: ReqNode | null, known: CompletedCourses): string[] {
+function restartsIn(
+  node: ReqNode | null,
+  known: CompletedCourses,
+  graph: RequisiteGraph,
+): string[] {
   if (node === null || !("children" in node)) {
     return [];
   }
 
-  const nested = node.children.flatMap((child) => restartsIn(child, known));
+  const nested = node.children.flatMap((child) => restartsIn(child, known, graph));
   // Without sequences, a list that's met is just "any of these": having CHM135H1
   // for "BIO120H1/ CHM135H1/ CHM136H1" doesn't make CHM136H1 a repeat.
   const isAnyOf =
@@ -638,33 +677,71 @@ function restartsIn(node: ReqNode | null, known: CompletedCourses): string[] {
     isMet: evaluateReq(child, known) === "met",
   }));
 
-  return [...nested, ...otherStarts(options, (code) => code in known)];
+  return [...nested, ...otherStarts(options, (code) => code in known, graph)];
+}
+
+/** One way to fill a requirement. */
+interface Option {
+  codes: readonly string[];
+  isMet: boolean;
 }
 
 /**
  * First-year courses in the options next to the one taken: with MAT135H1 done,
  * "(MAT135H1, MAT136H1)/ MAT137Y1" leaves MAT136H1 to take, not a second
- * calculus. With MAT137Y1 done as well, it leaves nothing.
+ * calculus. With MAT137Y1 done as well, it leaves nothing. An option that picks
+ * up where the taken one ends is no repeat: CSC148H1 in "CSC108H1/ CSC148H1".
  */
 function otherStarts(
-  options: ReadonlyArray<{ codes: readonly string[]; isMet: boolean }>,
+  options: readonly Option[],
   isTaken: (code: string) => boolean,
+  graph: RequisiteGraph,
 ): string[] {
-  return options
-    .flatMap(({ codes }) => codes)
-    .filter((code) => {
-      const started = options.filter(({ codes }) =>
-        codes.some((other) => isTaken(other) && courseSubject(other) === courseSubject(code)),
-      );
-      const finished = started.filter(({ isMet }) => isMet);
-      const current = finished.length > 0 ? finished : started;
+  const subjects = new Set(
+    options.flatMap(({ codes }) => codes.filter(isTaken)).map(courseSubject),
+  );
 
-      return (
-        courseLevel(code) === 100 &&
-        current.length > 0 &&
-        !current.some(({ codes }) => codes.includes(code))
-      );
-    });
+  return [...subjects].flatMap((subject) => {
+    const related = options.map(({ codes, isMet }) => ({
+      codes: codes.filter((code) => courseSubject(code) === subject),
+      isMet,
+    }));
+    const started = related.filter(({ codes }) => codes.some(isTaken));
+    const settled = started
+      .filter(({ isMet }) => isMet)
+      .flatMap(({ codes }) => codes.filter(isTaken));
+    // A finished option settles it, except when it's only the start of a longer one.
+    const current = started.filter(
+      ({ codes, isMet }) => isMet || settled.every((code) => codes.includes(code)),
+    );
+    const underWay = current.flatMap(({ codes }) => codes);
+    const next = related.filter(
+      (option) => !started.includes(option) && carriesOn(option.codes, underWay, graph),
+    );
+    const useful = new Set([...current, ...next].flatMap(({ codes }) => codes));
+
+    return related
+      .flatMap(({ codes }) => codes)
+      .filter((code) => courseLevel(code) === 100 && !useful.has(code));
+  });
+}
+
+/**
+ * Whether an option carries on from the courses under way instead of starting
+ * over. MAT149H1 can follow MAT135H1, but "(MAT148H1, MAT149H1)" begins again.
+ */
+function carriesOn(
+  codes: readonly string[],
+  underWay: readonly string[],
+  graph: RequisiteGraph,
+): boolean {
+  return codes
+    .filter((code) => courseLevel(code) === 100)
+    .every((code) =>
+      [...underWay, ...codes].some(
+        (earlier) => earlier !== code && buildsOn(graph, code, earlier),
+      ),
+    );
 }
 
 /** Every course a requirement names, and whether nothing else could replace it. */
@@ -755,6 +832,12 @@ const CHOICE_SCORE: Record<Choice["kind"], number> = {
 };
 /** Below this a pick would be arbitrary. */
 const MIN_SCORE = 1;
+const FULL_PENALTY = 3;
+
+/** Being full moves a course down the list, but it's still one a program needs. */
+function isWorthListing({ score, full }: Scored): boolean {
+  return score + (full ? FULL_PENALTY : 0) >= MIN_SCORE;
+}
 
 interface ScoreContext {
   states: readonly ProgramState[];
@@ -851,7 +934,7 @@ function scoreCandidate(
   score -=
     candidate.prereq === "met" ? 0 : candidate.prereq === "unknown" ? 3 : level > 1 ? 1 : 0.5;
   score -= coreq === null ? 0 : 1;
-  score -= candidate.full ? 3 : 0;
+  score -= candidate.full ? FULL_PENALTY : 0;
 
   return {
     code,
@@ -901,8 +984,8 @@ function isRegularCourse(
 
 /**
  * Items that stand in for each other. Single courses in a credit list can be
- * taken together, but a sequence such as the one in "1.0 credit from (MAT135H1,
- * MAT136H1)/ (MAT148H1, MAT149H1)/ MAT137Y1" is a route of its own.
+ * taken together, but a first-year sequence such as the one in "1.0 credit from
+ * (MAT135H1, MAT136H1)/ (MAT148H1, MAT149H1)/ MAT137Y1" is a route of its own.
  */
 function alternativesIn(req: ProgramReq): ProgramReq[][] {
   if (req.kind === "oneOf") {
@@ -913,12 +996,31 @@ function alternativesIn(req: ProgramReq): ProgramReq[][] {
     return [];
   }
 
-  const sequences = req.from.filter((item) => item.kind === "allOf");
-  const others = req.from.filter((item) => item.kind !== "allOf");
+  const singles = new Set(
+    req.from.flatMap((item) => (item.kind === "course" ? [item.code] : [])),
+  );
+  const starts = req.from.filter((item) =>
+    [...namedCourses(item).keys()].some((code) => courseLevel(code) === 100),
+  );
+  const sequences = starts.filter((item) => isSequence(item, singles));
+  const others = starts.filter((item) => !sequences.includes(item));
 
   return others.length === 0 || sequences.length === 0
     ? [sequences]
     : others.map((item) => [item, ...sequences]);
+}
+
+/**
+ * Remarks parse as "take all of these" too. "CSC108H1 recommended" names a single
+ * course, and "PHY151H1, PHY152H1 recommended" ones the list already counts one
+ * at a time.
+ */
+function isSequence(item: ProgramReq, singles: ReadonlySet<string>): boolean {
+  return (
+    item.kind === "allOf" &&
+    item.items.filter(({ kind }) => kind !== "text").length > 1 &&
+    [...namedCourses(item).keys()].some((code) => !singles.has(code))
+  );
 }
 
 /**
@@ -929,6 +1031,7 @@ function alternativesIn(req: ProgramReq): ProgramReq[][] {
 function redundantCourses(
   programs: readonly SuggestionProgram[],
   taken: ReadonlySet<string>,
+  graph: RequisiteGraph,
 ): Set<string> {
   const redundant = new Set<string>();
 
@@ -939,7 +1042,9 @@ function redundantCourses(
         isMet: evaluateRequirement(item, taken) === "met",
       }));
 
-      otherStarts(options, (code) => taken.has(code)).forEach((code) => redundant.add(code));
+      otherStarts(options, (code) => taken.has(code), graph).forEach((code) =>
+        redundant.add(code),
+      );
     }
 
     if (req.kind === "allOf" || req.kind === "oneOf") {
