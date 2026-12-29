@@ -7306,44 +7306,66 @@ function countsFor(minimum: CoverageMinimum, code: string): boolean {
  */
 function improveCoverage(
   claims: Map<Entry, Claim>,
+  entries: readonly Entry[],
   coverage: readonly Entry[],
   completed: Readonly<Record<string, number | null>>,
 ): void {
   const codes = Object.keys(completed).sort();
-  const counted = () => [...new Set([...claims.values()].flatMap((claim) => claim.claimed))];
-  let used = counted();
+  // As in the final result, only the first row requiring a repeated course
+  // gets its credit. A scoped rule can use only the rows it names.
+  const owners = () => {
+    const rows = new Map<string, string>();
+    for (const entry of entries) {
+      for (const code of claims.get(entry)!.claimed) {
+        if (!rows.has(code)) rows.set(code, entry.key);
+      }
+    }
+    return rows;
+  };
+  const counted = ({ coverageOf }: Entry, rows: Map<string, string>) =>
+    [...rows.keys()].filter((code) => !coverageOf || coverageOf.includes(rows.get(code)!));
   const met = (req: ProgramReq, courses: string[]) =>
     judgeCoverage(req, courses, completed, true) === "met";
-  const rules = coverage.map((entry) => entry.req);
-  for (const rule of rules) {
-    if (met(rule, used) || !met(rule, codes)) continue;
-    for (const target of minimums(rule)) {
-      if (met(rule, used)) break;
-      if (met(target, used) || !met(target, codes)) continue;
+  let used = owners();
+  for (const rule of coverage) {
+    if (met(rule.req, counted(rule, used)) || !met(rule.req, codes)) continue;
+    for (const target of minimums(rule.req)) {
+      if (met(rule.req, counted(rule, used))) break;
+      if (met(target, counted(rule, used)) || !met(target, codes)) continue;
       const eligible = (code: string) => countsFor(target, code);
-      const towards = (courses: string[]) => creditsOf(courses.filter(eligible), completed);
+      const towards = (rows: Map<string, string>) =>
+        creditsOf(counted(rule, rows).filter(eligible), completed);
       for (const [entry, original] of claims) {
-        if (met(target, used)) break;
+        if (met(target, counted(rule, used))) break;
+        if (rule.coverageOf && !rule.coverageOf.includes(entry.key)) continue;
         const options = codes.filter((code) =>
-          eligible(code) && !used.includes(code) && matchingOption(entry.req, code));
+          eligible(code) && !used.has(code) && matchingOption(entry.req, code));
         if (!options.length) continue;
-        // Each original course gets at most one trial, even for a long list.
+        // Even an eligible half course can displace a year course needed
+        // for a minimum. Compare their full weights, independent of the cap.
         for (const remove of original.claimed) {
           const before = claims.get(entry)!;
-          if (eligible(remove) || !before.claimed.includes(remove)) continue;
+          if (!before.claimed.includes(remove)) continue;
           const available = new Set([...before.claimed, ...options]);
           available.delete(remove);
           const next = claimMatches(entry.req, available, completed, entry.cap);
           if (rankOf(next) < rankOf(before) || next.earned < before.earned) continue;
           claims.set(entry, next);
-          const trial = counted();
-          if (towards(trial) <= towards(used) ||
-              rules.some((other) => met(other, used) && !met(other, trial))) {
+          const trial = owners();
+          // Keep each satisfied part of a compound minimum, even while
+          // another part (for example, its 400-level minimum) is short.
+          const lost = coverage.some((other) => {
+            const parts = other.req.kind === "allOf" ? other.req.items : [other.req];
+            const prior = counted(other, used);
+            const after = counted(other, trial);
+            return parts.some((part) => met(part, prior) && !met(part, after));
+          });
+          if (lost || towards(trial) <= towards(used)) {
             claims.set(entry, before);
             continue;
           }
           used = trial;
-          if (met(target, used)) break;
+          if (met(target, counted(rule, used))) break;
         }
       }
     }
@@ -7438,7 +7460,7 @@ export function evaluateProgram(
   const ordered = [...entries].sort((a, b) =>
     Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit));
   const claims = allocateCourses(ordered, completed);
-  if (coverage.length) improveCoverage(claims, coverage, completed);
+  if (coverage.length) improveCoverage(claims, entries, coverage, completed);
   // A tick confirms the whole row. It cannot tell us which alternative
   // the student used, so its courses stay reserved.
   /** Courses two clauses require are credited to the first one. */

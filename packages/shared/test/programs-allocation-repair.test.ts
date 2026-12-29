@@ -71,3 +71,37 @@ describe("Portuguese major credit", () => {
     }
   });
 });
+
+describe("minimums over selected courses", () => {
+  it("keeps the 300- and 400-level minimums within numbers 5 and 6 in ASSPE0115", () => {
+    const subject = program("ASSPE0115");
+    const list = "INS201Y1 INS210Y1 INS300Y1 INS303H1 INS304H1 INS390H1 INS460H1 INS340Y1 INS310Y1 " +
+      "INS402H1 INS403H1 INS200H1 INS205H1 ANT204H1 HIS230H1 INS250H1 ANT348H1";
+    expect(run(subject, list).percent).toBe(100);
+    expect(run(subject, list + " INS372H1").percent).toBe(100);
+    // The compulsory INS300 and INS390 are outside the scope of the rule.
+    const short = list.replace("INS310Y1 ", "").replace("ANT348H1", "ANT200Y1");
+    expect(run(subject, short).clauses["0.6"]!.status).not.toBe("met");
+  });
+
+  it.each([
+    ["ERMIN1425", 1, "JEG401Y5", "GGR376H5"],
+    ["ERMAJ1425", 2, "ENV399Y5", "ENV450H5"],
+  ] as const)("keeps the full weight for the 300-400 minimum in %s", (id, credits, year, half) => {
+    const subject = {
+      id,
+      completion: parseCompletionRequirements(
+        `<ol><li>${credits * 4}.0 credits are required, of which at least ${credits}.0 must be at the 300-400 level.</li>` +
+        (credits === 2 ? "<li>ENV320H5 and GGR315H5</li>" : "") +
+        `<li>Field, Project-based, Experiential, and Research Perspectives: 0.5 credit from: ${year}, ${half}</li></ol>`,
+      ),
+    } as DegreeProgram;
+    const other = credits === 2 ? "ENV320H5 GGR315H5 " : "";
+    const before = run(subject, other + year);
+    expect(before.clauses["0.0"]!.status).toBe("met");
+    expect(run(subject, other + year + " " + half)).toMatchObject({
+      metClauses: before.totalClauses, earnedCredits: credits - 0.5,
+    });
+    expect(run(subject, other + half).clauses["0.0"]!.status).toBe("partial");
+  });
+});
