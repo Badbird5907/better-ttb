@@ -17,6 +17,7 @@ import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { CourseDetailSheet } from "@/components/course/course-detail-sheet";
 import { ExclusionList } from "@/components/course/exclusions-view";
+import { RequisiteSummary } from "@/components/tree/requisite-summary";
 import { useCatalogForPlan } from "@/lib/use-catalog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -662,13 +663,6 @@ function FocusPanel({
   const info = offering?.cmCourseInfo ?? null;
   const description = info?.description ? firstSentences(stripHtml(info.description), 2) : null;
 
-  const requiresCount = new Set(
-    (graph.edgesTo.get(focusCode) ?? []).map((edge) => edge.from),
-  ).size;
-  const requiredByCount = new Set(
-    (graph.edgesFrom.get(focusCode) ?? []).map((edge) => edge.to),
-  ).size;
-
   const prereq = node.requisites.prereq;
   const noneConfidence = prereq?.confidence === "none";
   const notes = collectNotes(node.requisites);
@@ -689,10 +683,7 @@ function FocusPanel({
             <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Requires {requiresCount} {requiresCount === 1 ? "course" : "courses"} · Required
-            by {requiredByCount} {requiredByCount === 1 ? "course" : "courses"}
-          </p>
+          <RequisiteSummary graph={graph} code={focusCode} />
 
           {noneConfidence && prereq && (
             <div>
