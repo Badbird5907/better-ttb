@@ -746,7 +746,7 @@ function matchExclusions(rest: string): { len: number; codes: string[] } | null 
     }
     return null;
   }
-  const head = rest.match(/^\s*[,.]?\s*(?:except(?:\s+for)?|exclud(?:ing|es)|other\s+than|but\s+not|with\s+the\s+exception\s+of)\b\s*:?/i);
+  const head = rest.match(/^\s*[,.]?\s*(?:except(?:\s+for)?|exclud(?:ing|es)|other\s+than|but\s+(?:not|cannot\s+be)|with\s+the\s+exception\s+of)\b\s*:?/i);
   if (!head) return null;
 
   let len = head[0].length;
@@ -2763,6 +2763,10 @@ function plainSubjects(text: string): string {
     // "1.5 credits, at the C- or D-level, in Finance (MGF) courses offered by
     // the Department of Management".
     .replace(/(\bcredits?), (?=at the )/g, "$1 ")
+    // "Department for the Study of Religion courses carrying any of the following
+    // designators: RLG, JAR" and "courses with a GER designator" name subjects.
+    // After "with at least 1.5 credits from" they limit groups listed elsewhere.
+    .replace(/(?<!with at least [\d.]+ (?:credits?|FCEs?) from (?:the following )?)\b(?:other )?(?:Department (?:of|for) (?:(?:the|of|[A-Z][a-z]+) )+)?courses (?:carrying|with) (?:(?:an?|the) ([A-Z]{3}(?:\/ ?[A-Z]{3})*) designator|any of the following designators: ([A-Z]{3}(?:, [A-Z]{3})*))\b/g, "$1$2 courses")
     .replace(/(\([A-Z]{3}\) courses|\b[A-Z]{3}(?: [A-D]-level)? courses) offered by the department(?: of [A-Z][a-z]+)?/gi, "$1")
     .replace(new RegExp(`[.*\\s]*\\bNote: ((?:${COURSE_CODE_SOURCE}(?:\\s*,\\s*|\\s+and\\s+|\\s+or\\s+)?)+) cannot be (?:used|counted)[^.]*\\.?`, "g"), ", excluding $1.")
     // "in music history (HMU) or music theory (TMU)", "in Music (MUZ) courses".

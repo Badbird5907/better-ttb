@@ -69,6 +69,20 @@ describe("lists of subjects", () => {
     for (const code of ["PHY256H1", "JPH311H1", "CHM326H1"]) expect(statusOf(text, code)).toBe("unmet");
   });
 
+  it.each([
+    ["ASMAJ0151", "2.0 credits chosen from other Department for the Study of Religion courses carrying any of the following designators: RLG, JAR, JCR, JPR", "RLG100Y1 JAR120H1 JPR364H1", "CSC110Y1 HIS102Y1"],
+    ["ASMAJ1021", "1.5 credits from: courses carrying the CHC designator, RLG100Y1/ RLG280Y1", "RLG100Y1 CHC200H1", "RLG200H1 HIS102Y1"],
+    ["ASMIN1400", "1.0 credit in courses with a GER designator, but cannot be GER400H1 or GER401H1.", "GER300Y1", "GER400H1 GER401H1"],
+  ])("can be called designators in %s", (_program, text, accepted, refused) => {
+    expect(statusOf(text, accepted)).toBe("met");
+    expect(statusOf(text, refused)).toBe("unmet");
+  });
+
+  it("leaves a designator minimum over groups listed elsewhere to the student (ASMAJ1231 in older calendars)", () => {
+    const text = "4.5 credits from the following elective courses, with at least 1.5 credits from courses with an SMC/CHC/CLT/MST designator. Students can choose courses from all four groups.";
+    expect(statusOf(text, "MST201H1 MST202H1 CHC200H1")).toBe("unknown");
+  });
+
   it("applies the level to every subject of the list (SCMAJ1165)", () => {
     const text = "0.5 credit from any C- or D-level MAT, STA, or CSC course, excluding STAC32H3, STAC53H3 and STAD29H3";
     for (const code of ["MATC01H3", "STAC58H3", "CSCD01H3"]) expect(statusOf(text, code)).toBe("met");
