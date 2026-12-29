@@ -7677,14 +7677,20 @@ function allocateCurricula(
   curriculum: Entry,
   completed: Readonly<Record<string, number | null>>,
   manualOverrides: ReadonlySet<string>,
+  exclusive: readonly string[],
 ): Map<Entry, Claim> {
   if (curriculum.req.kind !== "oneOf") return allocateCourses(entries, completed);
+  // A stream and a technical elective can exclude each other across rows.
+  // Try keeping each in turn, since either may have a replacement.
+  const taken = exclusive.filter((code) => code in completed);
+  const transcripts = taken.length < 2 ? [completed] : taken.map((keep) =>
+    Object.fromEntries(Object.entries(completed).filter(([code]) => code === keep || !taken.includes(code))));
   let best: Map<Entry, Claim> | undefined;
   let mostMet = -1;
   let mostCredits = -1;
-  for (const req of curriculum.req.items) {
+  for (const req of curriculum.req.items) for (const available of transcripts) {
     const path = { ...curriculum, req };
-    const claims = allocateCourses(entries.map((entry) => entry === curriculum ? path : entry), completed);
+    const claims = allocateCourses(entries.map((entry) => entry === curriculum ? path : entry), available);
     const chosen = claims.get(path)!;
     claims.delete(path);
     claims.set(curriculum, chosen);
@@ -7843,6 +7849,7 @@ export function evaluateProgram(
   const checkKeys = programCheckKeys(program);
   const entries: Entry[] = [];
   let curriculum: Entry | undefined;
+  let exclusive: readonly string[] = [];
   const coverage: Entry[] = [];
   let totalClauses = 0;
   /** Credits contributed by overridden clauses that claim nothing at all. */
@@ -7889,6 +7896,9 @@ export function evaluateProgram(
       (hasCoverage(req) ? coverage : entries).push(entry);
       if (req.kind === "oneOf" && /^Old curriculum: .*New curriculum:/i.test(clause.text)) {
         curriculum = entry;
+      } else if (req.kind === "text" && /^Students may take only one of /i.test(clause.text)) {
+        // Still require confirmation, since the rule also applies to unused courses.
+        exclusive = clause.courses;
       }
     });
   });
@@ -7898,7 +7908,7 @@ export function evaluateProgram(
   const ordered = [...entries].sort((a, b) =>
     Number(b.checkable) - Number(a.checkable) || Number(b.explicit) - Number(a.explicit));
   const claims = curriculum
-    ? allocateCurricula(ordered, curriculum, completed, manualOverrides)
+    ? allocateCurricula(ordered, curriculum, completed, manualOverrides, exclusive)
     : allocateCourses(ordered, completed);
   if (coverage.length) improveCoverage(claims, entries, coverage, completed);
   /** Courses two clauses require are credited to the first one. */
