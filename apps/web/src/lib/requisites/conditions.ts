@@ -18,6 +18,7 @@ import type { RequisiteGraph } from "./graph";
 import { offeringNotes, placementExemption } from "./offering-notes";
 import { CONDITIONAL_FALLBACK, parseRequisite } from "./parse";
 import { EQUIVALENT, PERMISSION } from "./patterns";
+import { preparationRule } from "./preparation";
 import { prerequisiteExemptions } from "./statements";
 
 type CourseRequirements = Record<RequisiteKind, ParsedRequisite> & {
@@ -99,7 +100,10 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
 
   const prereq = read("prereq", info?.prerequisitesText);
   const coreq = read("coreq", info?.corequisitesText);
-  const recprep = read("recprep", info?.recommendedPreparation);
+  const preparation = read("recprep", info?.recommendedPreparation);
+  // Whole-field advice cannot change the timing of rules added from a separate note.
+  const recprep = notes.recprep.rules.length ? preparation
+    : preparationRule(preparation, info?.recommendedPreparation, course.code, prereq.root, coreq.root);
   return {
     prereq, coreq, recprep,
     sourceAvailable: info != null,

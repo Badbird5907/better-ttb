@@ -231,7 +231,7 @@ function matchCourseFromRange(text: string): CreditAmount | null {
 
 const WORD_COUNT = /^(?:at least )?(one|two|three|four|six|any|an?)\s+(?:prior )?/i;
 const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, six: 6 };
-const COURSE_UNIT = /^\s*(?:half[ -])?(?:courses?|credits?)\b/i;
+const COURSE_UNIT = /^\s*(?:(?:half|university)[ -])?(?:courses?|credits?)\b/i;
 
 // A course described by content cannot be identified by a code prefix.
 // Examples printed after the description are sufficient, never mandatory.
@@ -331,7 +331,7 @@ function matchCourseCount(text: string): CreditAmount | null {
   if (/half[ -]courses?$/i.test(prefix)) amount.credits *= 0.5;
   else if (/courses?$/i.test(prefix) && !/\bfull\b/i.test(prefix)) amount.countCourses = true;
   finishAmount(text, amount);
-  const limited = amount.pool.subjects || amount.pool.levels || amount.pool.minLevel;
+  const limited = amount.categories || amount.pool.subjects || amount.pool.levels || amount.pool.minLevel;
   return limited && AMOUNT_END.test(text.slice(amount.length)) ? amount : null;
 }
 
