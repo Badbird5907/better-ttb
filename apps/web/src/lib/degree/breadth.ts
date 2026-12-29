@@ -109,10 +109,11 @@ export function buildBreadthIndex(courses: readonly Course[]): BreadthIndex {
 const VARIED_CODE = /^[A-Z]{3}[2-4B-D]9\d|0$/;
 
 /**
- * Whether the category is just the timetable's tag on a course that varies. An
- * Arts & Science course has its category in the calendar if it has a fixed one.
- * The other campuses' calendars never list one, so there only the kind of course
- * tells.
+ * Whether the category is just this year's timetable tag. The Arts & Science
+ * calendar lists the fixed ones, so a course it leaves out usually varies. A few
+ * ordinary courses are missing from it too, such as LIN232H1, and letting the
+ * student change those does no harm. The other campuses' calendars never list
+ * one, so there only the kind of course tells.
  */
 function isOnlyThisYears(course: Course): boolean {
   const inCalendar = courseBreadth({ ...course, breadths: [] }).length > 0;
@@ -161,8 +162,9 @@ function usualCategories(
 }
 
 /**
- * A course's categories: what's listed, then the student's own answer, then the
- * usual one for its subject. `undefined` when there is nothing to go on.
+ * A course's categories: the listed one, unless it's only this year's and the
+ * student gave another. Without one, the student's answer, then the usual one for
+ * the subject. `undefined` when there is nothing to go on.
  */
 export function breadthOf(
   code: string,
