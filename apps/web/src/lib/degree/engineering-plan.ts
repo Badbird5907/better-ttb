@@ -27,19 +27,26 @@ function plain(html: string) {
 }
 
 // The structured clauses decide what's required. The source tables preserve
-// the session column and several elective catalogues omitted from the clauses.
-function calendarTables(program: DegreeProgram) {
+// the session and weight columns, and elective catalogues omitted from the clauses.
+export function calendarTables(program: DegreeProgram) {
   const html = program.completion?.rawHtml ?? "";
   let end = 0;
   return [...html.matchAll(/<table\b[^>]*>(.*?)<\/table>/gis)].map((table) => {
     const before = plain(html.slice(end, table.index));
     end = table.index! + table[0].length;
     const [header, ...rows] = [...table[0].matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gis)].map((row) => {
-      const cells = row[0].matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gis);
-      const name = plain(cells.next().value?.[0] ?? "");
-      const session = plain(cells.next().value?.[0] ?? "");
-      const code = name.match(/^\*?\s*([A-Z]{3,4}\d{2,3}[HY]\d)/)?.[1];
-      return { name, session, code };
+      const cells = [...row[0].matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gis)].map((cell) =>
+        plain(cell[0]),
+      );
+      const name = cells[0] ?? "";
+      const weight = cells[5] ?? "";
+      return {
+        name,
+        session: cells[1] ?? "",
+        code: name.match(/^\*?\s*([A-Z]{3,4}\d{2,3}[HY]\d)/)?.[1],
+        former: [...name.matchAll(/formerly ([A-Z]{3,4}\d{2,3}[HY]\d)/gi)].map((match) => match[1]!),
+        credits: /^\d+(?:\.\d+)?$/.test(weight) ? Number(weight) : null,
+      };
     });
     return { before, label: header?.name ?? "", rows };
   });
@@ -48,7 +55,9 @@ function calendarTables(program: DegreeProgram) {
 function courseTerms(program: DegreeProgram, year: number) {
   const terms = new Map<string, SectionCode>();
   for (const { label, rows, before } of calendarTables(program)) {
-    const tableYear = label.match(/^(?:(?:Fall|Winter) Session\s*[-–]\s*)?Year (\d)$/i)?.[1];
+    const tableYear = label.match(
+      /^(?:(?:(?:Fall|Winter) Session|Required Course)\s*[-–]\s*)?Year (\d)$/i,
+    )?.[1];
     const core = label === "Core Courses" && /year 4/i.test(before) && year === 4;
     if (!core && Number(tableYear) !== year) continue;
     for (const { code, session } of rows) {
@@ -63,20 +72,76 @@ function courseTerms(program: DegreeProgram, year: number) {
 }
 
 const termName = { F: "Fall", S: "Winter", Y: "Full year" };
+const courseCode = /\b[A-Z]{3,4}\d{2,3}[HY]\d\b/g;
+/** A required row with a condition starts with its own course: "CIV401H1: … in place of CIV401H1". */
+const leadCode = /^(?:\d\) )?([A-Z]{3,4}\d{2,3}[HY]\d)(?=:| -)/;
 
-function decision(clause: ProgramClause) {
-  if (/^CAPSTONE REQUIREMENT/i.test(clause.text)) {
+function decision(text: string) {
+  if (/^CAPSTONE REQUIREMENT/i.test(text)) {
     return "Check capstone eligibility before choosing ECE496Y1, APS490Y1 or BME498Y1.";
   }
-  if (/^three courses in:/i.test(clause.text)) {
+  if (/^three courses in:/i.test(text)) {
     return "Choose three courses from the Aerospace list and check the thesis requirement.";
   }
-  if (/^choose two technical electives/i.test(clause.text)) {
+  if (/^choose two technical electives/i.test(text)) {
     return "Choose two technical electives from the calendar list.";
   }
-  if (/^technical electives? \(choose/i.test(clause.text)) return clause.text.split(":")[0]!;
-  if (clause.req?.kind === "oneOf" && !clause.text.includes(":")) return `Choose ${clause.text}.`;
-  return clause.text;
+  if (/^technical electives? \(choose/i.test(text)) return text.split(":")[0]!;
+  return text;
+}
+
+/** The terms the timetable offers a course in. */
+function offeredTerms(courses: readonly Course[], code: string): Set<SectionCode> {
+  return new Set(
+    courses
+      .filter(
+        (course) =>
+          course.code === code &&
+          course.cancelInd !== "Y" &&
+          (!course.sections.length || course.sections.some((s) => s.cancelInd !== "Y")),
+      )
+      .map((course) => course.sectionCode),
+  );
+}
+
+/**
+ * What a student has to decide about one clause, under the term it belongs to.
+ * `printed` has the session the calendar gives each course.
+ */
+function decisions(
+  { text, req }: ProgramClause,
+  sectionTerm: SectionCode | undefined,
+  printed: ReadonlyMap<string, SectionCode>,
+  courses: readonly Course[],
+): string[] {
+  // "Fall: Choose two … . Winter: Choose two …" is one clause for two terms.
+  if (text.startsWith("Fall: ")) {
+    return text
+      .split(/(?:^|\. )(?=(?:Fall|Winter): )/)
+      .filter(Boolean)
+      .map((part) => part.replace(/^(\w+): (.*)$/s, (_, term, rest) => `${term} · ${decision(rest)}`));
+  }
+  const message = decision(text);
+  const lead = text.match(leadCode)?.[1];
+  const named = lead ? [lead] : (text.match(courseCode) ?? []);
+  const sessions = new Set(named.flatMap((code) => printed.get(code) ?? []));
+  const term = sectionTerm ?? (sessions.size === 1 ? [...sessions][0] : undefined);
+  const prefix = term ? termName[term] + " · " : "";
+  if (message !== text || !named.length) return [prefix + message];
+
+  // Not every option runs in the row's term, and a substitute has no term of its own.
+  const options = text.replace(courseCode, (code, offset) => {
+    if (lead && offset > 0) return code;
+    const session = printed.get(code) ?? term;
+    const offered = offeredTerms(courses, code);
+    if (!offered.size) return `${code} (no current offering)`;
+    if (session && !offered.has(session)) {
+      const others = [...offered].map((t) => (t === "Y" ? "full year" : `in ${termName[t]}`));
+      return `${code} (offered ${others.join(" and ")})`;
+    }
+    return session && !term ? `${code} (${termName[session]})` : code;
+  });
+  return [prefix + (req?.kind === "oneOf" && !text.includes(":") ? `Choose ${options}.` : options)];
 }
 
 export function buildCurriculumPlan(
@@ -96,14 +161,20 @@ export function buildCurriculumPlan(
   for (const { years, term, old, clauses } of sections) {
     if (old) {
       warnings.add("The calendar shows the old curriculum. Check your cohort’s Year 4 requirements.");
+      // Name the rows, but leave it to the student whether they apply.
+      for (const { text } of clauses) {
+        const row = text.replace(/^Old curriculum only: /, "");
+        const session = terms.get(row.match(leadCode)?.[1] ?? "") ?? term;
+        warnings.add(`${session ? termName[session] + " · " : ""}Old curriculum: ${row}`);
+      }
       continue;
     }
-    const decisions = new Map<string, number>();
+    const open = new Map<string, number>();
     for (const clause of clauses) {
       if (clause.advisory) continue;
       if (clause.req?.kind !== "course") {
-        const message = decision(clause);
-        decisions.set(message, (decisions.get(message) ?? 0) + 1);
+        for (const message of decisions(clause, term, terms, courses))
+          open.set(message, (open.get(message) ?? 0) + 1);
         continue;
       }
       const { code } = clause.req;
@@ -114,38 +185,40 @@ export function buildCurriculumPlan(
       if (seen.has(code)) continue;
       seen.add(code);
       const session = terms.get(code) ?? term;
-      const available = new Set(
-        courses
-          .filter(
-            (course) =>
-              course.code === code &&
-              (!session || session === course.sectionCode) &&
-              course.cancelInd !== "Y" &&
-              (!course.sections.length || course.sections.some((s) => s.cancelInd !== "Y")),
-          )
-          .map((course) => course.sectionCode),
-      );
+      if (/\(not offered in/i.test(clause.text)) {
+        warnings.add(`${session ? termName[session] + " · " : ""}${clause.text}`);
+        continue;
+      }
+      const available = [...offeredTerms(courses, code)].filter((t) => !session || t === session);
       const [sectionCode] = available;
       if (!sectionCode) {
         const when = session ? ` (${termName[session]})` : "";
         warnings.add(`No matching offering for ${code}${when}.`);
-      } else if (available.size > 1) {
+      } else if (available.length > 1) {
         warnings.add(`Choose a term for ${code}.`);
       } else {
         pins.push({ courseCode: code, sectionCode, chosen: {} });
       }
     }
-    for (const [message, count] of decisions) {
-      const prefix = term ? termName[term] + " · " : "";
-      warnings.add(prefix + (count > 1 ? `${count} × ` : "") + message);
+    for (const [message, count] of open) {
+      warnings.add(count > 1 ? message.replace(/^(?:Fall · |Winter · )?/, `$&${count} × `) : message);
     }
   }
   // The importer keeps these combined targets outside individual term tables.
   if (year >= 3 && (program.id === "AECPEBASC" || program.id === "AEELEBASC")) {
-    warnings.add("Choose kernel courses and electives using the Year 3 and 4 breadth and depth rules.");
+    warnings.add(
+      "Across Years 3 and 4, choose four kernel courses for breadth, four courses for depth, one math/science course, three technical electives, one free elective and four complementary studies courses.",
+    );
   }
   if (year >= 3 && program.id === "AECHEBASC") {
-    warnings.add("Plan Year 3 and 4 electives together and check the CHE499Y1 thesis option.");
+    warnings.add(
+      "Across Years 3 and 4, choose six technical electives (or four and the CHE499Y1 thesis), four CS/HSS electives and one free elective.",
+    );
+  }
+  if (year === 4 && program.id === "AEMECBASC") {
+    warnings.add(
+      "Old curriculum: four technical electives, including a design course marked with an asterisk. Your two stream courses follow the streams you took in Year 3 Winter.",
+    );
   }
   if (year === 4 && program.id === "AELMEBASC") {
     warnings.add("Choose two technical electives, two CS/HSS electives and one free elective.");
@@ -157,24 +230,27 @@ export function buildCurriculumPlan(
 export function programElectiveCodes(program: DegreeProgram): Set<string> {
   const options = new Set<string>();
   const core = new Set<string>();
+  const tables = calendarTables(program);
   for (const { label, clauses } of program.completion?.sections ?? []) {
     for (const clause of clauses) {
+      const lead = clause.text.match(leadCode)?.[1];
       if (clause.req?.kind === "course") {
         core.add(clause.req.code);
+      } else if (lead && !clause.advisory) {
+        core.add(lead);
       } else if (
         label === "Years 3 and 4 · Course options" ||
         label === "Elective options" ||
         (label === "Course requirements" &&
           !clause.advisory &&
-          (clause.req?.kind === "oneOf" || clause.req?.kind === "chooseCredits" ||
-            /^(?:choose two|one or two of|one of the following courses)[: ]/i.test(clause.text)))
+          (clause.req?.kind === "oneOf" || clause.req?.kind === "chooseCredits"))
       ) {
         // ECE kernel, technical and science/math groups are advisory in the
         // evaluator because students allocate these courses across targets.
         for (const code of clause.courses) options.add(code);
       } else if (
         !clause.advisory &&
-        /^(?:(?:at least )?(?:one|two) of:|three courses in:|choose two technical electives|technical electives? \(choose)/i.test(
+        /^(?:Fall: )?(?:(?:at least )?(?:one|two) of:|three courses in:|choose two technical electives|technical electives? \(choose)/i.test(
           clause.text,
         )
       ) {
@@ -188,7 +264,7 @@ export function programElectiveCodes(program: DegreeProgram): Set<string> {
 
   // Read only the leading code of each option row. Footnotes, former codes,
   // sample timetables and Chemical's separate substitutes table are excluded.
-  for (const { before, label, rows } of calendarTables(program)) {
+  for (const { before, label, rows } of tables) {
     let inList =
       /^(?:technical|ECE|group [AB]) electives$/i.test(label) ||
       /^electives [-–] (?:fall|winter) term$/i.test(label) ||
@@ -197,7 +273,11 @@ export function programElectiveCodes(program: DegreeProgram): Set<string> {
       (program.id === "AEESCBASEJ" && /^(Fall|Winter) Session [-–] Year 4$/i.test(label)) ||
       (program.id === "AEESCBASET" && /^(Fall|Winter) Session$/i.test(label));
     for (const { name, code } of rows) {
-      if (/^(?:choose from this list of )?technical electives(?: \(see note\))?:$/i.test(name)) {
+      if (
+        /^(?:and one of|stream courses \(two of\)|(?:choose from this list of )?technical electives(?: \(see note\))?):$/i.test(
+          name,
+        )
+      ) {
         inList = true;
       } else if (/^(?:core required|complementary studies)/i.test(name)) {
         inList = false;
@@ -206,6 +286,7 @@ export function programElectiveCodes(program: DegreeProgram): Set<string> {
       }
     }
   }
-  for (const code of core) options.delete(code);
+  const former = tables.flatMap(({ rows }) => rows.flatMap((row) => row.former));
+  for (const code of [...core, ...former]) options.delete(code);
   return options;
 }

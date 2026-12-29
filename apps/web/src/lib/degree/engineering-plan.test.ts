@@ -105,7 +105,7 @@ describe("Engineering curriculum plans", () => {
     const fourth = buildCurriculumPlan(materials, 4, offerings(materials.id));
     expect(fourth.pins.map((p) => p.courseCode)).toEqual(["MSE415H1", "MSE498Y1", "MSE490H1"]);
     expect(fourth.warnings.join(" ")).toContain("MSE401H1, MSE543H1");
-    expect(fourth.warnings).toContain("Fall · 2 × Technical Elective");
+    expect(fourth.warnings).toContain("Fall · Two Technical Electives, or MSE491Y1 in place of both");
   });
 });
 
