@@ -186,8 +186,7 @@ describe("minimums inside an amount", () => {
 describe("a limit on what counts", () => {
   it("does not become a list of required courses (ASMIN1645)", () => {
     const text = "Only 1.0 credit from 100-level ENG courses may be counted. We do not accept ENG100H1, ENG102H1, or any CR/NCR courses toward our programs.";
-    expect(clauseOf(text).req).toMatchObject({ kind: "text" });
-    expect(progressOf(text, "ENG100H1 ENG102H1 ENG140Y1")).toMatchObject({ status: "unknown", matchedCourses: [] });
+    expect(clauseOf(text)).toMatchObject({ req: null, advisory: true, credits: null });
   });
 });
 

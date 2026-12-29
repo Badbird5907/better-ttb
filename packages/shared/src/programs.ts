@@ -459,6 +459,19 @@ function findBlockEnd(html: string, name: string, from: number): number {
   return html.length;
 }
 
+/** Deleted wording still belongs to the printed row, but never to its rule. */
+function liveHtml(html: string): string {
+  const opening = /<(strike|s|del|[a-z][\w-]*(?=[^>]*\bstyle\s*=\s*["'][^"']*\btext-decoration(?:-line)?\s*:[^;"']*\bline-through\b))\b[^>]*>/gi;
+  let match;
+  while ((match = opening.exec(html))) {
+    const end = findBlockEnd(html, match[1]!, opening.lastIndex);
+    if (end === html.length) continue;
+    html = html.slice(0, match.index) + " " + html.slice(html.indexOf(">", end) + 1);
+    opening.lastIndex = match.index + 1;
+  }
+  return html;
+}
+
 type ListKind = "decimal" | "alpha" | "bullet";
 
 interface RawBlock {
@@ -598,10 +611,10 @@ const RECOMMENDED_RE = new RegExp(
   "i",
 );
 
-/** A note on one course in a list: "MAT133Y1 (70%)/", "CHM135H1 (recommended)",
+/** A recommendation on one course in a list: "CHM135H1 (recommended)",
  * "(CHM151Y1 strongly recommended)/". */
 const COURSE_NOTE_RE = new RegExp(
-  `(${COURSE_CODE_SOURCE})\\s*\\((?:\\d{2}%\\+?|(?:strongly\\s+|highly\\s+)?recommended)\\)|` +
+  `(${COURSE_CODE_SOURCE})\\s*\\((?:strongly\\s+|highly\\s+)?recommended\\)|` +
     `\\(\\s*(${COURSE_CODE_SOURCE})\\s+(?:strongly\\s+|highly\\s+)?recommended\\s*\\)(?=\\s*/)`,
   "gi",
 );
@@ -781,7 +794,14 @@ function isAdvisoryText(text: string, hasCourses: boolean): boolean {
   if (/^.{0,100}\bare not accepted toward any .+ program\.$/i.test(text)) return true;
   if (!hasCourses && /^(?:second|third|fourth)(?: and higher)? years?[^()]*\([^()]*\bcredits?\)\s*:?$/i.test(text)) return true;
   if (RESTATEMENT_RE.test(text)) return true;
-  if (RECOMMENDED_RE.test(text)) return true;
+  if (RECOMMENDED_RE.test(text) || /^first year [A-Z]{3,4}\d{2,3}[HY]\d is recommended but not required\.?$/i.test(text)) return true;
+  if (/^\(?\s*(?:the courses |the sequence )?[\s[(]*[A-Z]{3,4}\d{2,3}[HY]\d(?:[\s,/]*(?:and )?[A-Z]{3,4}\d{2,3}[HY]\d)*[\s)\]]+(?:(?:is|are) )?recommended[.)\s]*(?:upper years:)?$/i.test(text)) return true;
+  if (!/\b(?:must|required|permission|grade|approval|credits?|FCEs?)\b/i.test(text) &&
+      /^(?:other relevant [a-z ]+ courses, depending on the student's interests|in the [a-z ]+, you should prefer courses)\b/i.test(text)) return true;
+  if (!/\b(?:must|required|permission|grade|approval)\b/i.test(text) &&
+      /^(?:it is (?:strongly )?recommended that students|the following courses are highly recommended|students [^.]*are (?:strongly )?encouraged to take|if you are interested in taking [^.]+ it is recommended that you take)\b/i.test(text)) return true;
+  if (/^\(?\s*[A-Z]{3,4}\d{2,3}[HY]\d(?:\s*\/\s*[A-Z]{3,4}\d{2,3}[HY]\d)* recommended in (?:first|1st) year\)?\.?$/i.test(text) ||
+      /^\(\s*[A-Z]{3,4}\d{2,3}[HY]\d is encouraged, but not required\)$/i.test(text)) return true;
   // Prose with neither a course nor a credit figure cannot be a requirement.
   const normalized = normalizeCreditUnits(text);
   const isRule = WORDED_CREDITS_RE.test(normalized) &&
@@ -805,7 +825,7 @@ interface PoolSpec extends LevelInfo {
 }
 
 type TokenBody =
-  | { k: "course"; code: string }
+  | { k: "course"; code: string; grade?: string }
   | { k: "pool"; pool: PoolSpec }
   | { k: "credits"; credits: number; raw: string }
   /** A level with no subject beside it. It narrows the amount or options next to it. */
@@ -936,7 +956,7 @@ function matchExclusions(rest: string): { len: number; codes: string[] } | null 
     }
     return null;
   }
-  const head = rest.match(/^\s*[,.]?\s*(?:except(?:\s+for)?|exclud(?:ing|es)|other\s+than|but\s+(?:not|cannot\s+be)|with\s+the\s+exception\s+of)\b\s*:?/i);
+  const head = rest.match(/^\s*[,.]?\s*(?:except(?:ing|\s+for)?|exclud(?:ing|es)|other\s+than|but\s+(?:not|cannot\s+be)|with\s+the\s+exception\s+of)\b\s*:?/i);
   if (!head) return null;
 
   let len = head[0].length;
@@ -1523,8 +1543,10 @@ function tokenize(text: string): Token[] {
     const course = rest.match(new RegExp(`^${COURSE_CODE_SOURCE}`));
     if (course) {
       flush();
-      push({ k: "course", code: course[0] });
-      i += course[0].length;
+      // A printed grade belongs only to this option, not the next one after "/".
+      const grade = rest.slice(course[0].length).match(/^\s*\(\s*(\d{2,3}%\+?)\s*\)/);
+      push({ k: "course", code: course[0], ...(grade ? { grade: grade[1]! } : {}) });
+      i += course[0].length + (grade?.[0].length ?? 0);
       continue;
     }
 
@@ -1741,6 +1763,9 @@ const SCAFFOLD_WORDS = new Set([
 function isJunkText(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 3) return true;
+  if (/\d%/.test(trimmed)) return false;
+  if (/^[.(\s]*(?:see notes?(?: \d+)?(?: below)?|note \d+|(?:\*\s*)+note|formerly|(?:strongly |highly )?recommended)[.)\s]*$/i.test(trimmed)) return true;
+  if (/^(?:normally taken|should be taken|(?:highly )?recommended(?: to be taken)?) in (?:the )?(?:first|1st|second|third|fourth) year(?: of study)?[.;]?$/i.test(trimmed)) return true;
   // "at least 1.0 credit at the 300+ level" is a rule in itself, but "B-level
   // courses" and "200-level:" are only headings.
   if (/^(?:[A-D]-level courses|[1-9]00-level)$/.test(trimmed)) return true;
@@ -2123,7 +2148,10 @@ class ReqParser {
       return inner;
     }
 
-    if (token.k === "course") return { kind: "course", code: token.code };
+    if (token.k === "course") {
+      const course: ProgramReq = { kind: "course", code: token.code };
+      return token.grade ? { kind: "allOf", items: [course, { kind: "text", text: token.grade }] } : course;
+    }
 
     if (token.k === "pool") return { kind: "pool", ...token.pool };
 
@@ -3237,6 +3265,8 @@ function creditsForClause(req: ProgramReq, text: string): number | null {
       !/^(?:program|students|the program|this stream|any |at least )/i.test(text)) {
     return Number(heading[1] ?? heading[2]);
   }
+  const external = text.match(/\b([\d.]+) credits? from the courses listed in requirement \d+ of the\b/i);
+  if (external && req.kind === "text") return Number(external[1]);
   const [, required, all, listed, stated] = text.match(STATED_CREDITS_RE) ?? [];
   const total = (req.kind === "allOf" ? required ?? all ?? listed : undefined) ?? stated;
   if (total && (req.kind === "allOf" || req.kind === "text")) return Number(total);
@@ -3675,7 +3705,8 @@ export function parseCompletionRequirements(
     ? rawHtml.replace(/(?:<br\s*\/?>\s*){2,}(?=(?:<[^>]+>\s*)*note\s*:)/gi, "</p><p>")
     : rawHtml;
   const blocks = extractBlocks(html);
-  const wholeText = htmlToText(rawHtml);
+  const wholeText = htmlToText(liveHtml(rawHtml));
+  const printed = new Map<ProgramClause, string>();
   const isRepeated = (code: string): boolean => wholeText.split(code).length > 2;
   let blockIndex = 0;
   /** How many `<ul>` bullets have been merged into the current clause. */
@@ -3694,10 +3725,12 @@ export function parseCompletionRequirements(
 
     for (const lineHtml of lines) {
       blockIndex += 1;
-      let text = htmlToText(lineHtml);
-      if (text.length === 0) continue;
-
-      const courses = extractCourseCodes(lineHtml);
+      const live = liveHtml(lineHtml);
+      const original = htmlToText(lineHtml);
+      if (!original) continue;
+      const currentText = live === lineHtml ? original : htmlToText(live);
+      let text = currentText || original;
+      const courses = extractCourseCodes(live);
       // Only the list immediately following a Notes heading belongs to it.
       if (block.list === "decimal" && block.ordinal === 1) {
         noteList = /^(?:important )?notes?\s*:\s*$/i.test(current?.clauses.at(-1)?.text ?? "");
@@ -3777,6 +3810,11 @@ export function parseCompletionRequirements(
           const overview = target.req?.kind === "text" && target.credits === null &&
             OVERVIEW_LEAD_RE.test(target.text) && !courses.length;
 
+          if (printed.has(target) || currentText !== original) {
+            const shown = alternatives ? `(${original.replace(/\s+or\s*$/i, "")})` : original;
+            printed.set(target, (printed.get(target) ?? target.text) + separator + shown);
+          }
+          if (!currentText) continue;
           target.text = `${target.text}${separator}${piece}`
             .replace(/\s+/g, " ")
             .trim();
@@ -3847,7 +3885,7 @@ export function parseCompletionRequirements(
         sections.every((section) => section.clauses.every((clause) => clause.advisory));
       const manual = levelMinimum || overview || note === "manual";
       const advisory =
-        referenceSection || block.list === "alpha" ||
+        !currentText || referenceSection || block.list === "alpha" ||
         (!manual && (summary || note === "advisory" || isAdvisoryText(text, courses.length > 0)));
 
       const req: ProgramReq | null = advisory
@@ -3863,6 +3901,10 @@ export function parseCompletionRequirements(
         courses: req && !manual ? withCompletedCodes(courses, text) : courses,
         advisory,
       };
+      if (currentText !== original) {
+        const prefix = currentText.slice(0, currentText.length - text.length);
+        printed.set(clause, original.startsWith(prefix) ? original.slice(prefix.length).trim() : original);
+      }
       // The items A, B, C under "1.5 credits from one or more of the groups below:".
       if (block.list === "alpha" && courses.length) recordList(clause, reparseClause(text));
       ensureSection().clauses.push(clause);
@@ -3977,6 +4019,8 @@ export function parseCompletionRequirements(
   resolveReferences(clauses);
   markPrintedLists(sections);
   linkCourseLists(clauses);
+  for (const section of sections) resolveCaps(section.clauses);
+  resolveExclusions(clauses);
   if (totalCredits === null && !variable) {
     const mandatory = clauses.filter((clause) => !clause.advisory);
     const only = mandatory.length === 1 ? mandatory[0]?.req : null;
@@ -3995,6 +4039,7 @@ export function parseCompletionRequirements(
       suggestions ||= /\bfollowing clusters of courses are [^.]*\bnor meant to limit choice\b/i.test(clause.text);
     }
   }
+  for (const [clause, text] of printed) clause.text = text;
   // Older subject totals can share a paragraph with eligibility rules.
   // Keep those rules manual without awarding the whole program twice.
   const first = clauses[0];
@@ -4029,6 +4074,262 @@ function markAsReference(clause: ProgramClause): void {
   clause.advisory = true;
   clause.credits = null;
   clause.req = null;
+}
+
+const CODE_LIST_SOURCE = `${COURSE_CODE_SOURCE}(?:\\s*(?:,(?:\\s*(?:and|or)\\b)?|/|\\band\\b|\\bor\\b)\\s*${COURSE_CODE_SOURCE})*`;
+const MAX_CREDITS_RE =
+  /\b(?:up to|(?:no|not) more than|at most|(?:a )?maximum(?: of)?|only) (?:(?:one|an?) )?(\d+(?:\.\d+)?) (?:(?:(?:100-series )?[A-Z]{3} |cognate |transfer )?credits?|[A-Z]{3} course at the 100 level)\b/i;
+const OPTIONAL_LIST_RE = new RegExp(
+  "^(?:from|(?:may|can) be (?:substituted|taken) from|of this requirement can (?:also be completed from|be satisfied by taking one of))" +
+    `(?: the following(?: [a-z-]+){0,4})?\\s*:?\\s*(${CODE_LIST_SOURCE})\\s*\\.?$`, "i",
+);
+
+/** A ceiling on a list of courses, including optional substitutions. Only add
+ * options to a simple credit choice, never to a bundle of required courses. */
+function withLimit(req: ProgramReq | null, credits: number, courses: string[]): ProgramReq | null {
+  const choice = asCreditChoice(req);
+  if (!choice || choice.limit || !courses.length || credits > choice.credits) return null;
+  const extra = courses.filter((code) => !requirementAccepts(choice, code));
+  return {
+    ...choice,
+    from: [...choice.from, ...extra.map((code): ProgramReq => ({ kind: "course", code }))],
+    limit: { credits, courses },
+  };
+}
+
+/** A total followed by "at least ... from list 1" and "up to ... from list 2".
+ * All of the total may come from the first list. */
+function distributeChoice(total: ProgramClause, first: ProgramClause, last: ProgramClause, most: number): void {
+  const heading = normalizeCreditUnits(total.text).match(
+    new RegExp(`^(?:(${COURSE_CODE_SOURCE})\\s*,? plus |[a-z ()-]+: )?([\\d.]+) credits? from [a-z ]*lists 1 and 2, distributed as follows:$`, "i"),
+  );
+  const least = normalizeCreditUnits(first.text).match(/^at least ([\d.]+) credits? must be taken from list 1:/i);
+  if (!heading || !least || !first.courses.length || !last.courses.length ||
+      /\b(?:permission|approval|must also|unless|if|minimum grade)\b/i.test(first.text + " " + last.text) ||
+      !/may be taken from list 2:/i.test(last.text)) return;
+  const amount = Number(heading[2]);
+  const courses = last.courses.filter((code) => !first.courses.includes(code));
+  const choice = withLimit({
+    kind: "chooseCredits", credits: amount, from: first.courses.map((code) => ({ kind: "course", code })),
+  }, Math.min(most, amount - Number(least[1])), courses);
+  if (!choice || amount < Number(least[1])) return;
+  total.req = heading[1] ? combine("allOf", [{ kind: "course", code: heading[1] }, choice]) : choice;
+  total.courses = [...new Set([...total.courses, ...first.courses, ...last.courses])];
+  total.credits = creditsForReq(total.req);
+  total.advisory = false;
+  markAsReference(first);
+}
+
+/** Apply caps after named lists have been linked. A cap on its own asks for
+ * nothing. In a mixed rule, never let the cap become a second credit target. */
+function resolveCaps(clauses: ProgramClause[]): void {
+  for (const [i, clause] of clauses.entries()) {
+    const text = normalizeCreditUnits(clause.text);
+    if (/^[\d.]+ credits? may be courses on [a-z ]+ offered by other departments\.?$/i.test(text)) {
+      markAsReference(clause);
+      continue;
+    }
+    const cap = text.match(MAX_CREDITS_RE);
+    if (!cap) continue;
+    const most = Number(cap[1]);
+    const prefix = text.slice(0, cap.index).trim();
+    const tail = text.slice(cap.index! + cap[0].length).trim();
+    // Course codes alone cannot verify transfer status or CR/NCR grading.
+    // Keep these conditions outside the list of options.
+    if (clause.req?.kind === "chooseCredits" && /\btransfer credits?$/i.test(cap[0])) {
+      const parts = text.match(/^(.+?)\s+(Courses taken in Summer Abroad programs .+)$/i);
+      const main = parts && reparseClause(parts[1]!);
+      if (main?.kind === "chooseCredits") {
+        clause.req = combine("allOf", [main, { kind: "text", text: parts![2]! }]);
+        continue;
+      }
+    }
+    const previous = clauses[i - 1];
+    const earlier = clauses[i - 2];
+    const list = tail.match(OPTIONAL_LIST_RE);
+    const courses = list ? extractCourseCodes(list[1]!) : [];
+    // A ceiling on first-year courses is a floor on later years when one
+    // subject pool accounts for the whole requirement.
+    const lower = tail.match(/^from 100-(?:level|series) ([A-Z]{3}) courses may be counted\b/);
+    if (!prefix && lower && previous?.req?.kind === "chooseCredits") {
+      const { from, credits } = previous.req;
+      if (from.length === 1 && from[0]?.kind === "pool" && from[0].subject === lower[1] && credits > most) {
+        previous.req.minimums = [...(previous.req.minimums ?? []), { level: 200, credits: round2(credits - most) }];
+      }
+    }
+    if (/^(?:-?|[a-z /-]+:|courses in other departments: students may take|students can count|students may take)$/i.test(prefix)) {
+      if (!clause.advisory && /\b(?:need to take|at least|must (?:choose|take|complete|include|consult))\b/i.test(tail)) {
+        clause.req = { kind: "text", text: clause.text };
+        clause.credits = null;
+        continue;
+      }
+      if (previous && /^[\d.]+ credits? including:$/i.test(previous.text)) {
+        const choice = parsePickedOptions(`${previous.text} ${text}`);
+        if (choice?.kind === "chooseCredits" && choice.limit) {
+          previous.req = choice;
+          previous.courses = clause.courses;
+          previous.credits = choice.credits;
+          previous.advisory = false;
+        }
+      } else if (previous && earlier && /^notes?:$/i.test(previous.text) && /^may be taken from:/i.test(tail)) {
+        const choice = withLimit(earlier.req, most, courses);
+        if (choice) {
+          earlier.req = choice;
+          earlier.courses = [...new Set([...earlier.courses, ...courses])];
+        }
+      } else if (previous && earlier && !clause.advisory) {
+        distributeChoice(earlier, previous, clause, most);
+      }
+      markAsReference(clause);
+      continue;
+    }
+    if (!clause.req || clause.advisory || clause.req.kind === "text" ||
+        choicesIn(clause.req).some((choice) => choice.limit)) continue;
+    // A parenthesis about a single alternative caps that course alone.
+    if (/\(or (?:one of )?/i.test(prefix) || /\b(?:students? may (?:use|substitute)|please note that you can enroll in)$/i.test(prefix)) continue;
+    if (/\bprogram restrictions\b.*\bmay count$/i.test(prefix)) {
+      markAsReference(clause);
+      continue;
+    }
+    // The two numbered lists live in the same row. The program already
+    // prevents reuse of a course taken as a mandatory course.
+    const pair = text.match(/^([\d.]+) credits? to be selected from lists 1 and 2 \(students can only use at a maximum [\d.]+ credits? from list \(2\), [^()]*\): \(1\) (.+?),? and \(2\) (.+)$/i);
+    if (pair) {
+      const ordinary = pair[2]!.replace(/\(whichever course that was not taken as a mandatory course\)/i, "");
+      const limited = pair[3]!;
+      const labels = (ordinary + limited).replace(COURSE_CODE_GLOBAL, "");
+      if (/^[\s,/.;]*$/.test(labels)) {
+        const main = reparseClause(`${pair[1]} credits from ${ordinary}`);
+        const choice = withLimit(main, most, extractCourseCodes(limited));
+        if (choice) {
+          clause.req = choice;
+          clause.credits = Number(pair[1]);
+          continue;
+        }
+      }
+    }
+    const rule = prefix.replace(/[,;. ]*(?:of which|with|and|but)?$/i, "").trim();
+    const amount = rule.match(/(?:^|\b)(\d+(?:\.\d+)?) (?:additional )?(?:[A-Z]{3} )?credits?\b/i);
+    if (!amount) {
+      // Permission is needed only to replace a course, not to take the
+      // ordinary set of required courses.
+      const direct = rule.match(/^(.+?) \(with permission and the appropriate prerequisites$/i);
+      const main = direct && reparseClause(direct[1]!);
+      if (main && isSettled(main, direct![1]!)) {
+        clause.req = combine("oneOf", [main, { kind: "text", text: text.slice(direct![1]!.length).trim() }]);
+        clause.credits = creditsForReq(main);
+      }
+      continue;
+    }
+    if (list) {
+      const main = reparseClause(rule.replace(/^(?:\d(?:st|nd|rd|th) )?[^:\d]+:\s*/, ""));
+      const choice = withLimit(main, most, courses);
+      if (choice) {
+        clause.req = choice;
+        clause.credits = creditsForReq(choice);
+        continue;
+      }
+    }
+    // The ordinary list is sufficient without an optional placement. Approval
+    // can only be confirmed by a student who uses that alternative.
+    if (/based on suitability of (?:placement|research topic)/i.test(tail)) {
+      const ordinary = rule.replace(/^[^:\d]+:\s*/, "");
+      const main = isSettled(clause.req, text) ? clause.req : reparseClause(ordinary);
+      if (main && isSettled(main, ordinary)) {
+        clause.req = combine("oneOf", [main, { kind: "text", text: text.slice(cap.index) }]);
+        clause.credits = creditsForReq(main) ?? clause.credits;
+        continue;
+      }
+    }
+    // A cap that needs information outside the list (e.g. course category,
+    // placement approval, or limits on cognates) stays visible for review.
+    if (REMAINDER_RE.test(text) || /\brecommended\s*[,;]$/i.test(prefix)) continue;
+    if (/\b(?:of which|with|and|but|including|credits?|may be used to fulfill|students can count|students can only use at)$|[.;,(]$/i.test(prefix)) {
+      clause.req = { kind: "text", text: clause.text };
+      if (/\beach subgroup|\b(?:to|for) a total of\b/i.test(text)) clause.credits = null;
+      else if (!COURSE_CODE_IN_TEXT.test(rule.slice(0, amount.index)) &&
+          !/\bcredits?\b/i.test(rule.slice(amount.index! + amount[0].length))) {
+        clause.credits = Number(amount[1]);
+      }
+    }
+  }
+}
+
+const BANNED_LIST_RE = new RegExp(
+  `(\\b${CODE_LIST_SOURCE})(?:\\s*,\\s*and courses with a CR/NCR final (?:mark|grade))?\\s+` +
+    "(?:excluded\\b|(?:(?:cannot|may not|will not) be|(?:is|are) not) (?:counted|used|accepted|acceptable)\\b(?! together| in lieu)[^.()]*)",
+  "gi",
+);
+const PROGRAM_BAN_RE = new RegExp(
+  `(?:\\bwe do not accept |\\bare not permitted to take |\\bdo not count towards? any [a-z]+ programs?: |taught in English [–—] )(${CODE_LIST_SOURCE})` +
+    "(?=\\s*(?:,? (?:or |and )?any CR/NCR|,? for instance [–—] are not included|\\.?$))",
+  "gi",
+);
+const EXCLUSION_LEAD_RE = /\b(?:except(?:ing)?|excluding|excludes|other than|but (?:not|cannot be)|with the exception of)\b/gi;
+
+/** A closing exception can qualify several pools, including an earlier subject
+ * ("ESS courses or ... JEG courses (excluding ESS103H1, ...)"). Apply it after
+ * resolving lists so a second pool cannot reintroduce the excluded courses. */
+function resolveExclusions(clauses: ProgramClause[]): void {
+  const program = new Set<string>();
+  const local = new Map<ProgramClause, Set<string>>();
+  for (const [i, clause] of clauses.entries()) {
+    if (!clause.courses.length || !/except|exclud|other than|but not|cannot|\bnot\b/i.test(clause.text)) continue;
+    const text = normalizeCourseCodes(clause.text);
+    const banned = new Set<string>();
+    for (const lead of text.matchAll(EXCLUSION_LEAD_RE)) {
+      const exception = matchExclusions(text.slice(lead.index));
+      if (!exception || /^\s*(?:substitutions|with the Specialist)\b/i.test(text.slice(lead.index + exception.len))) continue;
+      for (const code of exception.codes) banned.add(code);
+    }
+    for (const match of text.matchAll(BANNED_LIST_RE)) {
+      const codes = match[1]!.match(COURSE_CODE_GLOBAL) ?? [];
+      for (const code of codes) {
+        banned.add(code);
+        if (/\b(?:program|certificate|for the major)\b/i.test(match[0])) program.add(code);
+      }
+      // "(A and B are strongly recommended. C may not be used for this requirement.)"
+      const before = text.slice(0, match.index).trim();
+      if ((!before || RECOMMENDED_RE.test(before)) && /^[.)\s]*$/.test(text.slice(match.index + match[0].length))) {
+        markAsReference(clause);
+        const previous = clauses[i - 1];
+        if (previous && /this requirement/i.test(match[0])) {
+          local.set(previous, new Set([...(local.get(previous) ?? []), ...codes]));
+        }
+      }
+    }
+    for (const match of text.matchAll(PROGRAM_BAN_RE)) {
+      for (const code of match[1]!.match(COURSE_CODE_GLOBAL) ?? []) program.add(code);
+    }
+    if (clause.courses.length === 1 && /\bit cannot be counted towards? a [a-z]+ program\b/i.test(text)) {
+      program.add(clause.courses[0]!);
+    }
+    if (banned.size) local.set(clause, banned);
+  }
+  for (const clause of clauses) {
+    if (!clause.req || (!program.size && !local.has(clause))) continue;
+    const codes = new Set([...program, ...(local.get(clause) ?? [])]);
+    if (clause.req.kind === "course" && codes.has(clause.req.code)) {
+      clause.req = { kind: "text", text: clause.text };
+    } else excludeFromRule(clause.req, codes);
+  }
+}
+
+function excludeFromRule(req: ProgramReq, codes: Set<string>): void {
+  if (req.kind === "pool") {
+    const extra = [...codes].filter((code) => poolAccepts(req, code));
+    if (extra.length) req.excludes = [...(req.excludes ?? []), ...extra];
+  } else if (req.kind === "chooseCredits" || req.kind === "oneOf" || req.kind === "allOf") {
+    const items = req.kind === "chooseCredits" ? req.from : req.items;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]!;
+      if (item.kind === "course" && codes.has(item.code)) {
+        // A contradictory compulsory list needs review, never an empty AND.
+        if (req.kind === "allOf" || items.length === 1) items[i] = { kind: "text", text: `${item.code} excluded` };
+        else items.splice(i, 1);
+      } else excludeFromRule(item, codes);
+    }
+  }
 }
 
 /** What a list printed for other rules offers. */
@@ -4784,7 +5085,6 @@ function plainSubjects(text: string): string {
     .replace(new RegExp(`(\\bcredits? (?:in|from|of) [^,;:()]*\\bcourses?) \\(\\s*(${COURSE_CODE_SOURCE}(?:, ${COURSE_CODE_SOURCE})+)\\s*\\)`, "g"), "$1: $2")
     .replace(/\b([A-Z]{3}) \(St\. George\)/g, "$1")
     .replace(/\s*\((?:note:\s*)?some of these courses have prerequisites\)/gi, "")
-    .replace(new RegExp(`\\(\\s*(?:${COURSE_CODE_SOURCE}[\\s,/]*(?:and\\s+)?)+[Rr]ecommended\\)`, "g"), "")
     // "PSY201H1 (or one of ECO220Y1/ EEB225H1) and PSY202H1 (or one of ...)", but
     // "MAT135H1 and MAT136H1 (or MAT137Y1)" gives a year course for both halves.
     .replace(HALVES_OR_YEAR_NOTE_RE, "(($1 and $2)/ $3)")
@@ -4816,7 +5116,7 @@ const MET_BY_RE =
 /** "... A maximum of a 0.5 credit from A/ B may be used to fulfil this requirement",
  * "... *Note: only 0.5 credit of A can be counted towards the ... requirement". */
 const CAPPED_RE = new RegExp(
-  "^(.+?)(?:[\\s.*]*|, and )(?:\\bNote:\\s*only|\\bA maximum of|\\bUp to|\\bNo more than)(?:\\s+an?)?\\s+([\\d.]+)\\s+credits?\\s+(?:from|in|of)\\s+" +
+  "^(.+?)(?:[\\s.*]*|, and )(?:\\bNote:\\s*only|\\bA maximum of|\\bUp to|\\bNo more than|\\bNot more than|\\bAt most)(?:\\s+(?:an?|one))?\\s+([\\d.]+)\\s+credits?\\s+(?:from|in|of)\\s+" +
     `(?:(?:[a-z]+\\s+){0,4}\\(?\\s*(${COURSE_CODE_SOURCE}(?:\\s*[,/]\\s*${COURSE_CODE_SOURCE})*)\\s*\\)?|([A-Z]{3}(?:\\s+or\\s+[A-Z]{3})*)(?:\\s+courses)?)\\s+(?:may|can)\\s+` +
     "(?:be\\s+used\\s+to\\s+fulfill?|(?:be\\s+(?:used|counted)|count)\\s+to(?:wards?)?)\\s+(?:this|the)\\b[^.()]*\\brequirement\\b\\s*(\\([^()]*\\))?\\.?$",
   "i",
@@ -4978,8 +5278,10 @@ function parsePickedOptions(text: string): ProgramReq | null {
     return combine("oneOf", [usual, { kind: "text", text: other[2]! }]);
   }
   // "1.0 credit including: Up to 0.5 credit from A, B Up to 1.0 credit from C, D".
-  const [, amount, most, limited, , others] = text.match(UP_TO_EACH_RE) ?? [];
+  const [, amount, most, limited, second, others] = text.match(UP_TO_EACH_RE) ?? [];
   if (amount && limited) {
+    if (Number(second) < Number(amount) ||
+        /\b(?:permission|approval|grade|unless|must)\b/i.test(text)) return { kind: "text", text };
     const pick = reparseClause(`${amount} credits from ${limited}, ${others}`);
     if (pick?.kind === "chooseCredits") {
       pick.limit = { courses: extractCourseCodes(limited), credits: Number(most) };
@@ -5028,13 +5330,67 @@ function parsePickedOptions(text: string): ProgramReq | null {
   return null;
 }
 
-const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are )?(?:strongly )?recommended\s*[)\]]/gi;
+const RECOMMENDED_ASIDE_RE = /\s*[([]\s*((?:[^()[\]]|\([^()]*\))*?)\s+(?:is |are )?(?:(?:strongly|highly) )?recommended\.?\s*[)\]]/gi;
 
-/** "(A, B)/ (C, D) [C, D recommended]" gives advice about courses it already lists. */
+// Title case alone is insufficient. A capitalized condition still matters.
+const COURSE_TITLE_SOURCE = "(?:[A-Z][A-Za-z'-]+|\\d{2}th)(?:[:,]? (?:[A-Z][A-Za-z'-]*|\\d{2}th|and|of|to|for|in|the|on|with|&)){0,14}";
+const TITLE_CONDITION_RE = /\b(?:only|grade|permission|approval|required|minimum|maximum|must|transfer|or|not|years?|credits?|courses?|notes?|if|unless|recommended|standing|equivalent|consent|prerequisites?|restricted|completion|concurrent|placement|from|level|group|list|electives?|requirements?|including|either|one|two|three|four|plus|choose|take|additional|students?|substitute|exception|excluding|formerly)\b/i;
+const BARE_TITLE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE}) (${COURSE_TITLE_SOURCE})\\b(?=\\s*(?:[*/;\\]]|\\.?$|(?:or |and )?\\(?${COURSE_CODE_SOURCE}))`, "g",
+);
+const TITLE_AFTER_CODE_RE = new RegExp(
+  `(${COURSE_CODE_SOURCE})\\s*(?:\\(\\s*(${COURSE_TITLE_SOURCE})\\s*\\)|:\\s*(${COURSE_TITLE_SOURCE})(?=\\.?$|\\s+${COURSE_CODE_SOURCE}\\s*:))`, "g",
+);
+
+/** Remove only self-contained advice and titles. Keep alternatives such as
+ * "(CHM151Y1 strongly recommended)/(CHM135H1 and CHM136H1)". */
 function dropRecommended(text: string): string {
+  text = text
+    // A heading glued to the end of a course list. Leave a heading with its
+    // own amount or any other condition intact.
+    .replace(/(?<=[.)])\s+(?:First Year )?[A-Z]{3,4}\d{2,3}[HY]\d is recommended but not required\.?$/i, "")
+    .replace(/([HY]\d[\s.)*\]]*)\b(?:first|second|third|fourth|early|upper|higher|later)(?: (?:and|or) (?:higher|fourth))? years?:?$/i, "$1")
+    .replace(TITLE_AFTER_CODE_RE, (all, code: string, bracket: string, title: string) =>
+      TITLE_CONDITION_RE.test(bracket ?? title) ? all : code)
+    .replace(BARE_TITLE_RE, (all, code: string, title: string, start: number, source: string) => {
+      // Counted lists use the titles to delimit consecutive options.
+      if (/\bchoose \d+ from:/i.test(source)) return all;
+      if (!code.endsWith("3") && !/^\s*(?:\/|\.?$)/.test(source.slice(start + all.length))) return all;
+      if (TITLE_CONDITION_RE.test(title) || /\b[A-Z]{3,}\b|\b(?:and|of|for|as|in|to)$/.test(title)) return all;
+      return code;
+    })
+    .replace(/([HY]\d)\s*\((?:statistics|genetics|plant or animal form and function\/environmental biology|(?:[a-z]+ (?:and )?)*biology|(?:History & Society|Art, Architecture, & Literature) courses)\)/g, "$1")
+    .replace(/\s*\(strongly recommended to be taken in the first year, due to priority enrollment given to first-year students\)/gi, "")
+    .replace(/\s*\(recommended (?:option|completion prior to \d(?:st|nd|rd|th) year)\)/gi, "")
+    .replace(/\. It is strongly recommended that [A-Z]{4}\d{2}[HY]3 and [A-Z]{4}\d{2}[HY]3 be completed before the first work term\./gi, ".")
+    .replace(/\s*\*The sequence [A-Z]{4}\d{2}[HY]3 and [A-Z]{4}\d{2}[HY]3 is recommended\. [A-Z]{4}\d{2}[HY]3 is the prerequisite for [A-Z]{4}\d{2}[HY]3\s*\.$/, "")
+    .replace(/\s*\*?It is (?:highly )?recommended that students (?:obtain a TA-ship within the Department of [a-z ]+|in the [a-z ]+ program complete [a-z]{3}\d{3}[hy]1)\.?$/i, "")
+    .replace(/\s*\. It is recommended that one course be in [a-z ]+ and the other in [a-z ]+, including (?:one half-course|(?:a )?\d\.\d credits?) in [a-z ]+\.$/i, "")
+    .replace(/\s*\(\*\) (?:\(\*\) )?For students wishing to pursue graduate studies in [a-z ]+ it is recommended that [a-z]{4}\d{2}[hy]3 be chosen as one of these two courses\.$/i, "")
+    // Courses mentioned as background for a recommendation are not choices.
+    .replace(/\s*\*\s*\*Note\s*: We recommend students take [A-Z]{4}\d{2}[HY]3 and only consider (?!.*\b(?:must|permission|required|grade|approval)\b)[^.;]+\.(?: (?:Second|Third(?:\/Fourth)?) Year)?$/i, "")
+    .replace(/\s*\(\s*recommended:\s*[A-Z]{3,4}\d{2,3}[HY]\d\s*\)/gi, "")
+    .replace(/\s*\(should be taken in first year, enforced as a prerequisite for [A-Z]{3,4}\d{2,3}[HY]\d\s*\)/gi, "")
+    .replace(/\s*; while either pair of courses is accepted, we strongly recommend \([^()]+\)\.?$/i, "")
+    .replace(/\s*(?:Note:|\. For [A-Z]{3} programs,) \(\s*[A-Z]{3,4}\d{2,3}[HY]\d and [A-Z]{3,4}\d{2,3}[HY]\d\s*\) (?:- )?(?:Calculus )?for Life Sciences is highly recommended\.?$/i, "")
+    .replace(/\s*\. It is recommended that (?:this course|one of these courses) be completed in the first year\.?$/i, "")
+    .replace(/\s*\. It is (?:however )?recommended to include (?:at least )?[A-Z]{3,4}\d{2,3}[HY]\d(?:[\s,/]+(?:(?:and|or) )?[A-Z]{3,4}\d{2,3}[HY]\d)*\s*\.?$/, "")
+    .replace(/\s*:\s*students are strongly recommended to complete this course in the [a-z ]+ semester of the [a-z]+ year\.?$/i, "")
+    .replace(/\s+are required courses that students are recommended to take in second year \(their first year of registration in the program\)\.?$/i, "")
+    .replace(/\s*\(\s*[A-Z]{3,4}\d{2,3}[HY]\d recommended for non-[A-Za-z -]+ majors\)/g, "")
+    .replace(/\s+(?:strongly |highly )?recommended(?=\s*(?:\/|or\b))/gi, "");
+  const tail = text.match(/\.\s+([^.;]+) (?:is|are) strongly recommended\)?\.$/i) ??
+    text.match(/\s+(\(\s*[A-Z]{3,4}\d{2,3}[HY]\d\s*(?:,|and)\s*[A-Z]{3,4}\d{2,3}[HY]\d\s*\)(?:\s*\/\s*[A-Z]{3,4}\d{2,3}[HY]\d)+) is strongly recommended\)\.$/i);
+  if (tail && !/\b(?:must|permission|required|grade|only|if|not)\b/i.test(tail[1]!) &&
+      tail[1]!.match(COURSE_CODE_GLOBAL)?.every((code) => text.slice(0, tail.index).includes(code))) {
+    text = text.slice(0, tail.index);
+  }
   return text.replace(RECOMMENDED_ASIDE_RE, (aside: string, advice: string, start: number) => {
     const codes = advice.match(COURSE_CODE_GLOBAL) ?? [];
-    return codes.length && codes.every((code) => text.slice(0, start).includes(code)) ? "" : aside;
+    const prefix = text.slice(0, start).trim();
+    const listing = advice.replace(COURSE_CODE_GLOBAL, "").replace(/\b(?:the courses|and|or)\b/gi, "");
+    return codes.length && prefix && !/[/(]$/.test(prefix) && !/[^\s,/;()]/.test(listing) &&
+      !/^\s*(?:\/|or\b)/i.test(text.slice(start + aside.length)) ? "" : aside;
   });
 }
 
@@ -5096,7 +5452,23 @@ function cappedStudy(text: string): ProgramReq | null {
 }
 
 function reparseClause(text: string): ProgramReq | null {
+  // The course code cannot tell us which version the student took.
+  if (/^industry-engaged version of\b/i.test(text)) return { kind: "text", text };
+  if (/^\(note: the following requirements will apply for students enrolling in\b/i.test(text)) return { kind: "text", text };
+  // A prerequisite for another course does not require both courses here.
+  if (/\bis also strongly recommended [^.]+ and is required preparation for\b/i.test(text)) return { kind: "text", text };
+  // A reference to another program's list does not enumerate the options.
+  if (/\bcourses listed in requirement \d+ of the\b/i.test(text)) return { kind: "text", text };
   const worded = dropRecommended(normalizeCreditUnits(normalizeCourseCodes(text.trim())))
+    // "2.0 credits ... at least 1.0 ... and no more than 0.5 credit can be
+    // from IRE courses: ..." is a single list with two constraints.
+    .replace(/^([\d.]+ credits?) of electives chosen from the following courses below, of which at least ([\d.]+ credits?) must be at the 300- or 400-level and no more than ([\d.]+ credits?) can be from ([A-Z]{3}) courses: (.+)$/, "$1 including at least $2 at the 300/400-level, from $5. No more than $3 in $4 can be used towards this requirement.")
+    .replace(/\s*\((?:environmental biology; )?cannot be substituted with [A-Z]{3,4}\d{2,3}[HY]\d(?: for this requirement)?\)/gi, "")
+    // A seminar is any course in the stated pool apart from the exception.
+    .replace(/^Seminars? in [A-Za-z ]+ at the [A-D]-level \(([\d.]+ credits?)\):? All ([A-Z]{3} [A-D]-level courses) are considered ["“]seminars,?["”],? with the exception of ([A-Z]{4}\d{2}[HY]3)\s*\.?$/i, "$1 from $2 excluding $3")
+    .replace(/\. Additional courses [^.]*\bwill not count towards? your program:.*$/i, "")
+    .replace(/;\s*Please note: [A-Z]{3,4}\d{2,3}[HY]\d environmental biology cannot be substituted with [A-Z]{3,4}\d{2,3}[HY]\d\s*\.?$/i, "")
+    .replace(/\s*Please note:\s*[^.:]*\bwill not be accepted as substitutions\.?$/i, "")
     // ERMAJ1056: "2.0 credits to be chosen among ...: A, B ; C ; 1.5 credits". One
     // list, whose semicolons only separate departments, runs to the next amount.
     .replace(
@@ -5134,8 +5506,14 @@ function reparseClause(text: string): ProgramReq | null {
   const trimmed = regroupOptions(worded);
 
   try {
-    // Preserve punctuation inside a title as a single label, so commas in
-    // the title do not introduce additional mandatory prose requirements.
+    // "A / B * C will no longer be accepted ... past September 2027".
+    // Eligibility for the time-limited substitute needs manual confirmation.
+    const dated = trimmed.match(/^(.+?)\s*\*\s*([A-Z]{3,4}\d{2,3}[HY]\d will no longer be accepted .+)$/i);
+    if (dated) {
+      const main = reparseClause(dated[1]!);
+      if (main) return combine("oneOf", [main, { kind: "text", text: dated[2]! }]);
+    }
+    // Keep commas inside the title as part of a single label.
     const title = trimmed.match(/^([^:()\d]{1,80}):\s*(\d+(?:\.\d+)?\s+.+)$/);
     if (title && !SELECTIONS_RE.test(trimmed)) {
       const body = reparseClause(title[2]!);
