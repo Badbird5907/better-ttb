@@ -826,6 +826,7 @@ interface PoolSpec extends LevelInfo {
   campus?: "1" | "3" | "5";
   /** A bracket headed "one of the following" permits one course of either weight. */
   singleCourse?: true;
+  halfCoursesOnly?: true;
   subject?: string;
   subjects?: string[];
   excludes?: string[];
@@ -4270,6 +4271,8 @@ export function parseCompletionRequirements(
   checkProgramMinimums(sections, dropped);
   resolveCognates(clauses, totalCredits);
   subjectRanges(clauses);
+  totalCredits = recoverArchivedRules(clauses, totalCredits);
+  restoreSubtotals(sections, totalCredits);
   const confidence = scoreConfidence(sections);
   return {
     rawHtml,
@@ -4277,6 +4280,76 @@ export function parseCompletionRequirements(
     sections,
     confidence: variable && confidence === "full" ? "partial" : confidence,
   };
+}
+
+/** Older calendars spell out full-course equivalents. Some attach the whole
+ * list to an enrolment paragraph. Keep the printed rows and their positions. */
+function recoverArchivedRules(rows: ProgramClause[], total: number | null): number | null {
+  if (!rows.length || rows.some((row) => !row.advisory)) return total;
+  const [first, second, third, fourth, ...notes] = rows;
+  const assign = (row: ProgramClause, credits: number | null, req: ProgramReq = { kind: "text", text: row.text }) => {
+    row.advisory = false;
+    row.credits = credits;
+    row.req = req;
+  };
+
+  const pair = first!.text.match(/^Four FCEs, including at least one 300\+ series course\. All four must be ([A-Z]{3}) and\/or ([A-Z]{3}) courses\.$/);
+  if (pair && !second) {
+    assign(first!, 4, {
+      kind: "chooseCredits", credits: 4,
+      from: [{ kind: "pool", subjects: [pair[1]!, pair[2]!], campus: "1", credits: null, description: first!.text }],
+      minimums: [{ level: 300, credits: 0.5 }],
+    });
+    return 4;
+  }
+
+  if (total && second && !third) {
+    // Course codes cannot prove a literature designation or a placement exemption.
+    const any = second.text.match(/^Any (\d+) [A-Z]{3} courses \(at least one full course equivalent must be /);
+    if (Number(any?.[1]) === total || (second.courses.length > 1 &&
+        /^This program has unlimited enrolment\b.*\beligible to enroll?\./i.test(second.text))) {
+      assign(second, total);
+    }
+  }
+
+  const intro = second?.text.match(/^One ([A-Z]{3}) FCE at the 100-level\.$/);
+  const senior = third?.text.match(/^Two half-courses from the ([A-Z]{3}) 300\+ series\.$/);
+  const other = fourth?.text.match(/^Four other ([A-Z]{3}) half-courses\.$/);
+  const equivalent = notes[0]?.text.match(/\b([A-Z]{3}) courses will be counted as /);
+  if (first!.text === "(Four full courses or their equivalent)" && intro && senior && other &&
+      intro[1] === senior[1] && intro[1] === other[1] && equivalent) {
+    const subjects = [intro[1]!, equivalent[1]!];
+    const pool = (row: ProgramClause, credits: number, fields: Partial<PoolSpec>) =>
+      assign(row, credits, { kind: "pool", credits, subjects, campus: "1", description: row.text, ...fields });
+    pool(second!, 1, { levels: [100] });
+    pool(third!, 1, { minLevel: 300, halfCoursesOnly: true });
+    pool(fourth!, 2, { halfCoursesOnly: true });
+    for (const row of notes) {
+      if (/\b(?:no cross-listed courses|will not count towards)\b/i.test(row.text)) assign(row, null);
+    }
+    return 4;
+  }
+  return total;
+}
+
+/** A printed year subtotal can price its sole course list even when options
+ * have different weights. Never give that amount to every row in a section. */
+function restoreSubtotals(sections: ProgramReqSection[], total: number | null): void {
+  // Subject codes alone do not establish the language of instruction or approval.
+  for (const clause of sections.flatMap((section) => section.clauses)) {
+    const language = clause.text.match(/^(\d+(?:\.\d+)?) [A-Z]{3} or [A-Z]{3} credits? taught in \w+\./);
+    if (language && !clause.advisory && Number(language[1]) === total) {
+      clause.req = { kind: "text", text: clause.text };
+      clause.credits = total;
+    }
+  }
+  for (const section of sections) {
+    if (!section.credits || (total && section.credits > total)) continue;
+    const [row, other] = section.clauses.filter((clause) => !clause.advisory);
+    if (row && !other && row.credits === null && row.req?.kind === "allOf" && hasWorth(row.req)) {
+      row.credits = section.credits;
+    }
+  }
 }
 
 function repeatsChoice(req: ProgramReq | null, codes: string[], credits: number | null): boolean {
@@ -6527,6 +6600,7 @@ function isUtscCourse(code: string): boolean {
 
 function poolAccepts(pool: PoolSpec, code: string): boolean {
   if (pool.campus && !code.endsWith(pool.campus)) return false;
+  if (pool.halfCoursesOnly && !/H\d$/.test(code)) return false;
   if (pool.utscLevel && !isUtscCourse(code)) return false;
   if (pool.subjects && !pool.subjects.includes(courseSubject(code) ?? "")) return false;
   if (pool.excludes?.includes(code)) return false;

@@ -399,3 +399,53 @@ describe("what a clause is worth", () => {
       .toEqual({ "0.0": "met" });
   });
 });
+
+describe("completion text with no conventional numbered course list", () => {
+  it("checks the two subjects and senior course in the archived Near and Middle Eastern Civilizations minor", () => {
+    const html = "<p>Four FCEs, including at least one 300+ series course. All four must be NMC and/or NML courses.</p>";
+    const base = ["NMC101Y1", "NMC102Y1", "NML200Y1"];
+    expect(progressOf(html, base.concat("NML300Y1"))).toMatchObject({ totalCredits: 4, percent: 100 });
+    for (const other of ["NMC201Y1", "HIS300Y1", "NML300Y5", "NML300H1"]) {
+      expect(progressOf(html, base.concat(other)).percent).toBeLessThan(100);
+    }
+  });
+
+  it("keeps the literature and placement conditions open for manual confirmation", () => {
+    const italian = "<p>(4 full courses or their equivalent)</p>" +
+      "<p>Any 4 ITA courses (at least one full course equivalent must be a 300/400-level literature course)</p>";
+    const french = "<p>(10 full courses or their equivalent):</p>" +
+      "<p>This program has unlimited enrolment and no specific admission requirements. All students who have completed at least 4.0 full-course equivalents are eligible to enroll.</p>" +
+      "<ul><li>FSL221Y1 (63%). Students exempted from FSL221Y1 may replace it with another course.</li><li>FSL321Y1</li></ul>";
+    for (const html of [italian, french]) {
+      expect(progressOf(html, ["ITA301Y1", "FSL221Y1"])).toMatchObject({ totalClauses: 1, metClauses: 0 });
+      expect(progressOf(html, [], ["0.1"]).percent).toBe(100);
+    }
+    expect(progressOf("<p>This program has unlimited enrolment.</p>", []).totalClauses).toBe(0);
+  });
+
+  it("preserves worded subject weights and the manual exclusions in the Religion minor", () => {
+    const html = "<p>(Four full courses or their equivalent)</p>" +
+      "<p>1. One RLG FCE at the 100-level.</p><p>2. Two half-courses from the RLG 300+ series.</p>" +
+      "<p>3. Four other RLG half-courses.</p><p>4. No cross-listed courses may be counted. JPR courses will be counted as Religion courses.</p>" +
+      "<p>Pali, Sanskrit, Tibetan and Modern Hebrew courses will not count towards the program</p>";
+    const courses = ["RLG100Y1", "RLG300H1", "JPR311H1", "RLG201H1", "RLG202H1", "RLG203H1", "RLG204H1"];
+    expect(progressOf(html, courses)).toMatchObject({ totalCredits: 4, earnedCredits: 4, percent: 99 });
+    expect(progressOf(html, courses, ["0.4", "0.5"]).percent).toBe(100);
+    expect(progressOf(html, courses.slice(1), ["0.4", "0.5"]).percent).toBeLessThan(100);
+  });
+
+  it("applies a single stated section subtotal exactly once to unequal alternatives", () => {
+    const html = "<p>(2.0 credits)</p><p>First Year (1.0 credit): BIO120H1; EEB125H1/MAT137Y1</p>" +
+      "<p>Higher Years: BIO200Y1</p>";
+    expect(progressOf(html, ["BIO120H1", "MAT137Y1"]).earnedCredits).toBe(1);
+    expect(progressOf(html, ["BIO120H1"]).earnedCredits).toBe(0.5);
+    expect(progressOf(html, ["BIO200Y1"], ["0.0"]).percent).toBe(100);
+  });
+
+  it("only credits an approval-dependent language block after confirmation", () => {
+    const html = "<p>Total: 2.0 credits</p><p>2.0 FSL or FRE credits taught in French. " +
+      "Only 0.5 credit taken outside of FRE or FSL courses may be accepted, and must be pre-approved.</p>";
+    expect(progressOf(html, ["FSL200Y1", "FRE200Y1"]).earnedCredits).toBe(0);
+    expect(progressOf(html, [], ["0.1"]).earnedCredits).toBe(2);
+  });
+});
