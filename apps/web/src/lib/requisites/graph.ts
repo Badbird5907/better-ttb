@@ -157,6 +157,7 @@ export function buildRequisiteGraph(
     return matches.length === 1 ? matches[0] : undefined;
   };
 
+  const independentStudies = new Map<string, string[]>();
   // First pass: create in-catalog nodes with parsed requisites.
   for (const [code, offerings] of offeringsByCode) {
     const preferred = pickPreferredOffering(offerings);
@@ -175,6 +176,14 @@ export function buildRequisiteGraph(
       recprep: parseRequisite(info?.recommendedPreparation, { courseCode: code, kind: "recprep" }),
     };
     node.exclusions = parseExclusions(info?.exclusionsText, { code, name: preferred?.name, resolveStem });
+    for (const { studyCap } of node.exclusions) {
+      if (!studyCap) continue;
+      // Share the list only among same-campus courses that print this subject's cap.
+      const key = `${courseSubject(code)}:${code.at(-1)}:${studyCap.maximum}`;
+      studyCap.courses = independentStudies.get(key) ?? [];
+      studyCap.courses.push(code);
+      independentStudies.set(key, studyCap.courses);
+    }
   }
 
   // Second pass: build edges (so out-of-catalog placeholders can be created
@@ -276,6 +285,15 @@ function completesGroup(
   return isExcludedBy(exclusion, others, weights);
 }
 
+/** A prior-only exception still rules out the opposite order and overlap. */
+function conflictsWithPlan(graph: RequisiteGraph, host: string, other: string, overlap: boolean): boolean {
+  return exclusionsOf(graph, host).some(({ prior, concurrent }) => {
+    if (prior === other) return true;
+    if (!overlap || !concurrent) return false;
+    return concurrent.codes?.includes(other) || (concurrent.subject && courseSubject(other) === concurrent.subject);
+  });
+}
+
 /** Full-year offerings overlap both halves of the academic year. */
 function endsBefore(first: SectionCode, second: SectionCode): boolean {
   return first === "F" && second === "S";
@@ -299,8 +317,8 @@ export function isRuledOutForSection(
     const before = endsBefore(section, sectionCode);
     const later = endsBefore(sectionCode, section);
     const overlap = !before && !later;
-    if (!before && exclusionsOf(graph, code).some((x) => x.prior === other || (overlap && x.concurrent?.includes(other)))) return true;
-    if (!later && exclusionsOf(graph, other).some((x) => x.prior === code || (overlap && x.concurrent?.includes(code)))) return true;
+    if (!before && conflictsWithPlan(graph, code, other, overlap)) return true;
+    if (!later && conflictsWithPlan(graph, other, code, overlap)) return true;
     if (before) continue;
     earlier.delete(other);
     if (later) {
@@ -329,7 +347,7 @@ export function isRuledOutForSection(
   return [...earlier].some((other) => rulesOutLater(graph, other, code, counted)) ||
     exclusionsOf(graph, code).some((exclusion) => {
       const eligible = exclusion.order === "before" ? earlier
-        : !exclusion.order && isGroupNode(exclusion.rule) ? counted : through;
+        : exclusion.studyCap || (!exclusion.order && isGroupNode(exclusion.rule)) ? counted : through;
       return isExcludedBy(exclusion, eligible, creditWeights(graph));
     });
 }

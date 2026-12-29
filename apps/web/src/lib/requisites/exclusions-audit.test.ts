@@ -168,3 +168,29 @@ describe("printed counts, levels and credits", () => {
     expect(blocked("FSL405H5", host)).toBe(false);
   });
 });
+
+describe("independent study and project restrictions", () => {
+  it("counts only courses sharing SOC494H5's independent studies cap, including the proposed half", () => {
+    const text = "Students may take a maximum of 1.0 credits of SOC independent studies.";
+    const { blocked, planned } = catalog({
+      SOC491H5: text, SOC493H5: text, SOC494H5: text, SOC491H1: text, SOC490H5: "",
+    });
+    expect(blocked("SOC494H5", "SOC491H5", "SOC491H1", "SOC490H5")).toBe(false);
+    expect(blocked("SOC494H5", "SOC491H5", "SOC493H5")).toBe(true);
+    expect(planned("SOC494H5", "S", { SOC491H5: "F", SOC493H5: "F" })).toBe(true);
+    expect(planned("SOC491H5", "F", { SOC494H5: "S" }, "SOC493H5")).toBe(true);
+  });
+
+  it("checks BIO400Y5 and BIO481Y5's printed ROP prefix only during overlap", () => {
+    const { planned, blocked } = catalog({
+      BIO400Y5: "Students may not have concurrent enrolment in any other internship, research, or ROP course.",
+      BIO481Y5: "Students may not have concurrent enrolment in this course and in any other internship, research, or ROP course.",
+      FSC481Y5: "Students may not have concurrent enrolment in any other internship, research, or ROP course, except for special circumstances in which approval has been given by Institute Director.",
+    });
+    expect(planned("BIO400Y5", "Y", { ROP299H1: "S" })).toBe(true);
+    expect(planned("ROP299Y1", "Y", { BIO481Y5: "Y" })).toBe(true);
+    expect(blocked("BIO400Y5", "ROP299Y1")).toBe(false);
+    expect(planned("FSC481Y5", "Y", { ROP299Y1: "Y" })).toBe(false);
+    expect(planned("BIO400Y5", "Y", { BIO481Y5: "Y" })).toBe(false);
+  });
+});
