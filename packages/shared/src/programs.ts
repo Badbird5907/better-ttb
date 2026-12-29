@@ -139,9 +139,12 @@ export function courseCreditWeight(code: string): number | null {
   return null;
 }
 
-/** Subject prefix of a course code, e.g. "CSC110Y1" -> "CSC". */
+/**
+ * Subject prefix of a course code, e.g. "CSC110Y1" -> "CSC". The fourth letter
+ * of a UTSC code is its level, so "CSCC24H3" is also "CSC".
+ */
 export function courseSubject(code: string): string | null {
-  const match = code.match(/^([A-Z]{3,4})\d/);
+  const match = code.match(/^([A-Z]{3})(?:\d|[A-D]\d{2}(?!\d))/) ?? code.match(/^([A-Z]{4})\d/);
   return match?.[1] ?? null;
 }
 
