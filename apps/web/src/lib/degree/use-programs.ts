@@ -84,24 +84,26 @@ async function fetchCatalog(year: CatalogKey): Promise<Catalog> {
   if (!Array.isArray(data?.programs) || !data.programs.length) {
     throw new Error("Invalid program catalogue");
   }
-  // A past year may also be a copy of the programs.json it was served from.
+  // Only Arts & Science has more than one edition.
+  const edition = CALENDAR_YEARS.find((known) => known === year);
+  // A past year may be a copy of the programs.json it was served from.
   if ("version" in data && data.version === 1) {
-    const edition = CALENDAR_YEARS.find((known) => known === year);
     const programs = edition
       ? data.programs.map((p) => ({ ...p, id: programInYear(p.id, edition) }))
       : data.programs;
     if (programs.every((p) => programCatalogKey(p.id) === year)) return { ...data, programs };
   }
   if (
-    year !== CURRENT_CALENDAR &&
+    edition &&
+    edition !== CURRENT_CALENDAR &&
     "year" in data &&
-    data.year === year &&
+    data.year === edition &&
     /^https:\/\/artsci\.calendar\.utoronto\.ca\/[^#]+\.pdf$/i.test(data.source)
   ) {
     return {
       source: data.source,
       programs: data.programs.map((entry: ArchiveEntry) =>
-        archivedProgram(entry, year, data.source),
+        archivedProgram(entry, edition, data.source),
       ),
     };
   }
