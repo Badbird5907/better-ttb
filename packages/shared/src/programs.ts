@@ -826,7 +826,7 @@ function isAdvisoryText(text: string, hasCourses: boolean): boolean {
 
 interface PoolSpec extends LevelInfo {
   credits: number | null;
-  /** Last digit of the course code, only when the calendar names a campus. */
+  /** Last digit of the course code for a campus-specific pool. */
   campus?: "1" | "3" | "5";
   /** A bracket headed "one of the following" permits one course of either weight. */
   singleCourse?: true;
@@ -3845,6 +3845,34 @@ function checkProgramMinimums(sections: ProgramReqSection[], dropped: string | n
   extra.push(...caps, ...namedCourseCaps(sections));
   // Manual ticks on existing rows use section.clause positions.
   if (extra.length) sections.push({ label: "Program minimums", credits: null, clauses: extra });
+}
+
+/**
+ * Apply the calendar's campus to open subject pools after parsing, so progress
+ * and suggestions use the same rule. A common subject prefix alone does not
+ * establish transfer credit. Explicit course options and campus-specific
+ * ranges are separate rules. Coverage tests can still inspect those options.
+ */
+export function scopeProgramPools(completion: ProgramCompletion, campus: "1" | "3" | "5"): void {
+  for (const section of completion.sections) {
+    for (const clause of section.clauses) {
+      if (!clause.req) continue;
+      for (const pool of openPools(clause.req)) {
+        if (!namesSubject(pool) || pool.campus || pool.between || pool.utscLevel) continue;
+        // A Scarborough clause can expressly include numeric levels from
+        // another campus, e.g. "any D-level or 400-level CHM course".
+        if (campus === "3" && /[A-D]-level or [1-4]00-level/i.test(pool.description)) continue;
+        pool.campus = campus;
+      }
+    }
+  }
+}
+
+/** Current and archived Arts & Science calendars share a home campus. */
+export function parseArtsScienceRequirements(rawHtml: string): ProgramCompletion {
+  const completion = parseCompletionRequirements(rawHtml);
+  scopeProgramPools(completion, "1");
+  return completion;
 }
 
 /**

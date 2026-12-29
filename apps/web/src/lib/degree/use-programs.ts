@@ -1,6 +1,6 @@
 import {
   inferProgramType,
-  parseCompletionRequirements,
+  parseArtsScienceRequirements,
   parseProgramCode,
   parseProgramTitle,
   type DegreeProgram,
@@ -46,7 +46,7 @@ function archivedProgram(
   let completion: ProgramCompletion | undefined;
   let codes: string[] | undefined;
   const getCompletion = () =>
-    (completion ??= parseCompletionRequirements(completionHtml));
+    (completion ??= parseArtsScienceRequirements(completionHtml));
   return {
     id: programInYear(key, year),
     code,

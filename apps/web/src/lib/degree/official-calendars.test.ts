@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   courseCreditWeight,
   evaluateProgram,
-  parseCompletionRequirements,
+  parseArtsScienceRequirements,
   programCheckKeys,
   type ProgramCompletion,
   type DegreeProgram,
@@ -35,7 +35,7 @@ const archives = CALENDAR_YEARS.slice(1).map((year) => ({
   programs: readJson(`${PUBLIC}/programs/${year}.json`).programs.map(
     ({ code, slug, completionHtml }: { code: string | null; slug?: string; completionHtml: string }): Program => ({
       id: `${code ?? slug}@${year}`,
-      completion: parseCompletionRequirements(completionHtml),
+      completion: parseArtsScienceRequirements(completionHtml),
     }),
   ) as Program[],
 }));
@@ -87,8 +87,26 @@ describe.each(Object.entries(groups))("every program in %s", (group, programs) =
 describe("shipped Arts & Science data", () => {
   it("is what the parser reads today (run `pnpm programs:refresh` after changing it)", () => {
     const stale = current.filter(({ completion }) => completion &&
-      JSON.stringify(strip(completion)) !== JSON.stringify(strip(parseCompletionRequirements(completion.rawHtml))));
+      JSON.stringify(strip(completion)) !== JSON.stringify(strip(parseArtsScienceRequirements(completion.rawHtml))));
     expect(stale.map(({ id }) => id)).toEqual([]);
+  });
+});
+
+describe("Arts & Science subject pools", () => {
+  it.each([
+    ["ASMIN0506", "LIN101H1 LIN102H1 LIN228H5 LIN229H5 LIN231H5 LIN232H5 LIN310H5 LIN328H5", 1],
+    ["ASCER0623", "SPA219H5 SPA221H5 SPA319H5 SPA321H5", 0],
+    ["ASMIN2015", "POL111H5 POL112H5 POL200Y5 POL210H5 POL215H5 POL303H5 POL305H5", 0],
+  ] as const)("requires confirmation before applying outside courses to %s", (id, transcript, earnedCredits) => {
+    for (const key of [id, id + "@2025-26"]) {
+      const program = [...groups["Arts & Science"]!, ...archives[0]!.programs].find((p) => p.id === key)!;
+      expect(progressWith(program, transcript.split(" ")).earnedCredits).toBe(earnedCredits);
+    }
+  });
+
+  it("keeps named Mississauga options in Financial Economics", () => {
+    const program = groups["Arts & Science"]!.find((p) => p.id === "ASSPE2722")!;
+    expect(progressWith(program, ["ECO440H5", "ECO460H5"]).earnedCredits).toBe(1);
   });
 });
 

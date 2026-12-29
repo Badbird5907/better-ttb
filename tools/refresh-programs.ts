@@ -21,7 +21,7 @@ import { keepCheckKeys } from "../packages/shared/src/check-keys";
 import {
   completionIsFullyTyped,
   inferProgramType,
-  parseCompletionRequirements,
+  parseArtsScienceRequirements,
   parseProgramCode,
   parseProgramTitle,
   type DegreeProgram,
@@ -229,7 +229,7 @@ function toProgram(resource: ProgramResource): DegreeProgram | null {
   const completionHtml = attributes.field_completion_requirements?.value ?? null;
   const completion =
     typeof completionHtml === "string" && completionHtml.trim().length > 0
-      ? parseCompletionRequirements(completionHtml)
+      ? parseArtsScienceRequirements(completionHtml)
       : null;
 
   const courseCodes: string[] = [];
