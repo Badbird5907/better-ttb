@@ -124,6 +124,7 @@ describe("buildDayItinerary", () => {
     ]);
     // Unknown-building meeting cannot participate in a transfer.
     expect(itinerary.transfers).toHaveLength(0);
+    expect(daysWithClasses([selections[0]!], BUILDINGS, "fall")).toEqual([3]);
   });
 
   it("skips online meetings with no building code", () => {
@@ -261,6 +262,21 @@ it.each([
   expect(itinerary.totalWalkMinutes).toBe(0);
   expect(formatTransfer(itinerary.transfers[0]!)).toBe(message);
   expect(describeDay(itinerary)).toBe("2 stops · campus change");
+});
+
+it.each([false, true])("warns about a nested campus clash without changing the next departure (biweekly %s)", biweekly => {
+  const itinerary = buildDayItinerary([
+    section("ARA210H5", "F", "LEC", "LEC0101", meeting(5, "09:00", "12:00", "UTM-MN", "100")),
+    section("BIOC19H3", "F", "LEC", "LEC01", {
+      ...meeting(5, "10:00", "11:00", "UTSC-BV", "200"),
+      ...(biweekly && { alternateWeeks: { campus: "UTSC", start: "2026-09-14", weeks: null } }),
+    }),
+    section("MAT135H5", "F", "LEC", "LEC0101", meeting(5, "12:00", "13:00", "UTM-DV", "300")),
+  ], BUILDING_INDEX, "fall", 5);
+  expect(itinerary.transfers).toHaveLength(2);
+  expect(formatTransfer(itinerary.transfers[0]!)).toBe("These classes overlap on different campuses");
+  expect(itinerary.transfers[1]).toMatchObject({ from: { courseCode: "ARA210H5" }, gapMin: 0 });
+  expect(itinerary.totalWalkMinutes).toBe(itinerary.transfers[1]!.walkMin);
 });
 
 it("sums up a day without a walking time when there is nowhere to walk", () => {

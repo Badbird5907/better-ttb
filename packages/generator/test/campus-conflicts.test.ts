@@ -20,6 +20,20 @@ it("BIOA01H3 and CHMA10H3 can alternate despite sharing the Monday code", () => 
   expect(meetingsConflict(even, slot)).toBe(true);
 });
 
+it("enforces the longest gap in either lab week", () => {
+  const bio = { ...lab("2026-09-14"), start: { day: 1 as const, millisofday: ms(11) } };
+  const inputs = [
+    course("PSYA01H3", "F", [section("LEC01", "LEC", [meeting(1, ms(9), ms(10))])]),
+    course("BIOA01H3", "F", [section("PRA0003", "PRA", [bio])]),
+    course("CHMA10H3", "F", [section("PRA0012", "PRA", [lab("2026-09-21")])]),
+  ].map(course => ({ course }));
+  const plan = (maxGapMinutes: number) => generate(inputs, {
+    rules: [{ id: "gap", kind: "max-gap", mode: "hard", weight: 1, maxGapMinutes }],
+  });
+  expect(plan(60).candidates).toHaveLength(0);
+  expect(plan(240).candidates).toHaveLength(1);
+});
+
 it("flags uncertain biweekly overlaps on candidates without excluding them", () => {
   const first = course("BIOC37H3", "F", [section("PRA0001", "PRA", [lab(null)])]);
   const other = course("BIOA01H3", "F", [section("PRA0001", "PRA", [lab("2026-09-14")])]);

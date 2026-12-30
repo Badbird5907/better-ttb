@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 import type { Plugin } from "vite";
 import type { Course } from "@better-ttb/shared";
-import { CATALOG_DIVISIONS, TTB_PAGE_SIZE, buildPageableCoursesBody, getPageableCourses } from "./src/server/ttb-client";
+import { CATALOG_DIVISIONS, TTB_PAGE_SIZE, annualCatalogTerms, buildPageableCoursesBody, getPageableCourses } from "./src/server/ttb-client";
 
 // Previews have no scheduled scraper. During rollout, supplement the live
 // catalog once at build time instead of scraping on each visitor's request.
@@ -42,6 +42,14 @@ export async function fetchSupplement() {
     supplement.push(...pageableCourse.courses);
     if (supplement.length === pageableCourse.total) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const terms = annualCatalogTerms(sessions);
+  const missing = divisions.some(code => {
+    const received = new Set(supplement.filter(c => c.faculty.code === code).map(c => c.sectionCode));
+    return !received.size || terms.some(term => !received.has(term));
+  });
+  if (missing || new Set(supplement.map(course => course.id)).size !== supplement.length) {
+    throw new Error("Incomplete campus snapshot");
   }
   return JSON.stringify({
     sessions,

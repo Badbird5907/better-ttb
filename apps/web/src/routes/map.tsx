@@ -201,7 +201,7 @@ function MapCanvas({
     <React.Suspense fallback={<div className="h-full w-full bg-background" />}>
       <div className="relative isolate h-full w-full bg-background">
         <CampusMap itinerary={itinerary} hoveredTransferIndex={hoveredTransferIndex} />
-        {itinerary.markers.length === 0 && (
+        {itinerary.markers.length === 0 && itinerary.unknownLocations.length === 0 && (
           <div className="pointer-events-none absolute inset-0 z-[500] flex items-center justify-center">
             <div className="rounded-md border bg-background/95 px-4 py-3 text-center text-sm text-muted-foreground shadow-sm">
               No in-person classes on this day

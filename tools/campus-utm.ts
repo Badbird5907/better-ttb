@@ -208,10 +208,10 @@ function courseSelection(c: ProgramClause): ProgramClause[] {
   if (biology) {
     const credits = Number(biology[1]);
     const subject = "BIO";
-    return [row(text, {
+    return [{ ...c, credits, req: {
       kind: "pool", credits, subject, levels: [300, 400], description: text,
       between: [`${subject}300H5`, `${subject}499H5`],
-    }, credits)];
+    } }];
   }
   return sectionRules(c);
 }
@@ -351,6 +351,42 @@ function applyLimits(completion: ProgramCompletion, clauses: ProgramClause[]) {
     if (recommended && completion.totalCredits) {
       const condition = recommendationLimit(clauses, c, completion.totalCredits, Number(recommended[1]));
       completion.sections.at(-1)!.clauses.push(condition);
+    }
+  }
+}
+
+// Require confirmation only when the affected options are actually used.
+function conditionalChecks(completion: ProgramCompletion) {
+  for (const [i, section] of completion.sections.entries()) {
+    for (const [j, clause] of section.clauses.entries()) {
+      const { courses, text } = clause;
+      if (clause.advisory && courses.length === 2 && /can fulfil only one\.$/.test(text)) {
+        // ERSPE2380 lists the same pair in two different requirements.
+        clause.coverageOf = section.clauses.flatMap((other, k) =>
+          other.req && courses.every(code => other.courses.includes(code)) ? [i + "." + k] : []);
+        clause.advisory = false;
+        clause.req = { kind: "oneOf", items: [
+          { kind: "coverage", courses, credits: 0.5, maximum: true, description: text },
+          { kind: "text", text },
+        ] };
+      }
+      if (clause.req?.kind !== "chooseCredits") continue;
+      for (const pool of clause.req.from) {
+        if (pool.kind !== "pool") continue;
+        const lecture = pool.subject === "BCH" && /400 level BCH lecture course/.test(text);
+        const writing = pool.subjects?.includes("HPS") && /^Writing Component/.test(text);
+        if (!lecture && !writing) continue;
+        const subject = lecture ? "BCH" : "HPS";
+        pool.otherCampuses = { [subject]: ["1"] };
+        const prompt = lecture ? "Confirm that the BCH electives are lecture courses."
+          : "Confirm that the St. George HPS courses count toward the writing component.";
+        const check = row(prompt, { kind: "oneOf", items: [
+          { kind: "coverage", subject, campus: "1", credits: 0, maximum: true, description: prompt },
+          { kind: "text", text: prompt },
+        ] });
+        check.coverageOf = [i + "." + j];
+        section.clauses.push(check);
+      }
     }
   }
 }
@@ -763,7 +799,9 @@ function reviewConditions(clauses: ProgramClause[]) {
 }
 
 export function utmRequirements(raw: string, note = "", entry?: UtmEntry): ProgramCompletion {
-  const html = entry?.html ?? raw;
+  // ERSPE0509 misspells the first half of MAT135H5 + MAT136H5. Keep the
+  // calendar's original spelling in rawHtml below.
+  const html = (entry?.html ?? raw).replace(/\bMATH135H5\b/g, "MAT135H5");
   const summary = programSummary(html);
   const completion = parseCompletionRequirements(requirementLists(summary?.body ?? html));
   normalizeRules(completion, html);
@@ -786,6 +824,7 @@ export function utmRequirements(raw: string, note = "", entry?: UtmEntry): Progr
   applyCourseNotes(completion, clauses);
   scheduleBalance(completion);
   recoverAmounts(completion);
+  conditionalChecks(completion);
   reviewConditions(completion.sections.flatMap(s => s.clauses));
   const structured = completion.sections.some(s => s.clauses.some(c => c.req && c.req.kind !== "text"));
   if (!structured) completion.confidence = "none";

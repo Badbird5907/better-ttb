@@ -21,8 +21,10 @@ below once on the ARTSC Worker. The old Worker will serve the ARTSC snapshot unt
 rollback, run the manual rebuild in step 3 and verify steps 1 and 2.** The
 restored Worker prefers the last combined snapshot even when the rollback
 published newer Arts & Science data. A recent ARTSC completion can delay the
-next scheduled pass by up to four hours. If a pass returns `abandoned` because
-the feed shrank, continue posting `{}` to start a new pass at page 1.
+next scheduled pass by up to four hours. A pass returns `abandoned` if the feed
+shrinks past a checkpoint, or if an annual snapshot has the wrong distinct
+offering count or lacks a requested term in any division.
+The previous snapshot stays active. Post `{}` to restart at page 1.
 
 ## Verify or rebuild a snapshot
 

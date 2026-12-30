@@ -66,6 +66,7 @@ export interface EvaluationContext {
   selectedSections: SelectedSection[];
   meetingsByTerm: Record<Term, ScheduledMeeting[]>;
   transfers: Transfer[];
+  gaps: number[];
   extras: CandidateExtras;
 }
 
@@ -126,7 +127,7 @@ export function buildEvaluationContext(
   const earliestStart = earliestStartOf(allMeetings);
   const latestEnd =
     allMeetings.length === 0 ? null : Math.max(...allMeetings.map((meeting) => meeting.endMillis));
-  const { transfers, alternateDays } = buildTransfers(meetingsByTerm, buildings, walkSeconds);
+  const { transfers, gaps, alternateDays } = buildTransfers(meetingsByTerm, buildings, walkSeconds);
   const totalWalkMinutesPerDay = makeDayRecord(0);
   const walkMinutesByTerm: Record<Term, number> = { fall: 0, winter: 0 };
   const tightTransfers: TightTransfer[] = [];
@@ -160,6 +161,7 @@ export function buildEvaluationContext(
     selectedSections: [...selectedSections],
     meetingsByTerm,
     transfers,
+    gaps,
     extras: {
       totalWalkMinutesPerDay,
       walkMinutesByTerm,
@@ -257,24 +259,7 @@ function evaluateMaxGap(
   context: EvaluationContext,
 ): RuleMetric {
   const threshold = Math.max(0, rule.maxGapMinutes);
-  const gaps: number[] = [];
-
-  for (const term of TERMS) {
-    // Nested meetings are possible even in strict mode (official overlaps).
-    // A break only starts when the last occupied block has ended.
-    let day = 0;
-    let occupiedUntil = 0;
-    for (const meeting of context.meetingsByTerm[term]) {
-      if (day !== meeting.day) {
-        day = meeting.day;
-        occupiedUntil = meeting.endMillis;
-        continue;
-      }
-      const gap = millisToMinutes(meeting.startMillis - occupiedUntil);
-      if (gap > threshold) gaps.push(gap);
-      occupiedUntil = Math.max(occupiedUntil, meeting.endMillis);
-    }
-  }
+  const gaps = context.gaps.filter(gap => gap > threshold);
 
   if (gaps.length === 0) {
     return metric(rule.id, 0, `0 gaps > ${threshold}min`);
@@ -614,6 +599,7 @@ function buildTransfers(
   walkSeconds?: Record<string, number>,
 ) {
   const transfers: Transfer[] = [];
+  const gaps: number[] = [];
   const alternateDays: { term: Term; day: DayNumber; minutes: number }[] = [];
 
   for (const term of TERMS) {
@@ -624,9 +610,10 @@ function buildTransfers(
       const alternating = meetings.some(({ meeting }) =>
         meeting.alternateWeeks?.campus || meeting.alternateWeeks?.weeks);
       const total = visitWalks(meetings, (stop) => stop.meeting.alternateWeeks, (current, next) => {
-        if (!isOnCampusMeeting(current) || !isOnCampusMeeting(next)) return 0;
         const gapMin = meetingStartMinutes(next.meeting) - meetingEndMinutes(current.meeting);
-        if (gapMin < 0) return 0;
+        // A lab in the opposite week can't shorten this gap. Online classes can.
+        if (gapMin > 0) gaps.push(gapMin);
+        if (gapMin < 0 || !isOnCampusMeeting(current) || !isOnCampusMeeting(next)) return 0;
 
         const walkMin = transferWalkMinutes(current, next, buildings, walkSeconds);
         transfers.push({
@@ -653,7 +640,7 @@ function buildTransfers(
       a.to.localeCompare(b.to) ||
       a.term.localeCompare(b.term),
   );
-  return { transfers, alternateDays };
+  return { transfers, gaps, alternateDays };
 }
 
 function transferWalkMinutes(

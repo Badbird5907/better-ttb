@@ -43,6 +43,44 @@ it.each([
   expect(progress(id, core).earnedCredits).toBe(3.5);
 });
 
+it.each([
+  ["ERMAJ2070", "GGR304H5 GGR305H5 GGR307H5 GGR309H5 GGR315H5", "GGR316H5"],
+  ["ERSPE2070", "GGR304H5 GGR305H5 GGR307H5 GGR309H5 GGR315H5 GGR316H5 GGR317H5", "GGR338H5 GGR374H5"],
+])("%s accepts spare Geography options from the list above without counting them twice", (id, core, spare) => {
+  expect(progress(id, core).clauses["3.1"]?.earnedCredits).toBe(0);
+  expect(progress(id, core + " " + spare).clauses["3.1"]?.status).toBe("met");
+});
+
+it("ERSPE1020 accepts spare core courses or other upper-year UTM Biology credits in #6", () => {
+  const core = "BIO311H5 BIO329H5 BIO330H5 BIO331H5 BIO302H5 BIO304H5 ";
+  const check = (extra: string) => progress("ERSPE1020", core + extra).earnedCredits;
+  expect(check("BIO333H5 BIO341H5")).toBe(4);
+  expect(check("BIO307H5 BIO309H5")).toBe(4);
+  expect(check("BIO307H1 BIO309H1")).toBe(3);
+});
+
+it("ERSPE0509 recognizes MAT135H5 and keeps the calendar's original text", () => {
+  expect(progress("ERSPE0509", "MAT135H5 MAT136H5").clauses["1.2"]?.status).toBe("met");
+  expect(program("ERSPE0509").completion?.rawHtml).toContain("MATH135H5");
+});
+
+it("ERCER2020 requires the capstone without awarding half a credit", () => {
+  const result = progress("ERCER2020", "MGT231H5 MGT262H5 MGT300H5 MGT010H5 MGT430H5");
+  expect(result.earnedCredits).toBe(2);
+  expect(result.clauses["0.0"]?.matchedCourses).toContain("MGT010H5");
+});
+
+it.each([
+  ["ERSPE0137", "2.2", "2.3", "LIN204H5", "HPS100H1", "FAH205H5"],
+  ["ERSPE1995", "4.1", "4.2", "BCH473Y1 CHM412H5 CHM444H5", "BCH441H1", "BIO324H5"],
+  ["ERSPE2380", "2.6", "2.8", "MGT450H5 MGT341H5 MGT354H5 MGT355H5", "MGT451H5", "MGT373H5"],
+])("%s asks for confirmation only when the restricted option counts", (id, key, check, core, restricted, other) => {
+  const result = progress(id, core + " " + restricted);
+  expect(result.clauses[key]?.status).toBe("met");
+  expect(result.clauses[check]?.status).toBe("unknown");
+  expect(progress(id, core + " " + other).clauses[check]?.status).toBe("met");
+});
+
 it("ERMIN0134 pairs one Communication course with the balance from the other three lists", () => {
   const core = "GLB201H5 GLBC01H3 GLB401Y1 ANT300H5 HIS311H5";
   expect(progress("ERMIN0134", core + " SPA100Y5")).toMatchObject({ earnedCredits: 4, metClauses: 4, totalClauses: 5 });

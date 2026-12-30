@@ -179,6 +179,9 @@ export function courseCreditWeight(code: string): number | null {
     return null;
   }
   if (/^COP[A-D]?\d{2}[HY]3$/.test(code)) return 0;
+  // Both the UTM course description and ERCER2020 say no credit is awarded,
+  // despite the H suffix and the calendar's 0.50 field.
+  if (code === "MGT010H5") return 0;
 
   // The session-length letter is the second-to-last character.
   const letter = code[code.length - 2];

@@ -152,7 +152,7 @@ function constrainSinglePool(clauses: ProgramClause[], notes: ProgramClause[], t
 // Reuse only lists identified by the calendar. In particular, "courses
 // listed above" is narrower than all courses in those departments.
 function linkLists(clauses: ProgramClause[]) {
-  const numbered = new Map<string, string[]>();
+  const numbered = new Map<string, ProgramClause>();
   for (const [index, c] of clauses.entries()) {
     const previous = clauses[index - 1];
     const additional = c.text.match(/^([\d.]+) additional credits to be selected from the following \((no more than [\d.]+ credit from any one discipline)\)/i);
@@ -166,23 +166,33 @@ function linkLists(clauses: ProgramClause[]) {
       clauses.push(manual(additional[2]!));
     }
     const reference = c.text.match(/^([\d.]+) credits? from the courses in requirement (\d+) or /i);
-    const prior = reference && numbered.get(reference[2]!);
+    const prior = reference && numbered.get(reference[2]!)?.courses;
     if (prior?.length) {
       c.courses = [...new Set([...prior, ...c.courses])];
       c.req = choice(Number(reference![1]), c.courses);
     }
-    const references = c.text.match(/or from courses listed in ((?:#\d+(?: or )?)+) above/i);
+    if (/from the list above or from the following:/i.test(c.text) &&
+        previous?.req?.kind === "chooseCredits" && c.req?.kind === "chooseCredits") {
+      c.req.from.push(...previous.req.from);
+      c.courses = [...new Set([...c.courses, ...previous.courses])];
+    }
+    const references = c.text.match(/or from courses listed in (#\d+(?:(?:, | or | and )#\d+)*)(?: above|$)/i);
     if (references && c.credits && c.req) {
-      const codes = [...references[1]!.matchAll(/#(\d+)/g)].flatMap(m => numbered.get(m[1]!) ?? []);
+      // Only earlier rows can supply options. ERSPE1020 also names the
+      // current row and includes a subject pool among its earlier lists.
+      const lists = [...references[1]!.matchAll(/#(\d+)/g)].flatMap(m => numbered.get(m[1]!) ?? []);
+      const codes = lists.flatMap(list => list.courses);
+      const pools = lists.flatMap(list => list.req?.kind === "pool" ? [{ ...list.req, credits: null }] : []);
       const pool = c.req.kind === "allOf" ? c.req.items.find(item => item.kind === "pool") : c.req;
-      if (codes.length && (pool?.kind === "pool" || pool?.kind === "chooseCredits")) {
+      if ((codes.length || pools.length) && (pool?.kind === "pool" || pool?.kind === "chooseCredits")) {
         const req = choice(c.credits, codes);
+        req.from.push(...pools);
         req.from.push(...(pool.kind === "pool" ? [{ ...pool, credits: null }] : pool.from));
         c.req = req;
         c.courses = [...new Set([...c.courses, ...codes])];
       }
     }
-    if (c.index) numbered.set(c.index, c.courses);
+    if (c.index) numbered.set(c.index, c);
 
     const above = c.text.match(/^([\d.]+) additional credits? from the ([A-Z]{3}) and ([A-Z]{3}) courses listed above$/);
     if (above && previous && index > 1) {

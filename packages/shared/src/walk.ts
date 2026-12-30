@@ -58,8 +58,8 @@ export function walkSecondsFromMap(
  * route so far. A weekly stop replaces them all, an undated lab can be skipped.
  * Split only on phases shared by multiple stops, so that e.g. a tutorial is
  * absent exactly when its practical is present.
- * With end times, a shorter class inside another cannot move the next
- * departure earlier. Apply this separately to each possible week.
+ * Visit nested classes for overlap warnings without adding a walk or
+ * moving the next departure earlier. Do this separately for each week.
  */
 export function visitWalks<T>(
   stops: readonly T[],
@@ -76,8 +76,9 @@ export function visitWalks<T>(
     let total = 0;
     let from = 0;
     for (let i = 1; i < stops.length; i++) {
+      const minutes = visit(stops[from]!, stops[i]!);
       if (nested(from, i)) continue;
-      total += visit(stops[from]!, stops[i]!);
+      total += minutes;
       from = i;
     }
     return total;
@@ -118,7 +119,10 @@ export function visitWalks<T>(
       const required = dates || !weeks[i]?.campus || side != null;
       let longest = -1;
       for (const [from, minutes] of routes) {
-        if (from !== -1 && nested(from, i)) continue;
+        if (from !== -1 && nested(from, i)) {
+          distance(from, i);
+          continue;
+        }
         longest = Math.max(longest, from === -1 ? 0 : minutes + distance(from, i));
         if (required) routes.delete(from);
       }

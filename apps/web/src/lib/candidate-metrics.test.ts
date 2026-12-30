@@ -37,6 +37,14 @@ describe("longestGapMinutes", () => {
     expect(longestGapMinutes([block(1, 9, 13), block(1, 10, 11), block(1, 14, 15)])).toBe(60);
     expect(longestGapMinutes([])).toBe(0);
   });
+
+  it("shows the four-hour gap in the week without the earlier lab", () => {
+    const lab = (hour: number, start: string): TimetableBlock => ({
+      ...block(1, hour, 16), alternateWeeks: { campus: "UTSC", start, weeks: null },
+    });
+    const blocks = [block(1, 9, 10), lab(11, "2026-09-14"), lab(14, "2026-09-21")];
+    expect(describeBlocks(blocks)).toContain("longest gap 4 h");
+  });
 });
 
 describe("formatMinutes", () => {

@@ -261,6 +261,7 @@ describe("calendar courses absent from the timetable", () => {
   });
 
   it("never credits a zero-credit course, even with a label or saved choice", () => {
+    expect(campusProgress("ERIN", [], ["MGT010H5"], { "ERIN:MGT010H5": 3 }).uncounted).toEqual(["MGT010H5"]);
     expect(campusProgress("ERIN", [], ["UTM010H5"], { "ERIN:UTM010H5": 1 }).uncounted).toEqual(["UTM010H5"]);
     const codes = ["BIOB90H3", "BIOC90H3", "COPB31H3"];
     expect(campusProgress("SCAR", [], codes).uncounted).toEqual(codes);

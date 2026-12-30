@@ -1,6 +1,6 @@
 import { courseAppliesToTerm, type Term, type TimetableBlock } from "@/lib/timetable";
 import type { Plan } from "@/stores/plan";
-import { millisofdayToHHMM } from "@better-ttb/shared";
+import { millisofdayToHHMM, visitWalks } from "@better-ttb/shared";
 
 export type ScoreTone = "good" | "warn" | "muted";
 
@@ -22,23 +22,15 @@ export function scoreTone(score: number): ScoreTone {
 
 /** The longest wait between two classes on the same day, in minutes. */
 export function longestGapMinutes(
-  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis">[],
+  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "alternateWeeks">[],
 ): number {
-  const ordered = [...blocks].sort(
-    (left, right) => left.day - right.day || left.startMillis - right.startMillis,
-  );
   let longest = 0;
-  let day: number | null = null;
-  let dayEnd = 0;
-
-  for (const block of ordered) {
-    if (block.day === day) {
-      longest = Math.max(longest, block.startMillis - dayEnd);
-      dayEnd = Math.max(dayEnd, block.endMillis);
-    } else {
-      day = block.day;
-      dayEnd = block.endMillis;
-    }
+  for (const day of new Set(blocks.map(block => block.day))) {
+    const stops = blocks.filter(block => block.day === day).sort((a, b) => a.startMillis - b.startMillis);
+    visitWalks(stops, block => block.alternateWeeks, (from, to) => {
+      longest = Math.max(longest, to.startMillis - from.endMillis);
+      return 0;
+    }, block => block.endMillis);
   }
 
   return Math.round(longest / 60_000);
@@ -68,7 +60,7 @@ export function describeCourseCount(plan: Pick<Plan, "pinned">): string {
 
 /** The figures under a plan's timetable, from its classes in one term. */
 export function describeBlocks(
-  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "conflict">[],
+  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "alternateWeeks" | "conflict">[],
 ): string[] {
   if (blocks.length === 0) {
     return ["no classes scheduled"];

@@ -313,15 +313,16 @@ export function findTightTransferDay(
   );
 }
 
-/** Days (Mon..Sun) on which the term has at least one placed in-person class. */
+/** Include days when an in-person building hasn't been mapped yet. */
 export function daysWithClasses(
   selectedSections: readonly SelectedTimetableSection[],
   buildings: BuildingIndex,
   term: Term,
 ): DayNumber[] {
-  return ALL_DAYS.filter(
-    (day) => buildDayItinerary(selectedSections, buildings, term, day).markers.length > 0,
-  );
+  return ALL_DAYS.filter(day => {
+    const { markers, unknownLocations } = buildDayItinerary(selectedSections, buildings, term, day);
+    return markers.length > 0 || unknownLocations.length > 0;
+  });
 }
 
 export const ALL_DAYS: readonly DayNumber[] = [1, 2, 3, 4, 5, 6, 7];
