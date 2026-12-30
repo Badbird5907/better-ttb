@@ -76,6 +76,21 @@ async function expectDismissed() {
   expect(dialog()).toBeNull();
 }
 
+it("skips setup when viewing and saving a shared plan without dismissing it for the next visit", async () => {
+  analytics.capture.mockClear();
+  await React.act(() => root.render(<FirstVisit key="share" skipAutoOpen />));
+  expect(dialog()).toBeNull();
+
+  // Saving navigates to the timetable without remounting the root.
+  await React.act(() => root.render(<FirstVisit key="share" skipAutoOpen={false} />));
+  expect(dialog()).toBeNull();
+  expect(analytics.capture).not.toHaveBeenCalled();
+  expect(saved.has("better-ttb:faculty-setup:v1")).toBe(false);
+
+  await React.act(() => root.render(<FirstVisit key="next-visit" />));
+  expect(dialog()?.textContent).toContain("Welcome to Better TTB");
+});
+
 it("tracks each visible step once per visit, including backtracking, then records an explicit close", async () => {
   const { capture } = analytics;
   const id = capture.mock.calls[0]?.[1].wizard_id;

@@ -4,6 +4,7 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
+  useMatches,
   useRouter,
 } from "@tanstack/react-router";
 import { PostHogProvider, usePostHog } from "@posthog/react";
@@ -52,6 +53,9 @@ function AccountAnalytics() {
 
 function RootComponent() {
   const router = useRouter();
+  const sharedPlan = useMatches({
+    select: (matches) => matches.some((match) => match.routeId === "/p/$id"),
+  });
   // Client-only: keep plans in sync with other tabs, and with the account.
   useEffect(() => {
     if (DEMO_MODE) return;
@@ -75,7 +79,7 @@ function RootComponent() {
   return (
     <RootDocument>
       <AccountAnalytics />
-      <FirstVisit onPlanCreated={() => {
+      <FirstVisit skipAutoOpen={sharedPlan} onPlanCreated={() => {
         const { pathname, search } = router.state.location;
         if (pathname === "/degree" && search.program) return;
         void router.navigate({ to: "/timetable" });

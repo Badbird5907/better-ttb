@@ -20,11 +20,13 @@ type Write = (action: () => void) => void;
 const SetupWrite = React.createContext<Write>((action) => action());
 export const useSetupWrite = () => React.useContext(SetupWrite);
 
-export function FirstVisit({ children, onPlanCreated }: {
+export function FirstVisit({ children, skipAutoOpen = false, onPlanCreated }: {
   children?: React.ReactNode;
+  skipAutoOpen?: boolean;
   onPlanCreated?: () => void;
 }) {
-  const [source, setSource] = React.useState<SetupSource | "closed" | null>(null);
+  // A shared plan can be viewed and saved without dismissing setup for future visits.
+  const [source, setSource] = React.useState<SetupSource | "closed" | null>(skipAutoOpen ? "closed" : null);
   const [warning, setWarning] = React.useState(false);
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
 
@@ -34,12 +36,13 @@ export function FirstVisit({ children, onPlanCreated }: {
   }
 
   React.useEffect(() => {
+    if (source !== null) return;
     try {
       setSource(workspaceStorage().getItem(DISMISSED_KEY) === "1" ? "closed" : "first_visit");
     } catch {
       setSource("first_visit");
     }
-  }, []);
+  }, [source]);
 
   // Zustand applies each update in memory before attempting its synchronous
   // storage write. Finish the remaining steps without creating a second plan.
