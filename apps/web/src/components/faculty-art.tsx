@@ -222,7 +222,7 @@ function MississaugaCampus() {
   const glass = useId();
   const front = wall([140, 24, 158], [312, 86, 146]);
   const side = wall([140, 10, 118], [16, 62, 123]);
-  const lobby = wall([140, 118, 158], [10, 123, 152]);
+  const lobby = wall([140, 118, 158], [20, 123, 152]);
   const bays = 18;
   return (
     <>
@@ -235,7 +235,7 @@ function MississaugaCampus() {
         <path d="M-4 32q10-9 19-1 10-4 14 5 8 0 9 7H-4Z" opacity=".9" />
       </g>
 
-      {/* Neighbouring buildings and the tree-lined walk beyond. */}
+      {/* Neighbouring buildings and the walk beyond. */}
       <path d="M318 104h17v-5h12v52h-29Z" fill="#c3c9d4" />
       <path d="M322 110h9v34h-9m15-38h7v38h-7" fill="#63748c" />
       <path d="M338 152q-7-13 2-22-2-13 9-17 3-11 13-11v52Z" fill="#3f7d4c" />
@@ -274,7 +274,7 @@ function MississaugaCampus() {
       <path d="M140 7 325 78v5L140 12Z" fill="#f0b27c" />
       <path d="M140 9 14 62" strokeWidth="3" />
 
-      {/* Slate paving with scattered pale stones, a planter and a bench. */}
+      {/* Slate paving with scattered pale stones and low benches. */}
       <path d="M150 161 360 157v24H92Z" fill="#5d6677" stroke="none" />
       <path
         d={steps(4).flatMap((row) => steps(13).filter((i) => (i * 5 + row * 3) % 4 < 1 || (i + row * 2) % 7 === 2).map((i) => {
@@ -285,14 +285,11 @@ function MississaugaCampus() {
         fill="#cfd3da"
         stroke="none"
       />
-      <Sapling x={262} y={152} scale={.62} leaf="#b5d94a" shade="#7fae34" trunk="#6d5140" />
       <path d="M220 147h82v13l-82 1Z" fill="#c8c1b4" />
       <path d="M218 145h86v4h-86Z" fill="#e6e0d3" />
-      <path d="M322 162V88m0 3-20 4m20-4 17 1" fill="none" strokeWidth="2" />
+      <Sapling x={338} y={154} scale={.54} leaf="#bfdf59" shade="#86b43b" />
       <path d="M58 163h78v11H58Z" fill="#cbc4b8" />
       <path d="M56 161h82v4H56Z" fill="#efe9dd" />
-      <Sapling x={68} y={170} scale={.95} leaf="#c3e052" shade="#8dbb39" trunk="#f6f1e4" />
-      <Sapling x={29} y={179} scale={1.2} leaf="#b2d644" shade="#7fae34" trunk="#f6f1e4" />
     </>
   );
 }
@@ -373,31 +370,26 @@ function ScarboroughCampus() {
       ))}
       <path d="M254 138h15l3 6h-15Zm28 1h14l3 5h-14Zm28 0h13l3 5h-13Z" fill="#20233c" />
 
-      {/* Plaza and young ginkgos. */}
+      {/* Plaza and ginkgos on the lawn. */}
       <path d="M224 181q4-14 24-19t54-4h59v23Z" fill="#8fc15a" />
       <path d="M164 160h48v6h-48Z" fill="#d6cfc2" />
       <path d="M0 171h58v10H0Z" fill="#cfc7ba" />
       <path d="M216 163v-48m-5 0h10" fill="none" strokeWidth="2" />
-      <Sapling x={62} y={175} scale={.92} leaf="#e3d24a" shade="#b7a52f" trunk="#6d5140" />
-      <Sapling x={132} y={170} scale={.84} leaf="#d3d650" shade="#a3aa36" trunk="#6d5140" />
-      <Sapling x={291} y={172} scale={.72} leaf="#f2c640" shade="#c99427" trunk="#6d5140" />
-      <Sapling x={346} y={180} scale={.94} leaf="#e8b43a" shade="#bd8327" trunk="#6d5140" />
-      <path d="M237 151h11v26h-11Z" fill="#f3f4f6" />
-      <path d="M237 151h11v14h-11Z" fill="#1e3a7a" />
+      <Sapling x={282} y={167} scale={.64} leaf="#ffe161" shade="#e4ad2e" />
+      <Sapling x={324} y={171} scale={.85} leaf="#ffc94a" shade="#e9952c" />
     </>
   );
 }
 
-// A slender young tree whose trunk shows through loose clumps of leaves.
-function Sapling({ x, y, scale, leaf, shade, trunk }: {
-  x: number; y: number; scale: number; leaf: string; shade: string; trunk: string;
+// Coordinates mark the base of the trunk on the lawn.
+function Sapling({ x, y, scale, leaf, shade }: {
+  x: number; y: number; scale: number; leaf: string; shade: string;
 }) {
   return (
-    <g transform={`translate(${x} ${y}) scale(${scale})`} strokeWidth={1.3 / scale} strokeLinecap="round">
-      <path d="M-1-22q-7 5-12-1-8-1-6-8-6-5-1-11-4-7 3-11-2-8 4-11-1-8 5-10 1-9 7-10 6 2 7 10 6 3 4 10 7 3 4 11 6 5 2 11 5 7-2 11 1 8-7 8-4 5-8 1Z" fill={leaf} />
-      <path d="M-13-32q3 3 6 0m-7-15q3 3 6 0M5-29q3 3 6 0M7-45q3 3 6 0M-8-62q3 3 6 0m5 4q3 3 6 0M-3-76q3 3 5 0" fill="none" stroke={shade} strokeWidth="2" />
-      <path d="m0-32-9-9m9-4 8-8m-8-3-6-6" fill="none" stroke={trunk} strokeWidth="1.6" />
-      <path d="M-2 0-.6-70h1.2L2 0Z" fill={trunk} strokeWidth={.8 / scale} />
+    <g transform={`translate(${x} ${y}) scale(${scale})`} strokeLinecap="round">
+      <path d="M-1-23Q-9-20-13-26Q-23-27-20-37Q-26-45-19-53Q-21-62-13-66Q-12-76-4-77Q2-86 9-75Q17-74 16-63Q23-58 20-48Q27-40 21-34Q20-23 10-25Q6-20-1-23Z" fill={shade} strokeWidth={1.3 / scale} />
+      <path d="M-18-39Q-24-46-17-52Q-19-62-11-65Q-10-74-3-75Q3-83 8-73Q14-71 10-59Q17-51 10-44Q12-35 3-37Q-4-29-10-35Q-19-33-18-39Z" fill={leaf} stroke="none" />
+      <path d="M0-1v-59m0 25-10-10m10 2 10-11" fill="none" stroke="#58402c" strokeWidth="3" />
     </g>
   );
 }
