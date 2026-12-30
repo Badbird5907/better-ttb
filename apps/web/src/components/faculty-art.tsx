@@ -46,14 +46,10 @@ function SunnyCampus() {
       </g>
       <path d="M222 72q5-2 9 4 2-7 10-7m7-6q4-1 6 3 2-5 7-5" fill="none" />
       <UniversityCollege />
-      {[[-3, 105], [333, 97], [307, 126], [23, 132]].map(([x, y], i) => (
-        <g key={x} transform={`translate(${x} ${y})`}>
-          <path d="M0 48Q-12 43-6 30Q-8 18 2 17Q3 3 16 2Q30 2 32 17Q41 19 39 33Q46 52 23 53H6Z" fill={i < 2 ? "#66bb80" : "#ade075"} />
-          <path d="M16 85V18m0 22L5 31m11 17 13-16" fill="none" strokeWidth="2" />
-        </g>
-      ))}
       <path d="M0 167h360v14H0Z" fill="#86c75f" />
       <path d="m168 167-19 14h62l-19-14Z" fill="#f4daae" stroke="none" />
+      <Sapling x={25} y={172} scale={.65} leaf="#86d37e" shade="#4fae65" />
+      <Sapling x={335} y={172} scale={.65} leaf="#86d37e" shade="#4fae65" />
     </>
   );
 }
