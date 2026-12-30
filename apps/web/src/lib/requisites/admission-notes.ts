@@ -9,6 +9,9 @@ const PLACEMENT = new RegExp(
 const SCHOOL_SUBSTITUTE = new RegExp(
   `^students (?:that|who) have not taken (.+?) must enroll? and successfully pass (${CODE}) before enrolling in (${CODE})\\.?$`, "i",
 );
+const EXTRA_AFTER = new RegExp(
+  `^.+? students who have completed (${CODE})(?: after [A-Za-z]+ [0-9]{4})? or (${CODE}) are required to take ${CODE} as extra before enrolling (?:themselves )?in(?:to)? (${CODE})\\.?$`, "i",
+);
 const PROGRAM_COMPANION = new RegExp(
   `^(students enrolled in .+?) may take (${REQUIREMENT_CODE}) and (${REQUIREMENT_CODE}) concurrently in the same term\\.?$`, "i",
 );
@@ -31,6 +34,13 @@ function text(value: string): ReqNode {
 /** Match the named host or the exact rule being supplemented. Never turn a
  * department-wide notice or an enrolment priority into an admission route. */
 export function admissionNote(sentence: string, host: string, prerequisite: string): AdmissionNote | null {
+  // A transcript does not establish program membership, date or Extra status.
+  const extra = sentence.match(EXTRA_AFTER);
+  if (extra && extra[3] === host) {
+    return { kind: "mandatory", rule: {
+      type: "text", text: sentence, condition: "review", ifTaken: [extra[1]!, extra[2]!],
+    } };
+  }
   const placement = sentence.match(PLACEMENT);
   const original = prerequisite.replace(/\.$/, "");
   if (placement && placement[1] === host && placement[2] === original) {

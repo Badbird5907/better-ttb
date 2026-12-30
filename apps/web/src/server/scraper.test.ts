@@ -19,10 +19,39 @@ import {
   type ScraperKeyValue,
   type ScraperStatement,
 } from "./scraper";
-import type { TtbFetch } from "./ttb-client";
+import { CATALOG_DIVISIONS, type TtbFetch } from "./ttb-client";
 import { csc108Course } from "./__fixtures__/ttb-pageable-csc108";
 
 describe("D1-backed catalog scraper", () => {
+  it("keeps the last annual snapshot when a page repeats an ID or drops a division or term", async () => {
+    const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
+    const kv = new MemoryKv();
+    const sessions = ["20269", "20271", "20269-20271"];
+    const courses = CATALOG_DIVISIONS.flatMap((code, i) => (["F", "S", "Y"] as const).map((term, j) => {
+      const course = makeCourse(3 * i + j);
+      course.faculty.code = code;
+      course.sectionCode = term;
+      return course;
+    }));
+    const scrape = (items: Course[]) => runScrapeChunk({ sessions }, {
+      db, kv, fetchImpl: createPageFetch([makePage(items, items.length, 1)]),
+    });
+    expect((await scrape(courses)).status).toBe("complete");
+    const first = await readCatalogManifest(kv, sessions, db);
+    for (const items of [
+      [...courses, courses[0]!],
+      courses.filter(c => c.faculty.code !== "SCAR"),
+      courses.filter(c => c.sectionCode !== "S"),
+      courses.filter(c => c.sectionCode !== "Y"),
+      [],
+    ]) {
+      expect((await scrape(items)).status).toBe("abandoned");
+      expect(await readCatalogManifest(kv, sessions, db)).toEqual(first);
+    }
+    expect((await scrape(courses)).status).toBe("complete");
+    expect((await readCatalogManifest(kv, sessions, db))?.previous).toEqual(first?.active);
+  });
+
   it("records daily counts even for unchanged courses and publishes across D1 pages", async () => {
     const db = createLocalD1(":memory:", fileURLToPath(new URL("../../migrations", import.meta.url)));
     const kv = new MemoryKv();
@@ -602,7 +631,7 @@ describe("D1-backed catalog scraper", () => {
     await runScrapeChunk({ sessions: ["20269"] }, deps);
     expect(requests).toEqual([
       { divisions: ["ARTSC"], page: 2 },
-      { divisions: ["ARTSC", "APSC"], page: 1 },
+      { divisions: ["ARTSC", "APSC", "ERIN", "SCAR"], page: 1 },
     ]);
     const manifest = await readCatalogManifest(kv, ["20269"], db);
     const catalog = JSON.parse(await gunzip(kv.binaryStore.get(manifest!.active.key)!));

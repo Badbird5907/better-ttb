@@ -29,6 +29,19 @@ function check(course: Course, done = "", pins: EligibilityContext["planned"] = 
 }
 
 const pin = (courseCode: string, sectionCode: SectionCode) => ({ courseCode, sectionCode });
+
+it("keeps a mandatory ballot application separate from courses, sections and permission", () => {
+  const ballot = "This is a balloted course, meaning to be considered, students must submit an application describing relevant interests, experience, and skills and academic history.";
+  const course = offering("CSC491H1", "S", "", "CSC454H1/ CSC2527H", "", ballot);
+  expect(check(course).status).toBe("missing");
+  const planned = [pin("CSC454H1", "F")];
+  expect(check(course, "", planned, true)).toMatchObject({
+    status: "review", reasons: [ballot], coreq: { status: "on-track" }, requirements: { permission: false },
+  });
+  const other = offering("CSC491H1", "F", "", "CSC454H1/ CSC2527H", "", "Students must enrol in PRA5101.");
+  expect(check(other, "", planned).status).toBe("on-track");
+});
+
 function leaves(node: ReqNode | null): ReqNode[] {
   return !node ? [] : isGroupNode(node) ? node.children.flatMap(leaves) : [node];
 }

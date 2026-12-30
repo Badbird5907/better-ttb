@@ -38,8 +38,9 @@ export interface ParsedCourseText {
 }
 
 export interface ImportEntry extends ParsedCourse {
-  /** `grade` fills in the missing grade of a course that is already added. */
+  /** `grade` fills in a missing grade or offers a passed retake for review. */
   kind: "new" | "grade" | "added";
+  previousGrade?: number;
   selectedByDefault: boolean;
 }
 
@@ -186,7 +187,7 @@ function hasResult(result: CourseResult): boolean {
   return result.grade !== null || result.outcome !== "passed" || result.question !== undefined;
 }
 
-/** What adding the parsed courses would do. A grade already entered is kept. */
+/** Never replace a saved grade by default. */
 export function planImport(
   courses: readonly ParsedCourse[],
   completed: Readonly<Record<string, number | null>>,
@@ -198,8 +199,14 @@ export function planImport(
       return { ...course, kind: "new", selectedByDefault: passed };
     }
 
-    const fillsGrade =
-      passed && course.grade !== null && completed[course.code] === null;
+    const previousGrade = completed[course.code];
+    if (
+      passed && course.grade !== null && course.grade >= PASS_MARK &&
+      previousGrade != null && previousGrade < PASS_MARK
+    ) {
+      return { ...course, kind: "grade", previousGrade, selectedByDefault: false };
+    }
+    const fillsGrade = passed && course.grade !== null && previousGrade === null;
 
     return {
       ...course,

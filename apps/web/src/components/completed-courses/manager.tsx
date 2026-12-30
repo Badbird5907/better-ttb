@@ -30,6 +30,28 @@ import {
 const RECENT_MS = 1500;
 const NO_CODES: ReadonlySet<string> = new Set();
 
+// A later paste can raise a proposed retake mark while the review is open.
+function choiceKey(entry: ImportEntry): string {
+  return entry.previousGrade === undefined
+    ? entry.code
+    : `${entry.code}:${entry.previousGrade}:${entry.grade}`;
+}
+
+/** "Added 2 courses. Replaced 1 grade." */
+function importSummary(saved: readonly ImportEntry[]): string {
+  const added = saved.filter((entry) => entry.kind === "new").length;
+  const replaced = saved.filter((entry) => entry.previousGrade !== undefined).length;
+  const filled = saved.length - added - replaced;
+
+  return [
+    added > 0 && `Added ${pluralize(added, "course")}.`,
+    filled > 0 && `Added ${pluralize(filled, "grade")}.`,
+    replaced > 0 && `Replaced ${pluralize(replaced, "grade")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * Self-contained completed-courses editor. One box both searches and accepts a
  * pasted list or transcript; the space below shows matches, what was found in
@@ -84,7 +106,7 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
 
   function isSelected(entry: ImportEntry): boolean {
     return (
-      entry.kind !== "added" && (choices[entry.code] ?? entry.selectedByDefault)
+      entry.kind !== "added" && (choices[choiceKey(entry)] ?? entry.selectedByDefault)
     );
   }
 
@@ -124,9 +146,7 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
     selected.forEach((entry) => setCourse(entry.code, entry.grade));
     showAdded(
       selected.map((entry) => entry.code),
-      selected.every((entry) => entry.kind === "grade")
-        ? `Added ${pluralize(selected.length, "grade")}.`
-        : `Added ${pluralize(selected.length, "course")}.`,
+      importSummary(selected),
     );
   }
 
@@ -253,8 +273,8 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
               unmatched={parsed.unmatched}
               namesByCode={namesByCode}
               isSelected={isSelected}
-              onSelectedChange={(code, selected) =>
-                setChoices((current) => ({ ...current, [code]: selected }))
+              onSelectedChange={(entry, selected) =>
+                setChoices((current) => ({ ...current, [choiceKey(entry)]: selected }))
               }
               onConfirm={() => {
                 confirmReview();

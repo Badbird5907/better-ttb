@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CURRENT_CALENDAR } from "@/lib/degree/calendar";
+import { facultyCatalog } from "@/lib/degree/calendar";
 import { buildProgramIndex, filterPrograms } from "@/lib/degree/filter";
 import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
 import { cn } from "@/lib/utils";
@@ -30,7 +30,11 @@ import { FACULTY_LABELS, type Faculty, useTermStore } from "@/stores/term";
 
 const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
-const STEPS = ["Faculty", "Program", "Timetable"];
+const STEPS = [
+  { id: "faculty", label: "Campus" },
+  { id: "program", label: "Program" },
+  { id: "timetable", label: "Timetable" },
+];
 
 export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: {
   source: SetupSource;
@@ -53,7 +57,7 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
   const context = React.useMemo(() => ({
     wizard_id: wizardId,
     source,
-    step: STEPS[step]!.toLowerCase(),
+    step: STEPS[step]!.id,
     ...(step >= 1 && { faculty }),
     ...(step === 2 && { program_type: program?.type, method }),
   }), [wizardId, source, step, faculty, program, method]);
@@ -66,7 +70,7 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
     if (previous === null) posthog.capture("setup_wizard_opened", context);
     posthog.capture("setup_wizard_step_viewed", {
       ...context,
-      ...(previous !== null && { from_step: STEPS[previous]!.toLowerCase() }),
+      ...(previous !== null && { from_step: STEPS[previous]!.id }),
     });
   }, [context, posthog, step]);
 
@@ -119,7 +123,7 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
             <Layers aria-hidden className="absolute left-5 size-5" />
           )}
           <ol aria-label="Setup progress" className="flex items-center gap-2 text-sm">
-            {STEPS.map((label, index) => (
+            {STEPS.map(({ label }, index) => (
               <li
                 key={label}
                 aria-current={step === index ? "step" : undefined}
@@ -151,7 +155,7 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
               </DialogTitle>
               <DialogDescription className="text-pretty sm:text-base">
                 {step === 0
-                  ? "Choose your home faculty."
+                  ? "Choose your home campus or faculty."
                   : step === 1 && faculty
                     ? `We’ll add your ${FACULTY_LABELS[faculty]} program to the degree planner.`
                     : program && [program.name, programKind(program)].filter(Boolean).join(" · ")}
@@ -159,7 +163,7 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
             </DialogHeader>
 
             {step === 0 && (
-              <div className="mx-auto grid w-full max-w-sm gap-4 sm:max-w-3xl sm:grid-cols-2 sm:gap-6">
+              <div className="mx-auto grid w-full max-w-3xl grid-cols-2 gap-3 sm:gap-5">
                 {FACULTIES.map((code) => (
                   <button
                     key={code}
@@ -173,10 +177,14 @@ export default function FirstVisitDialog({ source, onDismiss, returnFocusRef }: 
                     className="group cursor-pointer overflow-hidden rounded-xl border text-left transition-[border-color,scale] hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring motion-safe:active:scale-[.96]"
                   >
                     <div className="aspect-[2/1] overflow-hidden"><FacultyArt faculty={code} /></div>
-                    <span className="flex items-center gap-2 p-4 text-lg font-semibold tracking-tight sm:p-5">
-                      {FACULTY_LABELS[code]}
+                    <span className="flex items-center gap-1 p-2.5 text-sm font-semibold tracking-tight sm:gap-2 sm:p-4 sm:text-lg">
+                      <span>{FACULTY_LABELS[code]}
+                        <span className="block text-xs font-normal tracking-normal text-muted-foreground">
+                          {code === "ERIN" ? "Mississauga" : code === "SCAR" ? "Scarborough" : "St. George"}
+                        </span>
+                      </span>
                       {faculty === code && <Check aria-label="Selected" className="size-4" />}
-                      <ArrowRight aria-hidden className="ml-auto size-5 transition-transform motion-safe:group-hover:translate-x-1" />
+                      <ArrowRight aria-hidden className="ml-auto hidden size-5 transition-transform sm:block motion-safe:group-hover:translate-x-1" />
                     </span>
                   </button>
                 ))}
@@ -221,7 +229,7 @@ function ProgramSearch({
   selected: string | undefined;
   onSelect: (program: DegreeProgram) => void;
 }) {
-  const edition = faculty === "APSC" ? "engineering" : CURRENT_CALENDAR;
+  const edition = facultyCatalog(faculty);
   const { status, catalog } = useProgramCatalog(edition);
   const index = React.useMemo(() => buildProgramIndex(catalog?.programs ?? []), [catalog]);
   const [query, setQuery] = React.useState("");

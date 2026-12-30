@@ -1,4 +1,4 @@
-import type { DayNumber, MeetingTime } from "./ttb-api";
+import type { AlternateWeeks, DayNumber, MeetingTime } from "./ttb-api";
 
 export const MILLIS_PER_MINUTE = 60_000;
 export const FALL_2026 = "20269";
@@ -61,6 +61,31 @@ export function meetingTimesOverlap(left: MeetingTime, right: MeetingTime): bool
     left.start.millisofday < right.end.millisofday &&
     right.start.millisofday < left.end.millisofday
   );
+}
+
+/**
+ * A cycle groups activities whose weeks can be compared within a term.
+ * The side only has meaning within its cycle. Each undated rotation is
+ * independent, while dated Scarborough groups share a campus calendar.
+ */
+export function weekPhase(weeks?: AlternateWeeks): { cycle: string; side: number } | null {
+  if (weeks?.rotation) {
+    return { cycle: weeks.rotation.offering, side: weeks.rotation.method === "TUT" ? 1 : 0 };
+  }
+  if (weeks?.campus === "UTSC" && weeks.start) {
+    const week = Math.floor(Date.parse(weeks.start) / (7 * 24 * 60 * MILLIS_PER_MINUTE));
+    return { cycle: weeks.campus, side: week % 2 };
+  }
+  if (weeks?.teachingWeek) {
+    return { cycle: `${weeks.campus}-week-${weeks.teachingWeek}`, side: 0 };
+  }
+  return null;
+}
+
+export function oppositeWeeks(left?: AlternateWeeks, right?: AlternateWeeks): boolean {
+  const a = weekPhase(left);
+  const b = weekPhase(right);
+  return !!a && a.cycle === b?.cycle && a.side !== b.side;
 }
 
 export function parseSessionCode(sessionCode: string): ParsedSessionCode {

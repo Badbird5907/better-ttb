@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { DayNumber } from "@better-ttb/shared";
-import { formatDay, millisofdayToHHMM } from "@better-ttb/shared";
+import { formatDay, millisofdayToHHMM, visitWalks } from "@better-ttb/shared";
 import { Footprints } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -18,8 +18,9 @@ interface WeekGridProps {
   blockedWindows?: BlockedWindow[];
   blockoutEnabled?: boolean;
   compact?: boolean;
-  /** For a compact grid that is read on its own: day names, plus hours from `md` up. */
+  /** Show day names and hours when the compact grid is read on its own. */
   labelled?: boolean;
+  changedSectionKeys?: ReadonlySet<string> | undefined;
   /** Blocks of another grid this one should line up with. */
   alignWith?: readonly TimetableBlock[];
   /** Sections drawn in grey, conflicts included, so the others stand out. */
@@ -57,6 +58,7 @@ export function WeekGrid({
   blockoutEnabled = false,
   compact = false,
   labelled = false,
+  changedSectionKeys,
   alignWith,
   mutedSectionKeys,
   className,
@@ -85,8 +87,8 @@ export function WeekGrid({
     [blockedWindows, framedBlocks],
   );
   const { startMillis, endMillis } = React.useMemo(
-    () => visibleTimeBounds(framedBlocks, blockedWindows),
-    [blockedWindows, framedBlocks],
+    () => visibleTimeBounds(framedBlocks, blockedWindows, compact && labelled),
+    [blockedWindows, framedBlocks, compact, labelled],
   );
   const rowHeight = compact ? 18 : 56;
   const height = ((endMillis - startMillis) / HOUR_MILLIS) * rowHeight;
@@ -192,7 +194,7 @@ export function WeekGrid({
       )}
       style={
         {
-          "--week-grid-columns": gridTemplateColumns,
+          "--week-grid-columns": compactAxis ? fluidGridTemplateColumns : gridTemplateColumns,
           "--week-grid-fluid-columns": fluidGridTemplateColumns,
           "--week-grid-min-width": minWidth,
         } as React.CSSProperties
@@ -203,7 +205,7 @@ export function WeekGrid({
           className="grid border-b [grid-template-columns:var(--week-grid-columns)] md:[grid-template-columns:var(--week-grid-fluid-columns)]"
         >
           {!compact && <div className="sticky left-0 z-40 bg-background" />}
-          {compactAxis && <div className="hidden md:block" />}
+          {compactAxis && <div />}
           {days.map((day) => (
             <div
               key={day}
@@ -243,7 +245,7 @@ export function WeekGrid({
         )}
 
         {compactAxis && (
-          <div className="relative hidden md:block" style={{ height }}>
+          <div className="relative" style={{ height }}>
             {hours
               .filter((hour) => hour % (2 * HOUR_MILLIS) === 0)
               .map((hour) => (
@@ -339,6 +341,7 @@ export function WeekGrid({
                   highlightSectionKey !== null &&
                   block.sectionKey === highlightSectionKey;
                 const muted = mutedSectionKeys?.has(block.sectionKey) ?? false;
+                const changed = changedSectionKeys?.has(block.sectionKey);
                 const left = `${(block.lane / block.laneCount) * 100}%`;
                 const width = `${100 / block.laneCount}%`;
                 const optionCount = block.draftOptions?.length ?? 0;
@@ -347,18 +350,19 @@ export function WeekGrid({
                   <button
                     key={block.id}
                     type="button"
+                    tabIndex={onBlockClick ? undefined : -1}
                     className={cn(
                       "absolute z-30 overflow-hidden rounded-md border p-2 text-left text-white transition-opacity",
                       "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
                       block.conflict && !muted && "border-red-600 ring-1 ring-red-600",
                       !block.conflict && block.disallowed && "opacity-60 saturate-50 ring-1 ring-slate-500",
-                      block.preview && "border-dashed",
                       block.draft &&
                         "cursor-pointer border-2 border-dashed border-white/80 p-1 opacity-80 hover:opacity-100",
                       highlighted && "ring-2 ring-white/70",
                       pulsed && "animate-pulse border-red-500 ring-2 ring-red-500",
                       faded && "opacity-35",
                       compact && "rounded-sm border p-0.5 shadow-none",
+                      changed && "border-2 border-dashed",
                       muted && "text-foreground/70",
                     )}
                     style={{
@@ -381,7 +385,7 @@ export function WeekGrid({
                         ? "#ef4444"
                         : block.conflict
                         ? "#dc2626"
-                        : block.draft
+                        : block.draft || changed
                           ? "rgba(255,255,255,0.8)"
                           : block.disallowed
                           ? "#64748b"
@@ -450,6 +454,7 @@ export function WeekGrid({
                     onPointerLeave={cancelLongPress}
                     onPointerCancel={cancelLongPress}
                   >
+                    {changed && <span className="sr-only">Changed section. </span>}
                     {compact ? (
                       <span
                         className={cn(
@@ -458,7 +463,7 @@ export function WeekGrid({
                           labelled && "text-clip",
                         )}
                       >
-                        {block.courseCode.replace(/[A-Z]1$/, "")}
+                        {block.courseCode.replace(/[HY][135]$/, "")}
                       </span>
                     ) : block.draft ? (
                       // Drafts keep to two centered lines so short rows never
@@ -541,36 +546,38 @@ function buildDayWalkConnectors(blocks: readonly TimetableBlock[]): WalkConnecto
   );
   const connectors: WalkConnector[] = [];
 
-  for (let index = 1; index < sorted.length; index += 1) {
-    const previous = sorted[index - 1]!;
-    const next = sorted[index]!;
-
-    if (previous.endMillis !== next.startMillis) {
-      continue;
-    }
+  visitWalks(sorted, (block) => block.alternateWeeks, (previous, next) => {
+    if (previous.endMillis !== next.startMillis) return 0;
 
     const fromCode = previous.buildingCode.trim();
     const toCode = next.buildingCode.trim();
 
     if (!fromCode || !toCode) {
-      continue;
+      return 0;
     }
 
     const walkSeconds = lookupWalkSeconds(fromCode, toCode);
 
     if (walkSeconds === null || walkSeconds === 0) {
-      continue;
+      return 0;
     }
 
+    // Only one label fits at a boundary. Show the longer of alternate walks.
+    const existing = sorted.some((block) => block.alternateWeeks)
+      ? connectors.findIndex((item) => item.boundaryMillis === next.startMillis) : -1;
+    const minutes = Math.ceil(walkSeconds / 60);
+    if (existing >= 0 && connectors[existing]!.minutes >= minutes) return 0;
+    if (existing >= 0) connectors.splice(existing, 1);
     connectors.push({
       id: `${previous.id}->${next.id}`,
       day: next.day,
       boundaryMillis: next.startMillis,
       fromCode,
       toCode,
-      minutes: Math.ceil(walkSeconds / 60),
+      minutes,
     });
-  }
+    return minutes;
+  }, (block) => block.endMillis);
 
   return connectors;
 }
@@ -681,17 +688,20 @@ function visibleDays(
 function visibleTimeBounds(
   blocks: readonly TimetableBlock[],
   blockedWindows: readonly BlockedWindow[],
+  fit: boolean,
 ): { startMillis: number; endMillis: number } {
   const starts = [
-    DEFAULT_START,
     ...blocks.map((block) => block.startMillis),
     ...blockedWindows.map((window) => window.startMillis),
   ];
   const ends = [
-    DEFAULT_END,
     ...blocks.map((block) => block.endMillis),
     ...blockedWindows.map((window) => window.endMillis),
   ];
+  if (!fit || !starts.length) {
+    starts.push(DEFAULT_START);
+    ends.push(DEFAULT_END);
+  }
   const minStart = Math.min(...starts);
   const maxEnd = Math.max(...ends);
 

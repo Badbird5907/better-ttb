@@ -5,6 +5,7 @@ import {
   isSectionWaitlisted,
   meetingLocationLabel,
   sectionAllowedByLinkage,
+  visitWalks,
   type Course,
   type DayNumber,
   type Section,
@@ -33,6 +34,7 @@ export interface SlotGroup {
 export interface LinkageImpact {
   clears: TeachMethod[];
   autoPicks: Array<{ teachMethod: TeachMethod; sectionName: string }>;
+  conflict: PlanSelectedSection | null;
 }
 
 export interface WalkFromPreviousBlock {
@@ -105,7 +107,7 @@ export function linkageImpact(
 ): LinkageImpact {
   const selectedOthers = selectedOthersFor(course, chosen, teachMethod);
   const clears: TeachMethod[] = [];
-  const autoPicks: Array<{ teachMethod: TeachMethod; sectionName: string }> = [];
+  const replacements: Section[] = [];
 
   for (const selectedOther of selectedOthers) {
     if (sectionsAllowedTogether(candidate, selectedOther)) {
@@ -131,14 +133,29 @@ export function linkageImpact(
     );
 
     if (replacement) {
-      autoPicks.push({
-        teachMethod: affectedTeachMethod,
-        sectionName: replacement.name,
-      });
+      replacements.push(replacement);
     }
   }
 
-  return { clears, autoPicks };
+  // A practical and its new tutorial can fill opposite weeks. Check both
+  // against the plan the switch will leave, without the old pair.
+  const picks = [candidate, ...replacements];
+  const nextPlan = planSelectedSections.filter((entry) =>
+    entry.courseKey !== courseKey ||
+    (entry.teachMethod !== teachMethod && !clears.includes(entry.teachMethod)),
+  );
+  for (const section of picks) {
+    nextPlan.push({
+      courseKey, courseCode: course.code, sectionCode: course.sectionCode,
+      teachMethod: section.teachMethod, section,
+    });
+  }
+  const autoPicks = replacements.map(({ teachMethod, name }) => ({ teachMethod, sectionName: name }));
+  for (const section of picks) {
+    const conflict = sectionConflictsWithPlan(section, course.sectionCode, courseKey, nextPlan);
+    if (conflict) return { clears, autoPicks, conflict };
+  }
+  return { clears, autoPicks, conflict: null };
 }
 
 /**
@@ -191,6 +208,7 @@ export function walkFromPreviousBlock(
   enrolledDayBlocks: readonly TimetableBlock[],
   slot: Pick<SlotGroup, "day" | "startMillis">,
   targetBuildingCode: string,
+  targetWeeks?: TimetableBlock["alternateWeeks"],
 ): WalkFromPreviousBlock | null {
   const toCode = targetBuildingCode.trim();
 
@@ -205,27 +223,24 @@ export function walkFromPreviousBlock(
     })
     .sort(
       (left, right) =>
-        right.endMillis - left.endMillis ||
-        right.startMillis - left.startMillis ||
-        left.id.localeCompare(right.id),
-    )[0];
+        left.endMillis - right.endMillis ||
+        left.startMillis - right.startMillis ||
+        right.id.localeCompare(left.id),
+    );
 
-  const fromCode = previous?.buildingCode.trim();
-
-  if (!fromCode) {
-    return null;
-  }
-
-  const seconds = lookupWalkSeconds(fromCode, toCode);
-
-  if (seconds === null) {
-    return null;
-  }
-
-  return {
-    fromCode,
-    minutes: Math.ceil(seconds / 60),
-  };
+  // The picker has room for one estimate per option. Use the longer walk.
+  const target = { buildingCode: toCode, alternateWeeks: targetWeeks };
+  let longest: WalkFromPreviousBlock | null = null;
+  visitWalks([...previous, target], (stop) => stop.alternateWeeks, (from, to) => {
+    if (to !== target) return 0;
+    const fromCode = from.buildingCode.trim();
+    const seconds = fromCode ? lookupWalkSeconds(fromCode, toCode) : null;
+    if (seconds === null) return 0;
+    const minutes = Math.ceil(seconds / 60);
+    if (!longest || minutes > longest.minutes) longest = { fromCode, minutes };
+    return minutes;
+  });
+  return longest;
 }
 
 export function buildAlternativeDraftBlocks(
@@ -255,6 +270,7 @@ export function buildAlternativeDraftBlocks(
     );
     const draftOptions = group.options.map((option) => option.name);
     const invalidates = new Set<string>();
+    let conflict = false;
 
     for (const option of group.options) {
       const impact = linkageImpact(
@@ -265,6 +281,7 @@ export function buildAlternativeDraftBlocks(
         option,
         planSelectedSections,
       );
+      if (impact.conflict) conflict = true;
 
       for (const clearTeachMethod of impact.clears) {
         const sectionName = chosen[clearTeachMethod];
@@ -300,16 +317,7 @@ export function buildAlternativeDraftBlocks(
       startMillis: group.startMillis,
       endMillis: group.endMillis,
       color: colorForCourse(course.code),
-      conflict: group.options.some((option) =>
-        Boolean(
-          sectionConflictsWithPlan(
-            option,
-            course.sectionCode,
-            courseKey,
-            planSelectedSections,
-          ),
-        ),
-      ),
+      conflict,
       disallowed: false,
       preview: false,
       waitlisted: group.options.every((option) => isSectionWaitlisted(option)),

@@ -1,0 +1,155 @@
+[
+  {
+    "code": "UTM-CC",
+    "name": "Communication Culture & Technology",
+    "shortName": "UTM-CC",
+    "address": "",
+    "lat": 43.550034,
+    "lng": -79.663086,
+    "source": "https://map.utoronto.ca/?id=1809#!m/495118"
+  },
+  {
+    "code": "UTM-DH",
+    "name": "Deerfield Hall",
+    "shortName": "UTM-DH",
+    "address": "",
+    "lat": 43.550415,
+    "lng": -79.66629,
+    "source": "https://map.utoronto.ca/?id=1809#!m/495119"
+  },
+  {
+    "code": "UTM-DV",
+    "name": "William G. Davis Building",
+    "shortName": "UTM-DV",
+    "address": "",
+    "lat": 43.54805,
+    "lng": -79.661865,
+    "source": "https://map.utoronto.ca/?id=1809#!m/495104"
+  },
+  {
+    "code": "UTM-IB",
+    "name": "Instructional Centre",
+    "shortName": "UTM-IB",
+    "address": "",
+    "lat": 43.551537,
+    "lng": -79.663818,
+    "source": "https://map.utoronto.ca/?id=1809#!m/495123"
+  },
+  {
+    "code": "UTM-KN",
+    "name": "Innovation Complex",
+    "shortName": "UTM-KN",
+    "address": "",
+    "lat": 43.548367,
+    "lng": -79.662918,
+    "source": "https://map.utoronto.ca/?id=1809#!m/495100"
+  },
+  {
+    "code": "UTM-MN",
+    "name": "Maanjiwe nendamowinan",
+    "shortName": "UTM-MN",
+    "address": "",
+    "lat": 43.551033,
+    "lng": -79.665932,
+    "source": "https://map.utoronto.ca/?id=1809#!m/495122"
+  },
+  {
+    "code": "UTSC-AA",
+    "name": "Arts & Administration Building",
+    "shortName": "UTSC-AA",
+    "address": "",
+    "lat": 43.784576,
+    "lng": -79.187347,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493687"
+  },
+  {
+    "code": "UTSC-AC",
+    "name": "Academic Resource Centre",
+    "shortName": "UTSC-AC",
+    "address": "",
+    "lat": 43.784176,
+    "lng": -79.186424,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493683"
+  },
+  {
+    "code": "UTSC-BV",
+    "name": "Bladen Wing",
+    "shortName": "UTSC-BV",
+    "address": "",
+    "lat": 43.784321,
+    "lng": -79.186844,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493686"
+  },
+  {
+    "code": "UTSC-EV",
+    "name": "Environmental Science & Chemistry",
+    "shortName": "UTSC-EV",
+    "address": "",
+    "lat": 43.787392,
+    "lng": -79.190498,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493696"
+  },
+  {
+    "code": "UTSC-HL",
+    "name": "Highland Hall",
+    "shortName": "UTSC-HL",
+    "address": "",
+    "lat": 43.784756,
+    "lng": -79.185936,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493689"
+  },
+  {
+    "code": "UTSC-HW",
+    "name": "Humanities Wing",
+    "shortName": "UTSC-HW",
+    "address": "",
+    "lat": 43.783447,
+    "lng": -79.187042,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493675"
+  },
+  {
+    "code": "UTSC-IA",
+    "name": "Sam Ibrahim Building",
+    "shortName": "UTSC-IA",
+    "address": "",
+    "lat": 43.788609,
+    "lng": -79.191116,
+    "source": "https://map.utoronto.ca/?id=1809#!m/959718"
+  },
+  {
+    "code": "UTSC-IC",
+    "name": "Instructional Centre",
+    "shortName": "UTSC-IC",
+    "address": "",
+    "lat": 43.786816,
+    "lng": -79.189484,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493695"
+  },
+  {
+    "code": "UTSC-KW",
+    "name": "Kina Wiiya Enadong Building",
+    "shortName": "UTSC-KW",
+    "address": "",
+    "lat": 43.78286,
+    "lng": -79.186028,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493669"
+  },
+  {
+    "code": "UTSC-SW",
+    "name": "Science Wing",
+    "shortName": "UTSC-SW",
+    "address": "",
+    "lat": 43.783577,
+    "lng": -79.187813,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493677"
+  },
+  {
+    "code": "UTSC-SY",
+    "name": "Science Research Building",
+    "shortName": "UTSC-SY",
+    "address": "",
+    "lat": 43.78426,
+    "lng": -79.189484,
+    "source": "https://map.utoronto.ca/?id=1809#!m/493685"
+  }
+]

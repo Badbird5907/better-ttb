@@ -124,7 +124,7 @@ export function MoreMenu({
           )}
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">
-            Faculty
+            Campus or faculty
           </DropdownMenuLabel>
           <FacultyOptions value={faculty} onChange={setFaculty} />
           <DropdownMenuSeparator />

@@ -5,7 +5,7 @@ import type {
   Section,
   SectionCode,
 } from "@better-ttb/shared";
-import { isSectionFull, parseSessionCode } from "@better-ttb/shared";
+import { confirmedWeeks, isSectionFull, parseSessionCode, weekPhase } from "@better-ttb/shared";
 
 import type { Coordinates, Term } from "./types";
 
@@ -51,7 +51,7 @@ export function isCancelled(section: Section): boolean {
 export function activeMeetings(section: Section): MeetingTime[] {
   // TBA can apply to just one term of a full-year section.
   return section.meetingTimes.filter(
-    (meeting) => meeting.end.millisofday > meeting.start.millisofday,
+    (meeting) => !meeting.reservedTest && meeting.end.millisofday > meeting.start.millisofday,
   );
 }
 
@@ -91,22 +91,46 @@ export function overlapMillis(
   return Math.max(0, end - start);
 }
 
-export function repetitionsCanConflict(a: MeetingTime, b: MeetingTime): boolean {
-  const weeks = a.alternateWeeks?.weeks;
-  const otherWeeks = b.alternateWeeks?.weeks;
+function biweekly(meeting: MeetingTime): boolean {
+  return !!meeting.alternateWeeks ||
+    meeting.repetitionTime === "FIRST_AND_THIRD_WEEK" ||
+    meeting.repetitionTime === "SECOND_AND_FOURTH_WEEK";
+}
 
-  // Only two known lists of weeks can prove that classes never coincide.
-  if (weeks && otherWeeks) {
-    return weeks.some((week) => otherWeeks.includes(week));
+/** Given overlapping clock times, do the meetings ever run in the same week? */
+export function sharedWeeks(a: MeetingTime, b: MeetingTime): "none" | "possible" | "certain" {
+  if (a.reservedTest || b.reservedTest) {
+    return a.reservedTest && b.reservedTest ? "none" : "possible";
+  }
+
+  const left = a.alternateWeeks;
+  const right = b.alternateWeeks;
+  if (left?.weeks && right?.weeks) {
+    return left.weeks.some((week) => right.weeks!.includes(week)) ? "certain" : "none";
+  }
+
+  if (left?.campus || right?.campus) {
+    // A weekly class always meets the alternating class at least once.
+    if (!biweekly(a) || !biweekly(b)) return "certain";
+    if (left?.start || right?.start || left?.weeks || right?.weeks) {
+      const dates = confirmedWeeks(b);
+      if (confirmedWeeks(a).some((week) => dates.includes(week))) return "certain";
+    }
+    const first = weekPhase(left);
+    const second = weekPhase(right);
+    if (first && first.cycle === second?.cycle && a.sessionCode === b.sessionCode) {
+      if (first.side !== second.side) return "none";
+      if (!left?.rotation) return "certain";
+    }
+    return "possible";
   }
 
   const first = a.repetitionTime;
   const second = b.repetitionTime;
-
-  return !(
+  const opposite =
     (first === "FIRST_AND_THIRD_WEEK" && second === "SECOND_AND_FOURTH_WEEK") ||
-    (first === "SECOND_AND_FOURTH_WEEK" && second === "FIRST_AND_THIRD_WEEK")
-  );
+    (first === "SECOND_AND_FOURTH_WEEK" && second === "FIRST_AND_THIRD_WEEK");
+  return opposite ? "none" : "certain";
 }
 
 /** Full-year sections list each term's meetings separately, by session code. */

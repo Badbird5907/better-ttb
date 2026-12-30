@@ -1,30 +1,36 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import type { Faculty } from "@/stores/term";
 
+const SCENES: Record<Faculty, { Scene: () => ReactNode; ink: string; sky: [top: string, horizon: string] }> = {
+  ARTSC: { Scene: SunnyCampus, ink: "#53352b", sky: ["#5bb9ee", "#e6f6fb"] },
+  APSC: { Scene: StormyCampus, ink: "#0c1024", sky: ["#292c56", "#8985c1"] },
+  ERIN: { Scene: MississaugaCampus, ink: "#2b2a35", sky: ["#4fb0ec", "#e2f5fb"] },
+  SCAR: { Scene: ScarboroughCampus, ink: "#262b4d", sky: ["#2f6fd6", "#b5dcf8"] },
+};
+
 export function FacultyArt({ faculty }: { faculty: Faculty }) {
-  const arts = faculty === "ARTSC";
-  const sky = useId();
+  const { Scene, ink, sky } = SCENES[faculty];
+  const id = useId();
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 360 180"
       preserveAspectRatio="xMidYMax slice"
       className="h-full w-full transition-transform duration-300 ease-out motion-safe:group-hover:scale-[1.035]"
-      color={arts ? "#53352b" : "#0c1024"}
+      color={ink}
       stroke="currentColor"
       strokeLinejoin="round"
       strokeWidth="1.4"
     >
       <defs>
-        <linearGradient id={sky} x2="0" y2="1">
-          <stop stopColor={arts ? "#85d9f6" : "#292c56"} />
-          <stop offset=".7" stopColor={arts ? "#fff7cd" : "#8985c1"} />
+        <linearGradient id={id} x2="0" y2="1">
+          <stop stopColor={sky[0]} />
+          <stop offset=".7" stopColor={sky[1]} />
         </linearGradient>
       </defs>
-      <rect width="360" height="180" fill={`url(#${sky})`} stroke="none" />
-      {arts ? <SunnyCampus /> : <StormyCampus />}
-
+      <rect width="360" height="180" fill={`url(#${id})`} stroke="none" />
+      <Scene />
     </svg>
   );
 }
@@ -32,36 +38,18 @@ export function FacultyArt({ faculty }: { faculty: Faculty }) {
 function SunnyCampus() {
   return (
     <>
-      <g fill="none" strokeWidth="6.4">
-        {["#ff726a", "#ffa448", "#ffe163", "#65d497", "#5caaf4", "#aa87ed"].map((color, i) => {
-          const r = 108 - i * 6;
-          return <path key={color} stroke={color} d={`M${235 - r} 122a${r} ${r} 0 0 1 ${2 * r} 0`} />;
-        })}
+      <g fill="#fff" stroke="none">
+        <path d="M34 62q3-11 14-9 6-15 23-10 9-9 21-3 13-3 15 9 11 0 12 13Z" />
+        <path d="M236 50q2-9 12-8 6-13 21-9 10-9 23-2 13-3 17 8 10 0 12 11Z" />
+        <path d="M318 88q3-11 14-9 7-12 30-9v18Z" opacity=".9" />
+        <path d="M-4 98V80q13-4 19 6 10 0 12 12Z" opacity=".9" />
       </g>
-      <g transform="translate(57 37) scale(.8)" strokeLinecap="round">
-        {Array.from({ length: 14 }, (_, i) => (
-          <path key={i} transform={`rotate(${360 * i / 14})`} d="M0-30v-8" stroke="#ffad20" strokeWidth="3.5" />
-        ))}
-        <circle r="25" fill="#ffdc53" stroke="#ef9623" />
-        <path d="M-12 0q3-7 6 0M6 0q3-7 6 0M-5 6q5 7 10 0" fill="none" strokeWidth="2" />
-        <path d="M-15 5h3m24 0h3" stroke="#ff9470" strokeWidth="4" />
-      </g>
-      <g fill="#fffef4" stroke="none">
-        <path d="M-5 82V54q13-5 21 8 12-3 17 8 13-1 15 12Z" />
-        <path d="M291 84q0-14 16-14 5-18 24-14 9-20 33-11v39Z" />
-        <path d="M97 75q2-11 13-10 6-18 23-9 5-2 11 5v14Z" />
-        <path d="M111 8q1 8 7 9-6 1-7 9-1-8-7-9 6-1 7-9m214 7q1 7 6 8-5 1-6 8-1-7-6-8 5-1 6-8" />
-      </g>
-      <path d="M224 65q5-2 9 4 2-7 10-7m7-6q4-1 6 3 2-5 7-5" fill="none" />
+      <path d="M222 72q5-2 9 4 2-7 10-7m7-6q4-1 6 3 2-5 7-5" fill="none" />
       <UniversityCollege />
-      {[[-3, 105], [333, 97], [307, 126], [23, 132]].map(([x, y], i) => (
-        <g key={x} transform={`translate(${x} ${y})`}>
-          <path d="M0 48Q-12 43-6 30Q-8 18 2 17Q3 3 16 2Q30 2 32 17Q41 19 39 33Q46 52 23 53H6Z" fill={i < 2 ? "#66bb80" : "#ade075"} />
-          <path d="M16 85V18m0 22L5 31m11 17 13-16" fill="none" strokeWidth="2" />
-        </g>
-      ))}
       <path d="M0 167h360v14H0Z" fill="#86c75f" />
       <path d="m168 167-19 14h62l-19-14Z" fill="#f4daae" stroke="none" />
+      <Sapling x={25} y={172} scale={.65} leaf="#86d37e" shade="#4fae65" />
+      <Sapling x={335} y={172} scale={.65} leaf="#86d37e" shade="#4fae65" />
     </>
   );
 }
@@ -199,6 +187,205 @@ function MyhalFacade({ side = false }: { side?: boolean }) {
         <path key={v} d={`M${x(0)} ${y(0, v)}L${x(1)} ${y(1, v)}`} stroke={side ? "#70769a" : "#a3acc1"} strokeWidth="2" />
       ))}
       <path d={panel(0, 1)} fill="none" />
+    </g>
+  );
+}
+
+type Edge = [x: number, top: number, bottom: number];
+
+// A wall seen at an angle, from its near edge to its far edge. Both axes run
+// from 0 to 1, and bays narrow with distance as they do in a photo.
+function wall([x0, top0, bottom0]: Edge, [x1, top1, bottom1]: Edge) {
+  const depth = (bottom0 - top0) / (bottom1 - top1);
+  function point(u: number, v: number) {
+    const t = (u * depth) / (1 + u * (depth - 1));
+    const top = top0 + (top1 - top0) * t;
+    const bottom = bottom0 + (bottom1 - bottom0) * t;
+    return `${(x0 + (x1 - x0) * t).toFixed(1)} ${(top + (bottom - top) * v).toFixed(1)}`;
+  }
+  return {
+    panel: (left = 0, right = 1, upper = 0, lower = 1) =>
+      `M${point(left, upper)}L${point(right, upper)}L${point(right, lower)}L${point(left, lower)}Z`,
+    row: (v: number, left = 0, right = 1) => `M${point(left, v)}L${point(right, v)}`,
+    column: (u: number, upper = 0, lower = 1) => `M${point(u, upper)}L${point(u, lower)}`,
+  };
+}
+
+const steps = (count: number) => Array.from({ length: count }, (_, i) => i);
+
+// UTM: copper panels wrapping a long, dark-finned glass front under a deep eave.
+function MississaugaCampus() {
+  const glass = useId();
+  const front = wall([140, 24, 158], [312, 86, 146]);
+  const side = wall([140, 10, 118], [16, 62, 123]);
+  const lobby = wall([140, 118, 158], [20, 123, 152]);
+  const bays = 18;
+  return (
+    <>
+      <defs>
+        <clipPath id={glass}><path d={front.panel(0, 1, 0, .62)} /></clipPath>
+      </defs>
+      <g fill="#fff" stroke="none">
+        <path d="M232 54v-9q2-13 17-12 6-19 27-15 9-14 27-8 13-9 25 2 16-4 21 10 9 1 13 8v24Z" />
+        <path d="M322 82q3-10 14-9 6-11 25-9v28h-33q-7-3-6-10Z" />
+        <path d="M-4 32q10-9 19-1 10-4 14 5 8 0 9 7H-4Z" opacity=".9" />
+      </g>
+
+      {/* Neighbouring buildings and the walk beyond. */}
+      <path d="M318 104h17v-5h12v52h-29Z" fill="#c3c9d4" />
+      <path d="M322 110h9v34h-9m15-38h7v38h-7" fill="#63748c" />
+      <path d="M338 152q-7-13 2-22-2-13 9-17 3-11 13-11v52Z" fill="#3f7d4c" />
+      <path d="M0 150h360v31H0Z" fill="#eadfcb" />
+      <path d="M296 150h65v11h-65Z" fill="#8ccb58" />
+
+      {/* The upper floors overhang a dark glass lobby. */}
+      <path d={lobby.panel()} fill="#1d2b3b" />
+      <path d={lobby.panel(.12, .3, .12) + lobby.panel(.44, .6, .12)} fill="#37667f" />
+      {[.12, .21, .3, .44, .52, .6, .75].map((u) => <path key={u} d={lobby.column(u)} />)}
+      <path d={side.panel()} fill="#b9592f" />
+      <path d={side.panel(0, .07)} fill="#eda63f" />
+      <path d={side.panel(.36, .7, .06, .94)} fill="#4b2a27" />
+      <path d={side.panel(.4, .5, .14, .86) + side.panel(.55, .65, .14, .86)} fill="#3f86ad" />
+      <path d={side.panel(.7, .74)} fill="#eda63f" />
+      <path d={[.3, .55, .78].map((v) => side.row(v, .07, .36) + side.row(v, .74, 1)).join("") + side.column(.21) + side.column(.87)} stroke="#8a3d22" fill="none" strokeWidth="1" />
+
+      <path d={front.panel()} fill="#1a2b40" />
+      <path d={front.panel(0, 1, 0, .62)} fill="#1f77b8" />
+      {steps(bays).map((i) => (
+        <path key={i} d={front.panel((i + .5) / bays, (i + 1) / bays, 0, .62)} fill={i % 3 === 1 ? "#5cc3ee" : "#2f94d3"} stroke="none" />
+      ))}
+      <g clipPath={`url(#${glass})`} fill="#fff" stroke="none">
+        <path d="M136 66q8-12 18-6 8-14 20-4 10-3 12 8 10-1 11 8-10 7-24 4-20 9-37 0Z" opacity=".72" />
+        <path d="M206 89q6-10 15-5 9-9 18 1 12-3 14 8-22 10-47-4Z" opacity=".6" />
+        <path d="M150 37q9-7 16 1 11-1 13 8-18 3-29-9Z" opacity=".5" />
+      </g>
+      <path d={steps(9).map((i) => front.panel((2 * i + .2) / bays, (2 * i + 1.3) / bays, .79, .97)).join("")} fill="#2f5a75" stroke="none" />
+      <path d={steps(bays).map((i) => front.column((i + .5) / bays)).join("")} stroke="#0f2034" strokeWidth=".8" />
+      <path d={steps(bays).map((i) => front.panel(i / bays, (i + .16) / bays)).join("")} fill="#0f2034" stroke="none" />
+      <path d={front.row(.27) + front.row(.62) + front.row(.77)} stroke="#0f2034" fill="none" />
+      <path d={front.panel()} fill="none" />
+
+      <path d="M140 10 324 82 312 88 140 27Z" fill="#7c3d24" />
+      <path d="M312 87 324 81v55l-12 3Z" fill="#c9653a" />
+      <path d="M140 7 325 78v5L140 12Z" fill="#f0b27c" />
+      <path d="M140 9 14 62" strokeWidth="3" />
+
+      {/* Slate paving with scattered pale stones and low benches. */}
+      <path d="M150 161 360 157v24H92Z" fill="#5d6677" stroke="none" />
+      <path
+        d={steps(4).flatMap((row) => steps(13).filter((i) => (i * 5 + row * 3) % 4 < 1 || (i + row * 2) % 7 === 2).map((i) => {
+          const y = 162 + row * 4.5 + row * row * .3;
+          const width = 15 + row * 3;
+          return `M${(150 - row * 13 + i * width).toFixed(1)} ${y.toFixed(1)}h${width - 2}l-4 3.2h${2 - width}Z`;
+        })).join("")}
+        fill="#cfd3da"
+        stroke="none"
+      />
+      <path d="M220 147h82v13l-82 1Z" fill="#c8c1b4" />
+      <path d="M218 145h86v4h-86Z" fill="#e6e0d3" />
+      <Sapling x={338} y={154} scale={.54} leaf="#bfdf59" shade="#86b43b" />
+      <path d="M58 163h78v11H58Z" fill="#cbc4b8" />
+      <path d="M56 161h82v4H56Z" fill="#efe9dd" />
+    </>
+  );
+}
+
+// UTSC: the Instructional Centre's glass blade, stepped green-glazed atrium and
+// grey brick wing with staggered slot windows.
+function ScarboroughCampus() {
+  const low = wall([41, 46, 150], [13, 50, 148]);
+  const blade = wall([41, 6, 151], [87, 52, 147]);
+  const stair = wall([108, 64, 148], [87, 66, 147]);
+  const atrium = wall([108, 64, 148], [153, 95, 146]);
+  const link = wall([190, 76, 148], [153, 96, 146]);
+  const linkSide = wall([190, 76, 148], [212, 84, 147]);
+  const brick = wall([245, 62, 137], [186, 94, 134]);
+  const wing = wall([245, 62, 137], [362, 101, 140]);
+  const upper = wall([291, 58, 100], [348, 80, 104]);
+  return (
+    <>
+      <path d="M296 30q3-8 13-6 6-11 20-6 7-5 14 1 9 0 11 11Z" fill="#fff" stroke="none" opacity=".9" />
+      <path d="M150 38q5-1 8 4 2-6 9-7m7 12q4 0 6 3 2-4 6-4" fill="none" stroke="#f3f8ff" strokeLinecap="round" />
+      <path d="M0 140q14-12 28-3h304q14-10 29-2v20H0Z" fill="#5d9a4e" />
+      <path d="M0 150h360v31H0Z" fill="#efe6d8" />
+
+      {/* Stepped curtain walls, with green glass picking out the edges. */}
+      <path d={low.panel()} fill="#8fb0c8" />
+      <path d={low.panel(.82, 1)} fill="#35b48c" />
+      <path d={[.2, .4, .6, .8].map((v) => low.row(v)).join("") + low.column(.42)} fill="none" stroke="#5b7f9e" strokeWidth="1" />
+      <path d={stair.panel()} fill="#a9cbdc" />
+      <path d={stair.panel(.68, 1)} fill="#35b48c" />
+      <path d={atrium.panel()} fill="#83b4cd" />
+      <path d={atrium.panel(0, .13) + atrium.panel(.42, .5, .2, .8) + atrium.panel(.72, .8)} fill="#35b48c" />
+      <path d={atrium.panel(.13, .42, .4, .6) + atrium.panel(.5, .72, .6, .8) + stair.panel(0, .68, .2, .4)} fill="#c9ebef" stroke="none" />
+      <path d={[.2, .4, .6, .8].map((v) => stair.row(v) + atrium.row(v)).join("") + atrium.column(.28) + atrium.column(.61)} fill="none" stroke="#3f6d8d" strokeWidth="1" />
+      <path d={link.panel()} fill="#9fd0d8" />
+      <path d={linkSide.panel()} fill="#5d8fab" />
+      <path d={[.12, .36, .6].map((u) => link.panel(u, u + .1)).join("") + linkSide.panel(.4, .6)} fill="#35b48c" stroke="none" />
+      <path d={[.2, .4, .6, .8].map((v) => link.row(v) + linkSide.row(v)).join("") + link.column(.29) + link.column(.53) + link.column(.77)} fill="none" stroke="#3f6d8d" strokeWidth="1" />
+      <path d="M160 116 184 109v39h-24Z" fill="#c4e6ea" />
+      <path d="M160 129h24m-12-16v35" fill="none" stroke="#3f6d8d" strokeWidth="1" />
+
+      {/* The blade rises past the roof, where only frosted glass remains. */}
+      <path d={blade.panel()} fill="#a5c4d8" />
+      <path d={blade.panel(0, 1, 0, .34)} fill="#f2f9fb" />
+      <path d={blade.panel(.84, 1, .34, .82)} fill="#35b48c" stroke="none" />
+      <path d={blade.panel(.2, .4, .5, .66) + blade.panel(.6, .84, .34, .5)} fill="#d8eff3" stroke="none" />
+      <path d={[.2, .4, .6, .8].map((u) => blade.column(u)).join("") + [.5, .66, .82].map((v) => blade.row(v)).join("")} fill="none" stroke="#6b90ab" strokeWidth="1" />
+      <path d={blade.row(.34) + blade.panel()} fill="none" />
+      <path d={blade.panel(0, 1, .84)} fill="#3a4a66" />
+      <path d={blade.panel(.08, .2, .84) + blade.panel(.62, .76, .84)} fill="#e9eef2" />
+
+      {/* Brick wing over a recessed café. */}
+      <path d="M186 130h175v21H186Z" fill="#2c3352" />
+      <path d="M224 138h20v7h-20Z" fill="#6fd35d" stroke="none" />
+      <path d="M251 138h28v13h-28Z" fill="#f08a4b" stroke="none" />
+      <path d="M284 139h77v12h-77Z" fill="#4c86a8" stroke="none" />
+      <path d="M200 136v15m13-15v15m35-14v14m31-14v14m17-13v13m19-13v13m19-13v13" strokeWidth="2" />
+      <path d={upper.panel()} fill="#77769a" />
+      <path d="M291 58 268 69v30l23 1Z" fill="#a7a6bf" />
+      <path d={upper.panel(0, 1, .36, .8)} fill="#59b7c4" />
+      <path d={[.2, .4, .6, .8].map((u) => upper.column(u, .36, .8)).join("")} strokeWidth="1" />
+      <path d="M186 94V89L245 56l48 17v6" fill="#bfe6f2" fillOpacity=".7" strokeWidth="1" />
+      <path d="M205 79v7m20-19v7m36-12v7m16-1v6" strokeWidth="1" />
+      <path d={brick.panel()} fill="#b3b1c8" />
+      <path d={wing.panel()} fill="#8482a6" />
+      <path d={steps(11).map((i) => brick.row((i + 1) / 12)).join("")} stroke="#a09eb9" strokeWidth=".6" fill="none" />
+      <path d={steps(11).map((i) => wing.row((i + 1) / 12)).join("")} stroke="#747296" strokeWidth=".6" fill="none" />
+      {([[.24, .24, .56], [.12, .5, .84], [.54, .56, .88], [.82, .32, .66]] as const).map(([u, top, bottom]) => (
+        <g key={u}>
+          <path d={brick.panel(u, u + .1, top, bottom)} fill="#2f9f9c" />
+          <path d={brick.panel(u, u + .1, bottom - .1, bottom)} fill="#f3f4f6" />
+        </g>
+      ))}
+      {([[.09, .5, .86], [.15, .16, .46], [.29, .24, .5], [.36, .56, .84], [.43, .2, .62], [.53, .28, .56], [.62, .5, .78], [.71, .26, .6], [.82, .44, .76], [.91, .3, .6]] as const).map(([u, top, bottom]) => (
+        <g key={u}>
+          <path d={wing.panel(u, u + .035, top, bottom)} fill="#2c8c98" />
+          <path d={wing.panel(u, u + .035, bottom - .1, bottom)} fill="#eceef4" />
+        </g>
+      ))}
+      <path d="M254 138h15l3 6h-15Zm28 1h14l3 5h-14Zm28 0h13l3 5h-13Z" fill="#20233c" />
+
+      {/* Plaza and ginkgos on the lawn. */}
+      <path d="M224 181q4-14 24-19t54-4h59v23Z" fill="#8fc15a" />
+      <path d="M164 160h48v6h-48Z" fill="#d6cfc2" />
+      <path d="M0 171h58v10H0Z" fill="#cfc7ba" />
+      <path d="M216 163v-48m-5 0h10" fill="none" strokeWidth="2" />
+      <Sapling x={282} y={167} scale={.64} leaf="#ffe161" shade="#e4ad2e" />
+      <Sapling x={324} y={171} scale={.85} leaf="#ffc94a" shade="#e9952c" />
+    </>
+  );
+}
+
+// Coordinates mark the base of the trunk on the lawn.
+function Sapling({ x, y, scale, leaf, shade }: {
+  x: number; y: number; scale: number; leaf: string; shade: string;
+}) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`} strokeLinecap="round">
+      <path d="M-1-23Q-9-20-13-26Q-23-27-20-37Q-26-45-19-53Q-21-62-13-66Q-12-76-4-77Q2-86 9-75Q17-74 16-63Q23-58 20-48Q27-40 21-34Q20-23 10-25Q6-20-1-23Z" fill={shade} strokeWidth={1.3 / scale} />
+      <path d="M-18-39Q-24-46-17-52Q-19-62-11-65Q-10-74-3-75Q3-83 8-73Q14-71 10-59Q17-51 10-44Q12-35 3-37Q-4-29-10-35Q-19-33-18-39Z" fill={leaf} stroke="none" />
+      <path d="M0-1v-59m0 25-10-10m10 2 10-11" fill="none" stroke="#58402c" strokeWidth="3" />
     </g>
   );
 }

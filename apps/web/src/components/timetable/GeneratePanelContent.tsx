@@ -1,17 +1,6 @@
-import type {
-  CandidateTimetable,
-  GenerationResult,
-  RuleConfig,
-} from "@better-ttb/generator";
+import type { CandidateTimetable, GenerationResult } from "@better-ttb/generator";
 import type { Course } from "@better-ttb/shared";
-import {
-  Check,
-  ChevronDown,
-  GitBranch,
-  Paintbrush,
-  Wand2,
-  X,
-} from "lucide-react";
+import { Paintbrush, Wand2 } from "lucide-react";
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
@@ -22,23 +11,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { WeekGrid } from "@/components/timetable/WeekGrid";
 import type { BlockedWindow } from "@/components/timetable/WeekGrid";
-import {
-  describeCandidate,
-  scoreTone,
-  type ScoreTone,
-} from "@/lib/candidate-metrics";
-import {
-  buildTermBlocks,
-  courseKey,
-  selectedSectionsFromCandidate,
-  type Term,
-} from "@/lib/timetable";
+import type { Term } from "@/lib/timetable";
 import { unavoidableOverlapNote } from "@/lib/schedule-fit";
 import { TERM_LABELS } from "@/lib/term";
-import { cn } from "@/lib/utils";
 import type { GeneratorSortKey, Plan } from "@/stores/plan";
+import { candidateKey } from "./candidate-insights";
+import { CandidateResults, PreviewActions, findPreviewedOption } from "./candidate-results";
+
+export { candidateKey };
 
 export interface GeneratePanelContentProps {
   /** The active plan and its courses, narrowed to `term`. */
@@ -57,7 +38,11 @@ export interface GeneratePanelContentProps {
   renderLockedChoices: () => React.ReactNode;
   /** The interactive rule editor (kept in the route to reuse its many controls). */
   renderRuleEditor: () => React.ReactNode;
+  /** Chooses which activities to generate, when the parent offers that. */
+  activities?: React.ReactNode;
   onRun: () => void;
+  /** Runs again allowing clashes. Offered only when nothing fits. */
+  onRunFallback?: () => void;
   onToggleBlockout: () => void;
   onPreviewCandidate: (candidate: CandidateTimetable) => void;
   onApplyPreview: () => void;
@@ -65,12 +50,6 @@ export interface GeneratePanelContentProps {
   /** Saves an option as a variation and returns its name. */
   onSaveVariation: (candidate: CandidateTimetable) => string | null;
   onSortChange: (sort: GeneratorSortKey) => void;
-}
-
-export function candidateKey(candidate: CandidateTimetable): string {
-  return candidate.selections
-    .map((selection) => `${selection.courseCode}:${selection.teachMethod}:${selection.sectionName}`)
-    .join("|");
 }
 
 /**
@@ -91,7 +70,9 @@ export function GeneratePanelBody({
   previewKey,
   renderLockedChoices,
   renderRuleEditor,
+  activities,
   onRun,
+  onRunFallback,
   onToggleBlockout,
   onPreviewCandidate,
   onApplyPreview,
@@ -99,322 +80,159 @@ export function GeneratePanelBody({
   onSaveVariation,
   onSortChange,
 }: GeneratePanelContentProps) {
+  const previewed = findPreviewedOption(sortedCandidates, previewKey);
+  const count = result?.candidates.length ?? 0;
+  const allClash =
+    count > 0 && result!.candidates.every((candidate) => (candidate.conflicts?.length ?? 0) > 0);
+
   return (
-    <div className="space-y-8 p-4">
-      <section className="space-y-3">
-        <Button
-          type="button"
-          className="w-full"
-          onClick={onRun}
-          disabled={workerState === "running" || courses.length === 0}
-        >
-          <Wand2 />
-          {workerState === "running"
-            ? "Generating…"
-            : `Generate ${TERM_LABELS[term].toLowerCase()} timetable`}
-        </Button>
-        {renderLockedChoices()}
-        {workerError && <p className="text-sm text-destructive">{workerError}</p>}
-        {result?.infeasible && (
-          <div role="status" className="rounded-md bg-destructive/10 p-3 text-sm">
-            <p className="font-medium">No timetable fits</p>
-            <p className="mt-1 text-muted-foreground">{result.infeasible.reason}</p>
-            {result.infeasible.conflictingCourses && (
-              <p className="mt-1 text-muted-foreground">
-                Check {result.infeasible.conflictingCourses.join(", ")}.
+    <>
+      <p role="status" className="sr-only">
+        {count > 0 && `${count === 1 ? "1 option" : `${count} options`} generated`}
+      </p>
+      <div className="space-y-6 px-4 py-3">
+        {/* Results lead: any edit below clears them, which brings Generate back to the top. */}
+        {result && count > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">
+                {count === 1 ? "1 option" : `${count} options`}
+              </h3>
+              <Select value={sort} onValueChange={(value) => onSortChange(value as GeneratorSortKey)}>
+                <SelectTrigger size="sm" className="w-[150px]" aria-label="Sort options">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="score">Best score</SelectItem>
+                  <SelectItem value="walking">Least walking</SelectItem>
+                  <SelectItem value="earliest-start">Earliest start</SelectItem>
+                  <SelectItem value="days-on-campus">Fewest days</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {allClash && (
+              <p className="text-xs text-muted-foreground">
+                Every option has a clash. Select one to see fixes.
               </p>
             )}
-          </div>
+            {!result.stats.exhaustive && (
+              <p className="text-xs text-muted-foreground">
+                Not every combination was checked. Pick a section or require a rule to narrow the search.
+              </p>
+            )}
+            {result.unavoidableOverlaps && (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                {unavoidableOverlapNote(result.unavoidableOverlaps)}
+              </p>
+            )}
+            <CandidateResults
+              plan={activePlan}
+              courses={courses}
+              term={term}
+              candidates={sortedCandidates}
+              previewKey={previewKey}
+              onPreviewCandidate={onPreviewCandidate}
+            />
+          </section>
         )}
-      </section>
 
-      {result && result.candidates.length > 0 && (
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3
-              className="text-sm font-medium"
-              title={`${result.stats.enumerated.toLocaleString()} combinations checked${result.stats.exhaustive ? "" : ", stopped at the limit"}`}
-            >
-              {result.candidates.length === 1
-                ? "1 option"
-                : `${result.candidates.length} options`}
-            </h3>
-            <Select value={sort} onValueChange={(value) => onSortChange(value as GeneratorSortKey)}>
-              <SelectTrigger size="sm" className="w-[150px]" aria-label="Sort options">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="score">Best score</SelectItem>
-                <SelectItem value="walking">Least walking</SelectItem>
-                <SelectItem value="earliest-start">Earliest start</SelectItem>
-                <SelectItem value="days-on-campus">Fewest days</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {result.unavoidableOverlaps && (
-            <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
-              {unavoidableOverlapNote(result.unavoidableOverlaps)}
+          <Button
+            type="button"
+            className="w-full"
+            onClick={onRun}
+            disabled={workerState === "running" || courses.length === 0}
+          >
+            <Wand2 />
+            {workerState === "running"
+              ? "Generating…"
+              : `Generate ${TERM_LABELS[term].toLowerCase()} timetable`}
+          </Button>
+          {activities}
+          {renderLockedChoices()}
+          {workerError && (
+            <p role="alert" className="text-sm text-destructive">
+              {workerError}
             </p>
           )}
-          <CandidateList
-            plan={activePlan}
-            courses={courses}
-            term={term}
-            candidates={sortedCandidates}
-            previewKey={previewKey}
-            onPreviewCandidate={onPreviewCandidate}
-            onApplyPreview={onApplyPreview}
-            onDiscardPreview={onDiscardPreview}
-            onSaveVariation={onSaveVariation}
-          />
+          {result && count === 0 && (
+            <NothingFits result={result} onRunFallback={onRunFallback} />
+          )}
         </section>
-      )}
 
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">Rules</h3>
-          <Button
-            type="button"
-            variant={blockoutMode ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={blockoutMode}
-            onClick={onToggleBlockout}
-          >
-            <Paintbrush />
-            {blockoutMode ? "Done blocking" : "Block out times"}
-          </Button>
-        </div>
-        {blockoutMode && (
-          <p className="text-xs text-muted-foreground">
-            Click or drag on the grid to block out times. {blockedWindows.length} blocked so far.
-          </p>
-        )}
-        {renderRuleEditor()}
-      </section>
-    </div>
-  );
-}
-
-const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
-  good: "text-emerald-700 dark:text-emerald-400",
-  warn: "text-amber-700 dark:text-amber-400",
-  muted: "text-muted-foreground",
-};
-
-/** Keeps the rules within reach below the options. */
-const INITIAL_OPTIONS = 3;
-
-function CandidateList({
-  plan,
-  courses,
-  term,
-  candidates,
-  previewKey,
-  onPreviewCandidate,
-  onApplyPreview,
-  onDiscardPreview,
-  onSaveVariation,
-}: {
-  plan: Plan;
-  courses: Course[];
-  term: Term;
-  candidates: CandidateTimetable[];
-  previewKey: string | null;
-  onPreviewCandidate: (candidate: CandidateTimetable) => void;
-  onApplyPreview: () => void;
-  onDiscardPreview: () => void;
-  onSaveVariation: (candidate: CandidateTimetable) => string | null;
-}) {
-  const [showAll, setShowAll] = React.useState(false);
-  const coursesByKey = React.useMemo(
-    () => new Map(courses.map((course) => [courseKey(course), course])),
-    [courses],
-  );
-  const visible = showAll ? candidates : candidates.slice(0, INITIAL_OPTIONS);
-
-  return (
-    <div className="flex flex-col gap-3">
-      {visible.map((candidate, index) => (
-        <CandidateCard
-          key={candidateKey(candidate)}
-          plan={plan}
-          coursesByKey={coursesByKey}
-          term={term}
-          candidate={candidate}
-          index={index}
-          selected={previewKey === candidateKey(candidate)}
-          onPreview={() => onPreviewCandidate(candidate)}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">Rules</h3>
+            <Button
+              type="button"
+              variant={blockoutMode ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={blockoutMode}
+              onClick={onToggleBlockout}
+            >
+              <Paintbrush />
+              {blockoutMode ? "Done blocking" : "Block out times"}
+            </Button>
+          </div>
+          {blockoutMode && (
+            <p className="text-xs text-muted-foreground">
+              Click or drag on the grid to block out times. {blockedWindows.length} blocked so far.
+            </p>
+          )}
+          {renderRuleEditor()}
+        </section>
+      </div>
+      {previewed && previewKey && (
+        <PreviewActions
+          number={previewed.index + 1}
+          candidate={previewed.candidate}
           onApply={onApplyPreview}
           onDiscard={onDiscardPreview}
-          onSaveVariation={() => onSaveVariation(candidate)}
+          onSaveVariation={onSaveVariation}
         />
-      ))}
-      {visible.length < candidates.length && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll(true)}>
-          Show {candidates.length - visible.length} more
-        </Button>
       )}
-    </div>
+    </>
   );
 }
 
-function CandidateCard({
-  plan,
-  coursesByKey,
-  term,
-  candidate,
-  index,
-  selected,
-  onPreview,
-  onApply,
-  onDiscard,
-  onSaveVariation,
+/** Running out of search budget proves nothing, so it must not read as impossible. */
+function NothingFits({
+  result: { infeasible, stats },
+  onRunFallback,
 }: {
-  plan: Plan;
-  coursesByKey: Map<string, Course>;
-  term: Term;
-  candidate: CandidateTimetable;
-  index: number;
-  selected: boolean;
-  onPreview: () => void;
-  onApply: () => void;
-  onDiscard: () => void;
-  onSaveVariation: () => string | null;
+  result: GenerationResult;
+  onRunFallback: (() => void) | undefined;
 }) {
-  const [savedAs, setSavedAs] = React.useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = React.useState(false);
-  const { blocks } = React.useMemo(
-    () =>
-      buildTermBlocks(
-        selectedSectionsFromCandidate(plan, coursesByKey, candidate),
-        term,
-        { preview: true },
-      ),
-    [candidate, coursesByKey, plan, term],
+  // With no sections to try, allowing clashes would not help.
+  const canFallBack = onRunFallback && (!stats.exhaustive || stats.enumerated > 0);
+  // The reason usually names the courses already.
+  const courses = (infeasible?.conflictingCourses ?? []).filter(
+    (code) => !infeasible?.reason.includes(code),
   );
-  const facts = React.useMemo(
-    () => describeCandidate(candidate, term, blocks),
-    [blocks, candidate, term],
-  );
-  const tone = scoreTone(candidate.score);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={selected}
-      className={cn(
-        "w-full cursor-pointer rounded-md border p-3 text-left outline-none transition-colors hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        selected && "border-foreground/60 bg-muted/30",
+    <div role="status" className="space-y-1 rounded-md bg-destructive/10 p-3 text-sm">
+      <p className="font-medium">
+        {stats.exhaustive ? "No timetable fits" : "The search stopped before finding a timetable"}
+      </p>
+      <p className="text-muted-foreground">
+        {stats.exhaustive
+          ? (infeasible?.reason ?? "Your courses, picked sections and required rules don't leave a combination that works.")
+          : "One may still exist. Pick a section or two yourself, then generate again."}
+      </p>
+      {courses.length > 0 && (
+        <p className="text-muted-foreground">Start with {courses.join(" and ")}.</p>
       )}
-      onClick={onPreview}
-      onKeyDown={(event) => {
-        // The buttons inside the card handle their own keys.
-        if (
-          event.target === event.currentTarget &&
-          (event.key === "Enter" || event.key === " ")
-        ) {
-          event.preventDefault();
-          onPreview();
-        }
-      }}
-    >
-      <div className="mb-2 flex items-center justify-between gap-2 text-sm">
-        <span className="font-medium">
-          Option {index + 1}
-          {selected && (
-            <span className="font-normal text-muted-foreground"> · previewing</span>
-          )}
-        </span>
-        <span className={cn("font-medium tabular-nums", SCORE_TONE_CLASS[tone])}>
-          <span className="sr-only">Score </span>
-          {Math.round(candidate.score)}
-        </span>
-      </div>
-
-      <WeekGrid blocks={blocks} compact />
-
-      {facts.length > 0 && (
-        <p className="mt-2 text-xs tabular-nums text-muted-foreground">
-          {facts.join(" · ")}
-        </p>
-      )}
-
-      {selected && (
-        <div className="mt-2 flex items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            className="flex-1"
-            onClick={(event) => {
-              event.stopPropagation();
-              onApply();
-            }}
-          >
-            <Check />
-            Apply
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="flex-1"
-            onClick={(event) => {
-              event.stopPropagation();
-              onDiscard();
-            }}
-          >
-            <X />
-            Discard
-          </Button>
-        </div>
-      )}
-      {selected && (
+      {canFallBack && (
         <Button
           type="button"
           size="sm"
-          variant="ghost"
-          className={cn(
-            "mt-1 w-full",
-            savedAs && "text-muted-foreground hover:bg-transparent hover:text-muted-foreground",
-          )}
-          // Not `disabled`, which would drop keyboard focus and fade the message.
-          aria-disabled={savedAs !== null}
-          onClick={(event) => {
-            event.stopPropagation();
-
-            if (!savedAs) {
-              setSavedAs(onSaveVariation());
-            }
-          }}
+          variant="outline"
+          className="mt-2 w-full"
+          onClick={onRunFallback}
         >
-          <GitBranch />
-          <span aria-live="polite">
-            {savedAs ? `Saved as ${savedAs}` : "Save as variation"}
-          </span>
+          Show options with clashes
         </Button>
-      )}
-
-      <button
-        type="button"
-        className="mt-2 flex w-full items-center justify-between rounded-sm px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
-        onClick={(event) => {
-          event.stopPropagation();
-          setDetailsOpen((open) => !open);
-        }}
-        aria-expanded={detailsOpen}
-      >
-        <span>Rule breakdown</span>
-        <ChevronDown
-          className={cn("size-3.5 transition-transform", detailsOpen && "rotate-180")}
-        />
-      </button>
-      {detailsOpen && (
-        <ul className="mt-1 space-y-1 px-1 text-xs text-muted-foreground">
-          {candidate.metrics.map((metric) => (
-            <li key={metric.ruleId}>{metric.detail}</li>
-          ))}
-        </ul>
       )}
     </div>
   );

@@ -29,7 +29,7 @@ export default defineConfig(({ command }) => {
   return {
     define: {
       "import.meta.env.VITE_WORKER_PREVIEW": JSON.stringify(preview),
-      "import.meta.env.VITE_PREVIEW_CATALOG": JSON.stringify(preview ? "/engineering-preview.json" : ""),
+      "import.meta.env.VITE_PREVIEW_CATALOG": JSON.stringify(preview ? "/campus-preview.json.gz" : ""),
     },
     resolve: {
       alias: localCloudflareAlias,

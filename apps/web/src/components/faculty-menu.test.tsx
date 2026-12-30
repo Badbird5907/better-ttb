@@ -11,7 +11,7 @@ function ResultsHeader() {
   return <BrowseFacultyMenu value={scope} onChange={setScope} />;
 }
 
-it("switches the results dropdown both ways without changing the saved faculty", async () => {
+it("switches the filter bar dropdown across campuses without changing the saved faculty", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -22,7 +22,9 @@ it("switches the results dropdown both ways without changing the saved faculty",
 
     for (const [current, next] of [
       ["Arts & Science", "Engineering"],
-      ["Engineering", "Arts & Science"],
+      ["Engineering", "UTM"],
+      ["UTM", "UTSC"],
+      ["UTSC", "Arts & Science"],
     ] as const) {
       expect(trigger.textContent).toContain(current);
       await React.act(() => {

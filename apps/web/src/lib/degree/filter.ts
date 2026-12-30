@@ -22,7 +22,7 @@ export type ProgramTypeFilter = ProgramType | "all";
 
 export interface ProgramSearchEntry {
   program: DegreeProgram;
-  /** Lowercased display name. */
+  /** Lowercased display name, without a leading "Co-op". */
   name: string;
   /** Lowercased codes without spaces: its own, or one per parent for a shared focus. */
   codes: string[];
@@ -60,6 +60,10 @@ const splitWords = (text: string): string[] => splitText(text.replace(/\bco[- ]?
 const tellingWords = (words: readonly string[]): string[] =>
   words.filter((word) => word !== "program" && word !== "in");
 
+export function admissionsSuspended(program: DegreeProgram): boolean {
+  return /administratively\s+suspended/i.test(program.enrolmentRawHtml ?? "");
+}
+
 /** Precomputes the lowercased haystacks. Do this once per catalogue load. */
 export function buildProgramIndex(
   programs: readonly DegreeProgram[],
@@ -68,20 +72,22 @@ export function buildProgramIndex(
     const words = splitWords(program.name);
     const code = program.code ?? "";
     const codes = code ? [code] : focusCodes(program);
-    const nameWords = splitText(program.name);
+    // "Co-op Computer Science" is still found, and listed, as Computer Science.
+    const name = program.name.replace(/^Co-op /, "");
+    const nameWords = splitText(name);
     const initials = nameWords.map((word) => word[0] ?? "").join("");
     // "Electrical Engineering" is a subject, though "engineering" is also its type.
     const typeAt = program.type === "engineering" ? -1 : nameWords.indexOf(program.type);
     return {
       program,
-      name: program.name.toLowerCase(),
+      name: name.toLowerCase(),
       // "SC CEVAN" is also written SCCEVAN.
       codes: codes.map((value) => splitWords(value).join("")).filter(Boolean),
       words: words.includes(program.type) ? words : [...words, program.type],
       initials,
       subjectInitials: typeAt > 0 ? initials.slice(0, typeAt) : initials,
       aliases: PROGRAM_ALIASES[programKey(program.id)] ?? [],
-      sections: program.sections.join(" ").toLowerCase(),
+      sections: splitWords(program.sections.join(" ")).join(" "),
       title: tellingWords(splitWords(program.title)),
     };
   });
@@ -211,7 +217,8 @@ export function filterPrograms(
       left.score - right.score ||
       Number(right.entry.program.type === "engineering") - Number(left.entry.program.type === "engineering") ||
       (searching ? left.entry.words.length - right.entry.words.length : 0) ||
-      left.entry.name.localeCompare(right.entry.name),
+      left.entry.name.localeCompare(right.entry.name) ||
+      left.entry.words.length - right.entry.words.length,
   );
 
   return {

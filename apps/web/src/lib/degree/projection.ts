@@ -2,7 +2,7 @@ import { courseCreditWeight, type DegreeProgram, type EngineeringCategory, type 
 
 import { calendarTables } from "@/lib/degree/engineering-plan";
 import type { RequisiteGraph } from "@/lib/requisites/graph";
-import { getEngineeringElectives } from "@/lib/search";
+import { timetableElectiveTypes } from "@/lib/search";
 import { preferredOffering } from "@/lib/requisites/use-graph";
 
 /**
@@ -26,7 +26,7 @@ export function engineeringCategory(graph: RequisiteGraph | null): EngineeringCa
     if (!offerings?.length) return;
     const tags = offerings.map((course) => {
       if (course.maxCredit !== 0.5 || course.minCredit !== 0.5 || !course.breadths) return;
-      const electives = getEngineeringElectives(course);
+      const electives = timetableElectiveTypes(course);
       if (electives.includes("HSS")) return "HSS";
       if (electives.includes("CS")) return "CS";
     });

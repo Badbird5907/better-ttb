@@ -1,7 +1,25 @@
 import doorsData from "@/data/building-doors.json";
-import buildingsData from "@/data/buildings.json";
+import downtown from "@/data/buildings.json";
+import campuses from "@/data/campus-buildings.json";
 import type { BuildingIndex } from "@/lib/itinerary";
 import type { BuildingDoors } from "@/lib/walk-doors";
+
+// Approximate site centres, not classroom entrances or walking destinations.
+// Keep these out of the campus walking matrices.
+const offCampusSites = [
+  {
+    code: "UTM-SH", name: "Sheridan College (Trafalgar Road)", shortName: "Sheridan",
+    address: "1430 Trafalgar Road, Oakville", lat: 43.469, lng: -79.7,
+    source: "TTB Sheridan College campus, approximate",
+  },
+  {
+    code: "UTSC-ZO", name: "Toronto Zoo", shortName: "Zoo",
+    address: "2000 Meadowvale Road, Toronto", lat: 43.817, lng: -79.185,
+    source: "TTB Toronto Zoo site, approximate",
+  },
+];
+
+export const buildingsData = [...downtown, ...campuses, ...offCampusSites];
 
 interface BuildingRecord {
   code: string;

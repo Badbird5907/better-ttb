@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import type { Course, DivisionalEnrolmentIndicators } from "@better-ttb/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -113,7 +114,7 @@ describe("catalog store", () => {
     await useCatalogStore.getState().refreshCourse(fullYear);
     const expected = { name: "Updated placement", sessions: ["20269", "20271"] };
     expect(useCatalogStore.getState().catalog?.courses[0]).toMatchObject(expected);
-    expect(catalogCache.get("20269")).toMatchObject({
+    expect(catalogCache.get("v2:20269")).toMatchObject({
       body: { courses: [expected, { code: "ECE496Y1" }] },
     });
   });
@@ -155,7 +156,27 @@ describe("catalog store", () => {
     expect(catalog().courses[0]!.sections[0]!.meetingTimes).toHaveLength(1);
   });
 
-  it("skips the supplement when the published snapshot already covers Engineering", async () => {
+  it("adds gzipped campus offerings to an already combined St. George catalog", async () => {
+    vi.stubEnv("VITE_PREVIEW_CATALOG", "/campus-preview.json.gz");
+    const artifact = makeArtifact();
+    const campus = { ...csc108Course, id: "utm", code: "CSC108H5", faculty: { code: "ERIN", name: "UTM" } };
+    stubFetch(async input => {
+      if (String(input).endsWith(".gz")) {
+        return new Response(gzipSync(JSON.stringify({ ...artifact, courses: [campus] })));
+      }
+      if (String(input).includes("/api/catalog/updates")) return Response.json({
+        sessions: artifact.sessions, courses: [], hasMore: false,
+        nextCursor: { updatedAt: artifact.scrapedAt, id: "" },
+      });
+      return Response.json({ ...artifact, courses: [csc108Course,
+        { ...csc108Course, id: "eng", code: "AER210H1", faculty: { code: "APSC", name: "Engineering" } },
+      ] });
+    });
+    await useCatalogStore.getState().loadCatalog(["20269"]);
+    expect(useCatalogStore.getState().catalog?.courses.map(c => c.code)).toEqual(["AER210H1", "CSC108H1", "CSC108H5"]);
+  });
+
+  it("skips the supplement when the published snapshot already covers all campuses", async () => {
     vi.stubEnv("VITE_PREVIEW_CATALOG", "/extra.json");
     const artifact = makeArtifact();
     const engineering = {
@@ -172,7 +193,11 @@ describe("catalog store", () => {
       });
       if (!first) return new Response(null, { status: 304 });
       first = false;
-      return Response.json({ ...artifact, total: 2, courses: [csc108Course, engineering] },
+      return Response.json({ ...artifact, total: 4, courses: [
+        csc108Course, engineering,
+        { ...csc108Course, id: "utm", code: "CSC108H5", faculty: { code: "ERIN", name: "UTM" } },
+        { ...csc108Course, id: "utsc", code: "CSCA08H3", faculty: { code: "SCAR", name: "UTSC" } },
+      ] },
         { headers: { ETag: '"combined"' } });
     });
     await useCatalogStore.getState().loadCatalog(["20269"]);
@@ -236,8 +261,8 @@ describe("catalog store", () => {
         return useCatalogStore.getState().loadCatalog(["20269"]);
       };
       await useCatalogStore.getState().loadCatalog(["20269"]);
-      expect(useCatalogStore.getState().error).toContain("Engineering preview");
-      expect(useCatalogStore.getState().catalog?.courses).toContainEqual(live);
+      expect(useCatalogStore.getState().error).toContain("campus preview");
+      expect(useCatalogStore.getState().catalog?.courses).toEqual([csc108Course]);
 
       await reload();
       expect(preview).toHaveBeenCalledTimes(2);
@@ -294,6 +319,77 @@ describe("catalog store", () => {
     expect(state.divisionalEnrolmentIndicators).toEqual({
       ARTSC: [{ code: "P", name: "Priority enrolment." }],
     });
+  });
+
+  it("ignores unpublished courses cached by a tab running the old client", async () => {
+    const artifact = makeArtifact();
+    const utm = {
+      ...csc108Course,
+      id: "utm",
+      code: "CSC108H5",
+      faculty: { code: "ERIN", name: "UTM" },
+    };
+    const legacy = {
+      key: "20269",
+      etag: '"run-1"',
+      body: { ...artifact, courses: [csc108Course, utm], total: 2 },
+    };
+    const requests: Array<string | null> = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/updates")) {
+        return Response.json({
+          sessions: artifact.sessions,
+          courses: [],
+          hasMore: false,
+          nextCursor: { updatedAt: artifact.scrapedAt, id: "" },
+        });
+      }
+      const etag = new Headers(init?.headers).get("If-None-Match");
+      requests.push(etag);
+      return etag === legacy.etag
+        ? new Response(null, { status: 304 })
+        : Response.json(artifact, { headers: { ETag: legacy.etag } });
+    });
+
+    // The old tab can write again between page loads, even with the same ETag.
+    for (let load = 0; load < 2; load++) {
+      resetStore();
+      catalogCache.set(legacy.key, legacy);
+      await useCatalogStore.getState().loadCatalog(["20269"]);
+      expect(useCatalogStore.getState().catalog?.courses).toEqual([csc108Course]);
+      expect(catalogCache.get(legacy.key)).toBe(legacy);
+    }
+    expect(requests).toEqual([null, legacy.etag]);
+  });
+
+  it("refreshes known offerings but waits for publication to show new ones after an interrupted scrape", async () => {
+    const updated = { ...csc108Course, name: "Updated title" };
+    const utm = { ...updated, id: "utm", code: "CSC108H5", faculty: { code: "ERIN", name: "UTM" } };
+    const utsc = { ...updated, id: "utsc", code: "CSCA08H3", faculty: { code: "SCAR", name: "UTSC" } };
+    const cursor = { updatedAt: "2026-07-10T13:00:00.000Z", id: utm.id };
+    const snapshots = [
+      Response.json(makeArtifact(), { headers: { ETag: '"original"' } }),
+      new Response(null, { status: 304 }),
+      Response.json({ ...makeArtifact(), courses: [updated, utm, utsc], total: 3 },
+        { headers: { ETag: '"published"' } }),
+    ];
+    stubFetch(async input => {
+      if (!String(input).includes("/api/catalog/updates")) return snapshots.shift()!;
+      return Response.json({
+        sessions: ["20269"], courses: snapshots.length === 2 ? [updated, utm] : [],
+        nextCursor: cursor, hasMore: false,
+      });
+    });
+    for (let load = 0; load < 2; load++) {
+      await useCatalogStore.getState().loadCatalog(["20269"]);
+      expect(useCatalogStore.getState()).toMatchObject({
+        catalog: { courses: [updated], total: 1 }, etag: '"original"', deltaCursor: cursor,
+      });
+      resetStore();
+    }
+    await useCatalogStore.getState().loadCatalog(["20269"]);
+    expect(useCatalogStore.getState().catalog?.courses.map(course => course.id))
+      .toEqual([updated.id, utm.id, utsc.id]);
   });
 
   it("merges durable D1 deltas after loading the base catalog", async () => {
@@ -451,7 +547,7 @@ describe("catalog store", () => {
     expect(state.deltaCursor).toEqual(previousCursor);
     expect(state.error).toBe("concurrent delta warning");
     expect(
-      (catalogCache.get("20269") as { deltaCursor?: unknown }).deltaCursor,
+      (catalogCache.get("v2:20269") as { deltaCursor?: unknown }).deltaCursor,
     ).toEqual(previousCursor);
   });
 

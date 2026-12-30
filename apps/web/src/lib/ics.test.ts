@@ -53,6 +53,43 @@ describe("ics generation", () => {
     expect(exportPlan().match(/BEGIN:VEVENT/g)).toHaveLength(1);
   });
 
+  it.each(["ERIN", "SCAR"])("moves %s holiday classes without adding regular classes on make-up days", faculty => {
+    const selected = selectedSection();
+    selected.course.faculty = { code: faculty, name: "" };
+    selected.course.sectionCode = "Y";
+    const time = (sessionCode: string, day: 1 | 2 | 5, hour: number): MeetingTime => ({
+      ...makeMeeting("ONCE_A_WEEK"), sessionCode,
+      start: { day, millisofday: hour * 3_600_000 },
+      end: { day, millisofday: (hour + 1) * 3_600_000 },
+    });
+    selected.section.meetingTimes = [
+      time("20269", 1, 19), time("20269", 2, 10), time("20271", 5, 13), time("20271", 1, 11),
+    ];
+    const output = buildIcsCalendar({ calendarName: "Year", selectedSections: [selected] });
+    const dates = (key: string) => output.split("\r\n")
+      .filter(line => line.startsWith(`${key};TZID=America/Toronto:`)).map(line => line.split(":")[1]);
+    expect(dates("RDATE")).toEqual(["20261208T190000", "20270412T130000"]);
+    expect(dates("EXDATE").sort()).toEqual([
+      "20261012T190000", "20261026T190000", "20261027T100000", "20261208T100000",
+      "20270215T110000", "20270219T130000", "20270326T130000",
+    ]);
+  });
+
+  it("does not move a class that starts after the holiday or a first-only lab", () => {
+    const selected = selectedSection();
+    selected.course.faculty = { code: "SCAR", name: "" };
+    const meeting = selected.section.meetingTimes[0]!;
+    meeting.start.day = meeting.end.day = 1;
+    selected.section.meetingTimes.push({
+      ...meeting,
+      alternateWeeks: { start: "2026-09-14", weeks: null, campus: "UTSC" },
+    });
+    meeting.weeklyStart = "2026-11-02";
+    const ics = buildIcsCalendar({ calendarName: "Fall", selectedSections: [selected] });
+    expect(ics).not.toMatch(/(?:EXDATE|RDATE);/);
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  });
+
   it("exports only the confirmed winter time of a TBA full-year section", () => {
     const selected = selectedSection();
     selected.course.sectionCode = "Y";
@@ -67,6 +104,15 @@ describe("ics generation", () => {
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
     expect(ics).toContain("DTSTART;TZID=America/Toronto:20270115T150000");
     expect(ics).toContain("DTEND;TZID=America/Toronto:20270115T170000");
+  });
+
+  it("omits cancelled sections and explains the omission even if times were removed", () => {
+    const selected = selectedSection();
+    selected.section.cancelInd = "Y";
+    const exportPlan = () => buildIcsCalendar({ calendarName: "Fall", selectedSections: [selected] });
+    expect(exportPlan()).not.toContain("BEGIN:VEVENT");
+    selected.section.meetingTimes = [];
+    expect(exportPlan()).toContain("Omitted cancelled sections");
   });
 
   it("exposes compliant line folding and text escaping helpers", () => {

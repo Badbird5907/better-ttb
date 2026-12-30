@@ -27,7 +27,7 @@ describe("generator worker contract", () => {
     expect(done.id).toBe("request-1");
     expect(done.result.candidates).toHaveLength(1);
     expect(done.result.candidates[0]?.selections).toEqual([
-      { courseCode: "CSC108H1", teachMethod: "LEC", sectionName: "LEC0101" },
+      { courseCode: "CSC108H1", sectionCode: "F", teachMethod: "LEC", sectionName: "LEC0101" },
     ]);
   });
 });

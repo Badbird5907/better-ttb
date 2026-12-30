@@ -12,6 +12,8 @@ export interface EligibilityContext {
     previousYear?: boolean;
   }[];
   faculty?: string | undefined;
+  /** Reported 4.0-scale cumulative GPA. Marks alone cannot establish it. */
+  cumulativeGpa?: number | undefined;
   /** False until the student confirms their completed course list is complete. */
   historyComplete: boolean;
   /** Self-reported permission for a named course, never a credit or a grade. */

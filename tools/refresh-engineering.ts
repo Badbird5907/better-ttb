@@ -1433,6 +1433,12 @@ function toProgram(a: Attributes, tables: Table[], technical: Row[]): DegreeProg
   const electives = type === "engineering" || type === "major"
     ? engineeringElectives(sections)
     : undefined;
+  // Mineral requires the same Year 2 HSS course as Civil. Its four-course
+  // graduation rule omits the course code and lists only three elective slots.
+  if (id === "AELMEBASC" && electives && sections.some(({ clauses }) => clauses.some(({ req, advisory, credits }) =>
+    !advisory && credits === 0.5 && req?.kind === "course" && req.code === "CME259H1"))) {
+    electives.hssCore = "CME259H1";
+  }
   const choices = sections.flatMap((s) => s.clauses).flatMap((c) => c.req ?? []);
   leastSharedFirst({ kind: "allOf", items: choices }, new Map());
   const enrolment = [a.field_admission_requirements, a.field_enrolment_requirements]

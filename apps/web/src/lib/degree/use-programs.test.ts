@@ -142,3 +142,24 @@ it("finds shared focuses by each parent code in current and archived calendars",
     }
   }
 });
+
+it("keeps campus calendars distinct, including co-op programs and uncoded focuses", async () => {
+  vi.stubGlobal("fetch", async (path: string) => new Response(publicFile(path)));
+  const [utm, utsc] = await Promise.all([loadProgramCatalog("utm"), loadProgramCatalog("utsc")]);
+  const programs = [...utm.programs, ...utsc.programs];
+  expect(new Set(programs.map(p => p.id)).size).toBe(programs.length);
+  for (const program of programs) {
+    const site = programCatalogKey(program.id);
+    expect(program.url).toMatch(new RegExp("^https://" + site + "\\.calendar\\.utoronto\\.ca/"));
+    expect(program.completion?.rawHtml).toBeTruthy();
+    expect(program.completion?.sections.length).toBeGreaterThan(0);
+    expect(() => evaluateProgram(program, {}, new Set())).not.toThrow();
+  }
+  const cs = filterPrograms(buildProgramIndex(utsc.programs), "cs major", "major", 20);
+  expect(cs.matches.map(p => p.id)).toEqual(expect.arrayContaining(["SCMAJ1688", "SCMAJ1688C"]));
+  const major = utsc.programs.find(p => p.id === "SCMAJ1688")!;
+  const firstYear = major.completion!.sections.flatMap(s => s.clauses).find(c => c.index === "1")!;
+  expect(firstYear.req).toMatchObject({ kind: "allOf", items: firstYear.courses.map(code => ({ kind: "course", code })) });
+  const mississauga = utm.programs.find(p => p.id === "ERMAJ1688")!;
+  expect(mississauga.completion!.sections.flatMap(s => s.clauses).filter(c => c.courses.includes("CSC108H5"))).toHaveLength(1);
+});

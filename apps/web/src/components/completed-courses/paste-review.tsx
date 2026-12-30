@@ -22,6 +22,19 @@ const QUESTION_LABELS: Readonly<Record<ImportQuestion, string>> = {
   unclear: "Did you pass?",
 };
 
+function confirmLabel(selected: readonly ImportEntry[]): string {
+  const count = selected.length;
+  if (!count) return "Add selected";
+  if (selected.every((entry) => entry.kind === "new")) return `Add ${pluralize(count, "course")}`;
+  if (selected.every((entry) => entry.previousGrade !== undefined)) {
+    return `Replace ${pluralize(count, "grade")}`;
+  }
+  if (selected.every((entry) => entry.kind === "grade" && entry.previousGrade === undefined)) {
+    return `Add ${pluralize(count, "grade")}`;
+  }
+  return `Save ${pluralize(count, "change")}`;
+}
+
 /** What was recognised in pasted or typed text, to check before adding it. */
 export function PasteReview({
   entries,
@@ -36,17 +49,16 @@ export function PasteReview({
   unmatched: readonly string[];
   namesByCode: ReadonlyMap<string, string>;
   isSelected: (entry: ImportEntry) => boolean;
-  onSelectedChange: (code: string, selected: boolean) => void;
+  onSelectedChange: (entry: ImportEntry, selected: boolean) => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const selected = entries.filter(isSelected);
-  const newCount = selected.filter((entry) => entry.kind === "new").length;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex shrink-0 items-center gap-1">
-        <p role="status" className="min-w-0 flex-1 text-sm">
+      <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <p role="status" className="min-w-0 flex-1 basis-16 text-sm">
           Found {pluralize(entries.length, "course")}
         </p>
         <Button
@@ -65,9 +77,7 @@ export function PasteReview({
           disabled={selected.length === 0}
           onClick={onConfirm}
         >
-          {selected.length > 0 && newCount === 0
-            ? `Add ${pluralize(selected.length, "grade")}`
-            : `Add ${pluralize(newCount, "course")}`}
+          {confirmLabel(selected)}
         </Button>
       </div>
 
@@ -92,7 +102,7 @@ export function PasteReview({
                 entry={entry}
                 name={namesByCode.get(entry.code) ?? null}
                 selected={isSelected(entry)}
-                onSelectedChange={(next) => onSelectedChange(entry.code, next)}
+                onSelectedChange={(next) => onSelectedChange(entry, next)}
               />
             </li>
           ))}
@@ -113,10 +123,12 @@ function reviewNotes(
   return [
     unmatched.some((code) => /\*|\d{4}/.test(code)) &&
       "Graduate codes and unspecified transfer credits can't be added, so those credits aren't counted.",
+    entries.some((entry) => entry.previousGrade !== undefined) &&
+      "You passed a course saved with a failing grade. Tick it to replace that grade.",
     asks("credit-only") &&
-      "CR courses count toward credits and breadth, but usually not toward a program. Adding one counts it for all three, so they start unticked.",
+      "CR courses count toward credits and breadth, but usually not toward a program. Adding one counts it for all three.",
     asks("extra") &&
-      "Extra (EXT) courses may count toward a program, but not toward your degree credits. Adding one counts it for both, so they start unticked.",
+      "Extra (EXT) courses may count toward a program, but not toward your degree credits. Adding one counts it for both.",
     asks("unclear") &&
       "Some results are unclear. Tick the courses you passed to add them without a mark.",
     asks("fall-or-failed") &&
@@ -138,11 +150,15 @@ function ReviewRow({
   onSelectedChange: (selected: boolean) => void;
 }) {
   const added = entry.kind === "added";
+  const replacement =
+    entry.previousGrade !== undefined
+      ? `Replace ${entry.previousGrade}% with ${entry.grade}%`
+      : null;
   const detail = added
     ? "Added"
     : [
         entry.question ? QUESTION_LABELS[entry.question] : OUTCOME_LABELS[entry.outcome],
-        entry.grade === null
+        entry.grade === null || replacement
           ? null
           : `${entry.kind === "grade" ? "Add " : ""}${entry.grade}%`,
       ]
@@ -171,6 +187,10 @@ function ReviewRow({
       </span>
       <span className="min-w-0 flex-1">
         <CourseLabel code={entry.code} name={name ?? "Not in the current catalog"} />
+        {/* Under the name: beside it, there's no room left on a narrow panel. */}
+        {replacement && (
+          <span className="block text-xs leading-5 font-medium tabular-nums">{replacement}</span>
+        )}
         {!added && entry.rowText && (
           <span className="block text-xs wrap-anywhere whitespace-pre-line text-muted-foreground">
             {entry.rowText}

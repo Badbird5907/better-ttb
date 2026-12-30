@@ -25,7 +25,7 @@ export function isSectionWaitlisted(section: Section): boolean {
 
 /** A section's meeting times in the order they run through the week. */
 export function sortedMeetingTimes(section: Section): MeetingTime[] {
-  return [...section.meetingTimes].sort(compareMeetingTimes);
+  return section.meetingTimes.filter((meeting) => !meeting.reservedTest).sort(compareMeetingTimes);
 }
 
 /**
@@ -57,7 +57,9 @@ export function sortSectionsByTime(sections: readonly Section[]): Section[] {
 function earliestMeetingTime(section: Section): MeetingTime | undefined {
   return section.meetingTimes.reduce<MeetingTime | undefined>(
     (earliest, meeting) =>
-      !earliest || compareMeetingTimes(meeting, earliest) < 0 ? meeting : earliest,
+      !meeting.reservedTest && (!earliest || compareMeetingTimes(meeting, earliest) < 0)
+        ? meeting
+        : earliest,
     undefined,
   );
 }

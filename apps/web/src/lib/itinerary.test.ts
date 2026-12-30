@@ -5,7 +5,9 @@ import {
   buildDayItinerary,
   classifyTransfer,
   daysWithClasses,
+  describeDay,
   findTightTransferDay,
+  formatTransfer,
   type BuildingIndex,
 } from "./itinerary";
 import { BUILDING_INDEX } from "./buildings";
@@ -72,6 +74,8 @@ describe("buildDayItinerary", () => {
     // ~3.65-min BA->MP walk fits comfortably within it.
     expect(transfer.graceGapMin).toBe(10);
     expect(transfer.severity).toBe("ok");
+    expect(formatTransfer({ ...transfer, walkMin: 8, severity: "warn" }))
+      .toBe("8 min walk, 10 min break (UofT time) · tight");
   });
 
   it("resolves the POL106 TL1013 to MAT224 BF323 transfer as tight", () => {
@@ -120,6 +124,7 @@ describe("buildDayItinerary", () => {
     ]);
     // Unknown-building meeting cannot participate in a transfer.
     expect(itinerary.transfers).toHaveLength(0);
+    expect(daysWithClasses([selections[0]!], BUILDINGS, "fall")).toEqual([3]);
   });
 
   it("skips online meetings with no building code", () => {
@@ -243,3 +248,51 @@ function hhmmToMillis(hhmm: string): number {
   const [hours, minutes] = hhmm.split(":").map(Number);
   return ((hours ?? 0) * 60 + (minutes ?? 0)) * 60_000;
 }
+
+it.each([
+  ["11:00", "12:00", "Campus change, 10 min break (UofT time) · check transit"],
+  ["17:00", "18:00", "Campus change, 6 h break · check transit"],
+  ["10:30", "11:30", "These classes overlap on different campuses"],
+])("warns about a campus change at %s without guessing transit time", (start, end, message) => {
+  const itinerary = buildDayItinerary([
+    section("CSC108H1", "F", "LEC", "LEC0101", meeting(1, "10:00", "11:00", "MN", "100")),
+    section("CSC108H5", "F", "LEC", "LEC0101", meeting(1, start, end, "UTM-MN", "200")),
+  ], BUILDING_INDEX, "fall", 1);
+  expect(itinerary.transfers[0]).toMatchObject({ severity: "warn", walkMin: null });
+  expect(itinerary.totalWalkMinutes).toBe(0);
+  expect(formatTransfer(itinerary.transfers[0]!)).toBe(message);
+  expect(describeDay(itinerary)).toBe("2 stops · campus change");
+});
+
+it.each([false, true])("warns about a nested campus clash without changing the next departure (biweekly %s)", biweekly => {
+  const itinerary = buildDayItinerary([
+    section("ARA210H5", "F", "LEC", "LEC0101", meeting(5, "09:00", "12:00", "UTM-MN", "100")),
+    section("BIOC19H3", "F", "LEC", "LEC01", {
+      ...meeting(5, "10:00", "11:00", "UTSC-BV", "200"),
+      ...(biweekly && { alternateWeeks: { campus: "UTSC", start: "2026-09-14", weeks: null } }),
+    }),
+    section("MAT135H5", "F", "LEC", "LEC0101", meeting(5, "12:00", "13:00", "UTM-DV", "300")),
+  ], BUILDING_INDEX, "fall", 5);
+  expect(itinerary.transfers).toHaveLength(2);
+  expect(formatTransfer(itinerary.transfers[0]!)).toBe("These classes overlap on different campuses");
+  expect(itinerary.transfers[1]).toMatchObject({ from: { courseCode: "ARA210H5" }, gapMin: 0 });
+  expect(itinerary.totalWalkMinutes).toBe(itinerary.transfers[1]!.walkMin);
+});
+
+it("sums up a day without a walking time when there is nowhere to walk", () => {
+  const at = (code: string, start: string, end: string, building: string, alternateWeeks?: MeetingTime["alternateWeeks"]) =>
+    section(code, "F", "LEC", "LEC0101", {
+      ...meeting(1, start, end, building, "100"), ...(alternateWeeks && { alternateWeeks }),
+    });
+  const describe = (...selections: SelectedTimetableSection[]) =>
+    describeDay(buildDayItinerary(selections, BUILDING_INDEX, "fall", 1));
+  const first = at("MAT137Y1", "10:00", "11:00", "BA");
+  expect(describe()).toBe("0 stops");
+  expect(describe(first)).toBe("1 stop");
+  expect(describe(first, at("CSC108H1", "11:00", "12:00", "MP"))).toBe("2 stops · 4 min on foot");
+  expect(describe(
+    first,
+    at("CSC108H1", "11:00", "12:00", "MP", { start: "2026-09-14", weeks: null }),
+    at("CSC108H5", "17:00", "18:00", "UTM-MN"),
+  )).toBe("3 stops · up to 4 min on foot · campus change");
+});

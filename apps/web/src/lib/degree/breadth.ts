@@ -28,11 +28,11 @@ export const BREADTH_TOTAL = 4;
 
 export type BreadthCredits = Record<BreadthCategory, number>;
 export interface BreadthIndex {
-  /** Course code -> its categories. Empty means it has none. */
+  /** Course code -> its categories. Empty means none are listed. */
   listed: ReadonlyMap<string, readonly BreadthCategory[]>;
   /**
-   * Listed courses whose category is only this year's. The one that counts is
-   * the one from the year the course was taken, so the student can change it.
+   * Completed courses whose category may have changed or is missing from
+   * another campus's timetable. The student's answer takes precedence.
    */
   changeable?: ReadonlySet<string>;
   /** Half credits under two categories, though they only count toward one. */
@@ -98,6 +98,16 @@ export function buildBreadthIndex(courses: readonly Course[]): BreadthIndex {
   }
 
   for (const code of [...conflicting, ...eitherOr.keys()]) listed.delete(code);
+
+  // UTM and UTSC can omit Arts & Science tags. Keep a student's saved choice
+  // when none of the offerings lists a category.
+  for (const { code, faculty, maxCredit } of courses) {
+    const campusCourse = faculty?.code === "ERIN" || faculty?.code === "SCAR";
+    if (campusCourse && maxCredit > 0 && listed.get(code)?.length === 0) {
+      changeable.add(code);
+    }
+  }
+
   return { listed, weights, changeable, eitherOr, usual: usualCategories(listed, weights) };
 }
 
@@ -162,9 +172,8 @@ function usualCategories(
 }
 
 /**
- * A course's categories: the listed one, unless it's only this year's and the
- * student gave another. Without one, the student's answer, then the usual one for
- * the subject. `undefined` when there is nothing to go on.
+ * A settled listing wins. For editable courses, a saved answer overrides
+ * the listing. Missing courses can fall back to the subject's usual category.
  */
 export function breadthOf(
   code: string,

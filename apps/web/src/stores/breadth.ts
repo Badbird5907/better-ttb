@@ -14,6 +14,7 @@ interface BreadthStore {
   /**
    * Categories the student set for courses this year's timetable doesn't list or
    * can't settle, such as ones from another campus. 0 means the course has none.
+   * UTM and UTSC answers are kept here too, under `campusAssignmentKey`.
    */
   assignments: BreadthAssignments;
   /** `null` forgets the answer. */

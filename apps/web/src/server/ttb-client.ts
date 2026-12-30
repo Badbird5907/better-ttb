@@ -1,6 +1,7 @@
 import type {
   DivisionalEnrolmentIndicator,
   DivisionalEnrolmentIndicators,
+  SectionCode,
   TtbCourseLookupResponse,
   TtbCourseSearchBody,
   TtbPageableCourse,
@@ -10,7 +11,16 @@ import type {
 
 const TTB_BASE_URL = "https://api.easi.utoronto.ca/ttb";
 export const TTB_PAGE_SIZE = 20;
-export const CATALOG_DIVISIONS = ["ARTSC", "APSC"] as const;
+export const CATALOG_DIVISIONS = ["ARTSC", "APSC", "ERIN", "SCAR"] as const;
+
+// Expect both semesters in an annual catalog. A custom single-session
+// search can legitimately return no courses.
+export function annualCatalogTerms(sessions: string[]): SectionCode[] {
+  const fall = sessions.find(s => /^\d{4}9$/.test(s));
+  const winter = sessions.find(s => /^\d{4}1$/.test(s));
+  if (!fall || !winter) return [];
+  return sessions.includes(`${fall}-${winter}`) ? ["F", "S", "Y"] : ["F", "S"];
+}
 
 export type TtbFetch = (url: string, init: RequestInit) => Promise<Response>;
 

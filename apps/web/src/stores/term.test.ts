@@ -25,6 +25,11 @@ describe("useTermStore", () => {
     vi.useRealTimers();
   });
 
+  it.each(["ERIN", "SCAR"] as const)("restores %s as the home division", async faculty => {
+    (await loadStore()).getState().setFaculty(faculty);
+    expect((await loadStore()).getState().faculty).toBe(faculty);
+  });
+
   it("starts on the term that fits the date", async () => {
     expect((await loadStore()).getState().term).toBe("winter");
   });

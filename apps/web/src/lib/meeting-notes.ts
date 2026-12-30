@@ -1,4 +1,7 @@
-import type { AlternateWeeks, Course, MeetingTime, Note, Section } from "@better-ttb/shared";
+import {
+  addDays, FALL_2026, WINTER_2027,
+  type AlternateWeeks, type Course, type MeetingTime, type Note, type Section,
+} from "@better-ttb/shared";
 
 import { stripHtml } from "@/lib/sanitize";
 import { TERM_DATE_BOUNDS } from "@/lib/term-dates";
@@ -48,15 +51,22 @@ export function sectionNotes(section: Pick<Section, "notes">): Note[] {
 }
 
 /**
- * Marks classes that TTB codes as weekly although the course note says they
- * meet every other week, as the first-year Arts & Science labs do. Notes vary
- * in how much they settle, so `alternateWeeks` keeps what is not stated null.
+ * Interpret recurring classes, test windows and compulsory tutorial/practical
+ * pairs together. Keep what the notes do not settle about the weeks null.
  *
  * The weeks are read again each time. Prepared courses go back into the browser
  * cache, where an older reading of the same note would otherwise live on.
  */
 export function applyAlternateWeekNotes(course: Course): Course {
   const rules = course.notes.flatMap((note) => weekRules(note.content));
+  const utm = course.faculty.code === "ERIN";
+  const utsc = course.faculty.code === "SCAR";
+  const text = utm || utsc ? course.notes.map((note) => stripHtml(note.content)).join(" ") : "";
+  const pairs = requiredPracticals(utm ? text : "");
+  const recommendations = recommendedPairs(utsc ? text : "");
+  const commonTests = utm ? commonTestWindows(course) : null;
+  const takesTurns = /\b(?:TUT and PRA sections are delivered at the same time on|Practicals and Tutorials take place in) alternating weeks\b/i.test(text);
+
   const move = course.notes.find((note) => /make-up class/i.test(note.content));
   const rescheduled = move && stripHtml(move.content).match(
     /session scheduled for [^(]*\(\w+ ([a-z]+) (\d{1,2}), (\d{4})\) will be performed on the make-up class \(\w+ ([a-z]+ \d{1,2}, \d{4})\)/i,
@@ -64,13 +74,44 @@ export function applyAlternateWeekNotes(course: Course): Course {
   let changed = false;
   const sections = course.sections.map((section) => {
     const rule = ruleForSection(section, rules);
+    const tests = utm ? testWindows(section.notes ?? []) : null;
+    // BIO357H5 repeats the practical schedule on the lecture as well.
+    const limitedPractical = utm && section.teachMethod === "PRA" && section.notes?.some(note => {
+      const text = stripHtml(note.content);
+      return /\blabs? (?:will )?(?:take place|meet) (?:only )?(?:in|during) weeks \d+\b/i.test(text) ||
+        /\b\d+\s*[x×]\s*\d+[- ]hour PRA meetings\b/i.test(text);
+    });
+    const { requiredPractical: previous, recommendedPartner: oldPartner, ...publishedSection } = section;
+    const requiredPractical = pairs.get(section.name);
+    const recommendedPartner = recommendations.get(section.name);
+    if (requiredPractical !== previous || recommendedPartner !== oldPartner) changed = true;
+
     const meetingTimes = section.meetingTimes.map((meeting) => {
-      const { alternateWeeks: stored, ...asPublished } = meeting;
-      // A biweekly or manual code is TTB's own statement, so it stands.
-      const weeks =
-        rule && meeting.repetitionTime === "ONCE_A_WEEK"
-          ? alternateWeeks(rule, meeting, course.faculty.code)
-          : null;
+      const { alternateWeeks: stored, weeklyStart: previousStart, reservedTest: held, ...asPublished } = meeting;
+      const placeholder = held || /^(?:UTM-)?ZZ$/.test(meeting.building.buildingCode);
+      const reservedTest = placeholder && tests &&
+        (tests.has(testWindowKey(meeting)) || commonTests?.has(testWindowKey(meeting)));
+
+      let weeks: AlternateWeeks | null = null;
+      const codedBiweekly = meeting.repetitionTime === "FIRST_AND_THIRD_WEEK" ||
+        meeting.repetitionTime === "SECOND_AND_FOURTH_WEEK";
+      const groupStart = utsc ? scarboroughStart(text, section, meeting) : null;
+      if (utsc && codedBiweekly) {
+        // At UTSC the code depends on the weekday, not on the lab group.
+        weeks = { start: groupStart, weeks: null };
+      } else if (rule && meeting.repetitionTime === "ONCE_A_WEEK") {
+        weeks = alternateWeeks(rule, meeting, course.faculty.code);
+      }
+      if (weeks && (utm || utsc)) {
+        weeks.campus = utm ? "UTM" : "UTSC";
+        if (!weeks.start) {
+          const teachingWeek = relativeStart(text, section);
+          if (teachingWeek) weeks.teachingWeek = teachingWeek;
+        }
+        if (takesTurns && (section.teachMethod === "TUT" || section.teachMethod === "PRA")) {
+          weeks.rotation = { offering: course.code + course.sectionCode, method: section.teachMethod };
+        }
+      }
 
       // A Friday holiday changes only the lab that actually met that day.
       // The note names the replacement date but does not confirm its hours.
@@ -85,18 +126,148 @@ export function applyAlternateWeekNotes(course: Course): Course {
         }
       }
 
-      if (JSON.stringify(weeks) === JSON.stringify(stored ?? null)) {
+      let weeklyStart: string | null | undefined;
+      if (!weeks && meeting.repetitionTime === "ONCE_A_WEEK") {
+        if (limitedPractical) weeklyStart = null;
+        else if (utsc) weeklyStart = groupStart ?? commonWeeklyStart(text, section, meeting.sessionCode);
+      }
+      if (weeklyStart === previousStart && Boolean(held) === Boolean(reservedTest) &&
+          JSON.stringify(weeks) === JSON.stringify(stored ?? null)) {
         return meeting;
       }
 
       changed = true;
+      if (reservedTest) return { ...asPublished, reservedTest: true };
+      if (weeklyStart !== undefined) return { ...asPublished, weeklyStart };
       return weeks ? { ...asPublished, alternateWeeks: weeks } : asPublished;
     });
 
-    return { ...section, meetingTimes };
+    return {
+      ...publishedSection, meetingTimes,
+      ...(requiredPractical && { requiredPractical }),
+      ...(recommendedPartner && { recommendedPartner }),
+    };
   });
 
   return changed ? { ...course, sections } : course;
+}
+
+function requiredPracticals(text: string): Map<string, string> {
+  const pairs = new Map<string, string>();
+  const pattern = /\benrol in (TUT\d{4}) must enrol in (PRA\d{4})\b/gi;
+  for (const [, tutorial, practical] of text.matchAll(pattern)) {
+    pairs.set(tutorial!.toUpperCase(), practical!.toUpperCase());
+  }
+  return pairs;
+}
+
+function recommendedPairs(text: string): Map<string, string> {
+  const pairs = new Map<string, string>();
+  const pair = String.raw`PRA\d{4} (?:&|and) TUT\d{4}`;
+  const advice = new RegExp(`\\bshould enroll? in either (${pair}) or (${pair})\\b`, "i").exec(text);
+  for (const named of advice?.slice(1) ?? []) {
+    const [practical, tutorial] = named.toUpperCase().split(/ (?:&|AND) /);
+    pairs.set(practical!, tutorial!);
+    pairs.set(tutorial!, practical!);
+  }
+  return pairs;
+}
+
+const DAYS = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+function testWindowKey(meeting: MeetingTime): string {
+  return [DAYS[meeting.start.day]!.toLowerCase(), meeting.start.millisofday, meeting.end.millisofday].join("/");
+}
+
+/** Some lectures omit the note that reserves the same window for ALL sections. */
+function commonTestWindows(course: Course): Set<string> {
+  const allSections = course.sections.flatMap((section) => section.notes ?? []);
+  return new Set([...testWindows(course.notes), ...testWindows(allSections, true)]);
+}
+
+function testWindows(notes: readonly Note[], commonOnly = false): Set<string> {
+  const windows = new Set<string>();
+  const millis = (h: string, m: string) => (Number(h) * 60 + Number(m)) * 60_000;
+  const pattern = /\b(\w+day) (\d{1,2}):(\d\d) to (\d{1,2}):(\d\d) is reserved for Tests\/Quizzes( for ALL sections)?/gi;
+  for (const note of notes) {
+    for (const [, day, h1, m1, h2, m2, all] of stripHtml(note.content).matchAll(pattern)) {
+      if (commonOnly && !all) continue;
+      windows.add([day!.toLowerCase(), millis(h1!, m1!), millis(h2!, m2!)].join("/"));
+    }
+  }
+  return windows;
+}
+
+/** The parity can qualify several methods ("Odd labs and tutorials"). */
+function scarboroughStart(text: string, section: Section, meeting: MeetingTime): string | null {
+  if (!/^\d+$/.test(section.sectionNumber)) return null;
+  const parity = Number(section.sectionNumber) % 2 ? "odd" : "even";
+  const pattern = new RegExp(
+    `\\b${parity}(?:[- ]numbered)? (${ANY_METHOD}(?:(?: and | & )${ANY_METHOD})*)` +
+      `(?:(?!\\b(?:odd|even)\\b)[^.;]){0,70}?week of (${DATE})`, "gi",
+  );
+  const dates = [...text.matchAll(pattern)]
+    .filter((match) => methodsNamedLast(match[1]!).includes(section.teachMethod))
+    .map((match) => match[2]!);
+  return dates.length === 1 ? weeksInTerm(dates, meeting.sessionCode)[0] ?? null : null;
+}
+
+const WEEKLY_START = new RegExp(
+  `\\b(${METHOD_LIST.source}|practicums?) (?:sessions? |component )?(?:will )?` +
+    `(?:starts?|begins?|beginning) (?:in )?(?:the )?` +
+    `(?:week of (${DATE})|(first|second|third|fourth|\\d+(?:st|nd|rd|th)) week|week (\\d+))\\b`,
+  "i",
+);
+
+/** Only a method-wide start applies to weekly sections without their own group date. */
+function commonWeeklyStart(text: string, section: Section, session: string): string | null | undefined {
+  const starts = new Set<string | null>();
+  for (const clause of text.split(/[.;:•]/)) {
+    if (ADVICE.test(clause) || /\b(?:odd|even|except|only|some|or)\b/i.test(clause)) continue;
+    const match = WEEKLY_START.exec(clause);
+    if (!match) continue;
+    const [, group, date, ordinal, number] = match;
+    const methods = /^practicum/i.test(group!) ? ["PRA"] : methodsNamedLast(group!);
+    if (!methods.includes(section.teachMethod)) continue;
+    if (date) {
+      starts.add(weeksInTerm([date], session)[0] ?? null);
+    } else {
+      starts.add(teachingWeekMonday(session, weekNumber(ordinal ?? number!)));
+    }
+  }
+  if (starts.size > 1) return null;
+  return starts.values().next().value;
+}
+
+// The first four weeks precede the campus-specific breaks. Fall starts on
+// Tuesday, so the Monday of week two is six days after classes begin.
+function teachingWeekMonday(session: string, week: number): string | null {
+  const term = session === FALL_2026 ? "fall" : session === WINTER_2027 ? "winter" : null;
+  if (!term || week < 1 || week > 4) return null;
+  const { start } = TERM_DATE_BOUNDS[term];
+  return addDays(start, 1 - new Date(start).getUTCDay() + 7 * (week - 1));
+}
+
+function weekNumber(ordinal: string): number {
+  const ordinals = ["first", "second", "third", "fourth"];
+  return ordinals.indexOf(ordinal.toLowerCase()) + 1 || Number.parseInt(ordinal, 10);
+}
+
+/** A relative start can prove a shared week without supplying a calendar date. */
+function relativeStart(text: string, section: Section): number | null {
+  const groupRange = String.raw`(PRA|TUT|LEC)(\d{4})(?:\s*[-–]\s*\1?(\d{4}))?`;
+  const pattern = new RegExp(
+    `\\b(?:${groupRange}|(${ANY_METHOD})) (?:sessions? )?(?:start|begin)s? (?:in )?(?:the )?` +
+      `(first|second|third|fourth|\\d+(?:st|nd|rd|th)) week of (?:classes|term)\\b`, "gi",
+  );
+  for (const [, method, low, high, group, ordinal] of text.matchAll(pattern)) {
+    if (low) {
+      if (method!.toUpperCase() !== section.teachMethod ||
+          section.sectionNumber < low || section.sectionNumber > (high ?? low)) continue;
+    } else if (!methodsNamedLast(group!).includes(section.teachMethod)) continue;
+    return weekNumber(ordinal!);
+  }
+  return null;
 }
 
 function weekRules(note: string): WeekRule[] {

@@ -12,6 +12,7 @@ import {
   CompletedCoursesTotal,
 } from "@/components/completed-courses/manager";
 import { formatCredits as formatCompletedCredits, totalCredits, useCreditWeights } from "@/components/completed-courses/utils";
+import { CampusCredits, CampusJumpChip } from "@/components/degree/campus-credits";
 import { BreadthJumpChip, BreadthPanel } from "@/components/degree/breadth-panel";
 import { CoursePathView } from "@/components/degree/course-path-view";
 import { NextCoursesPanel } from "@/components/degree/next-courses";
@@ -22,7 +23,8 @@ import {
 } from "@/components/degree/program-card";
 import { ProgramYearDialog } from "@/components/degree/program-year-dialog";
 import { ProgramPicker } from "@/components/degree/program-picker";
-import { formatCredits } from "@/components/degree/program-meta";
+import { jumpTo } from "@/components/degree/panel";
+import { formatCredits, programKind } from "@/components/degree/program-meta";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +41,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { calendarLabel, CURRENT_CALENDAR, isEngineeringProgram, programCatalogKey, programInYear, programKey, programYear } from "@/lib/degree/calendar";
+import { calendarLabel, CURRENT_CALENDAR, isEngineeringProgram, programCatalogKey, programFaculty, programInYear, programKey, programYear } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalogs } from "@/lib/degree/use-programs";
 import { useRequisiteGraph } from "@/lib/requisites/use-graph";
 import { useActivePlan } from "@/lib/use-active-plan";
@@ -73,7 +75,6 @@ function DegreeRoute() {
 function DegreePlanner({ home }: { home: Faculty }) {
   const setupPending = useSetupPending();
   const [faculty, setView] = React.useState(home);
-  const engineering = faculty === "APSC";
   const posthog = usePostHog();
   const search = Route.useSearch();
 
@@ -89,8 +90,8 @@ function DegreePlanner({ home }: { home: Faculty }) {
 
   const savedIds = useDegreePlanStore((state) => state.selectedPrograms);
   const selectedIds = React.useMemo(
-    () => savedIds.filter((id) => isEngineeringProgram(id) === engineering),
-    [savedIds, engineering],
+    () => savedIds.filter((id) => programFaculty(id) === faculty),
+    [savedIds, faculty],
   );
   const addProgram = useDegreePlanStore((state) => state.addProgram);
 
@@ -137,7 +138,7 @@ function DegreePlanner({ home }: { home: Faculty }) {
   const requestProgram = React.useCallback((program: DegreeProgram) => {
     // Only Arts & Science has past calendars. Programs without a code are
     // archived under their page name, so they have a year to choose too.
-    if (!isEngineeringProgram(program.id)) setPendingProgram(program);
+    if (programFaculty(program.id) === "ARTSC") setPendingProgram(program);
     else showProgram(program.id);
   }, [showProgram]);
 
@@ -154,8 +155,8 @@ function DegreePlanner({ home }: { home: Faculty }) {
     const program = programsById.get(deepLinkParam);
     // A shared program may belong to the other faculty. Browse its planner
     // locally without changing the home faculty selected during setup.
-    if (program && isEngineeringProgram(program.id) !== engineering) {
-      setView(engineering ? "ARTSC" : "APSC");
+    if (program && programFaculty(program.id) !== faculty) {
+      setView(programFaculty(program.id));
       return;
     }
     handled.current = deepLinkParam;
@@ -164,7 +165,7 @@ function DegreePlanner({ home }: { home: Faculty }) {
       else setFocusProgramId(program.id);
     }
     void navigate({ search: {}, replace: true });
-  }, [deepLinkParam, setupPending, loading, navigate, programsById, requestProgram, selectedIds, engineering]);
+  }, [deepLinkParam, setupPending, loading, navigate, programsById, requestProgram, selectedIds, faculty]);
 
   React.useEffect(() => {
     if (!focusProgramId || !selectedIds.includes(focusProgramId) || loading) return;
@@ -206,7 +207,7 @@ function DegreePlanner({ home }: { home: Faculty }) {
 
               {!loading && !hasPrograms && (
                 <EmptyHero
-                  engineering={engineering}
+                  faculty={faculty}
                   selectedIds={selectedIds}
                   onAdd={requestProgram}
                 />
@@ -215,14 +216,14 @@ function DegreePlanner({ home }: { home: Faculty }) {
               {hasPrograms && (
                 <>
                   <SummaryStrip
-                    engineering={engineering}
+                    faculty={faculty}
                     graph={graph}
                     programs={selectedPrograms}
                     selectedIds={selectedIds}
                     onAdd={requestProgram}
                   />
 
-                  {!engineering && (
+                  {faculty === "ARTSC" && (
                     <NextCoursesPanel
                       programs={selectedPrograms}
                       graph={graph}
@@ -242,24 +243,28 @@ function DegreePlanner({ home }: { home: Faculty }) {
                 </>
               )}
 
-              {!engineering && !loading && <BreadthPanel onOpenCourse={openCourse} />}
+              {faculty === "ARTSC" && !loading && <BreadthPanel onOpenCourse={openCourse} />}
+
+              {(faculty === "ERIN" || faculty === "SCAR") && <CampusCredits faculty={faculty} />}
 
               {selectedIds.map((id) => {
                 if (programsById.has(id)) return null;
                 const year = programCatalogKey(id);
                 const state = catalogs.get(year)?.status;
                 if (!state || state === "loading") return null;
+                const key = programKey(id);
+                const calendar = `${faculty === "ARTSC" ? calendarLabel(programYear(id)) : FACULTY_LABELS[faculty]} calendar`;
                 return (
-                  <div key={id} className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  <div key={id} className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <span>
-                      {programKey(id)} is unavailable in the {year === "engineering" ? "Engineering" : calendarLabel(year)} calendar.
+                      {state === "error" ? `Couldn’t load the ${calendar} for ${key}.` : `${key} isn’t in the ${calendar}.`}
                     </span>
                     {state === "error" && (
                       <button type="button" className="underline" onClick={() => void loadProgramCatalog(year).catch(() => {})}>
                         Retry
                       </button>
                     )}
-                    <button type="button" className="underline" onClick={() => removeProgram(id)}>
+                    <button type="button" className="underline" aria-label={`Remove ${key}`} onClick={() => removeProgram(id)}>
                       Remove
                     </button>
                   </div>
@@ -269,7 +274,7 @@ function DegreePlanner({ home }: { home: Faculty }) {
 
             {/* Ordered after the requirements on mobile, sticky beside them on
                 desktop — one instance either way, so no duplicated state. */}
-            <aside className="min-w-0 md:sticky md:top-4">
+            <aside id={COMPLETED_ID} className="min-w-0 scroll-mt-4 md:sticky md:top-4">
               <div className="flex flex-col rounded-lg border bg-card p-3 text-card-foreground shadow-sm md:max-h-[calc(100dvh-5.5rem)]">
                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
                   <h2 className="text-sm font-semibold">Completed courses</h2>
@@ -310,6 +315,8 @@ function DegreePlanner({ home }: { home: Faculty }) {
 // Onboarding
 // ---------------------------------------------------------------------------
 
+const COMPLETED_ID = "completed-courses";
+
 function LoadingHero(): React.ReactElement {
   return (
     <div className="space-y-3 rounded-lg border bg-card p-4 shadow-sm">
@@ -322,35 +329,40 @@ function LoadingHero(): React.ReactElement {
 }
 
 function EmptyHero({
-  engineering,
+  faculty,
   selectedIds,
   onAdd,
 }: {
-  engineering: boolean;
+  faculty: Faculty;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
   return (
     <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-      <h1 className="text-base font-semibold">{engineering ? "Plan your Engineering degree" : "Plan your Arts & Science degree"}</h1>
+      <h1 className="text-base font-semibold">Plan your {FACULTY_LABELS[faculty]} degree</h1>
       <p className="mt-1 mb-3 max-w-prose text-sm text-muted-foreground">
-        {engineering
-          ? "Choose a program and add any majors, minors or certificates. We check required courses against your completed courses. Review electives and other rules in the Engineering Calendar."
-          : "Add the specialists, majors, minors, focuses and certificates you’re working towards. We check each requirement against your completed courses. Anything we can’t verify, you can tick off yourself."}
+        {faculty === "APSC"
+          ? "Add your program and any majors, minors or certificates. We check required courses. Check electives and other rules in the Engineering Calendar."
+          : "Add every program you’re working towards. We check requirements against your completed courses. For anything we can’t check, tick it off yourself."}
       </p>
 
       <ProgramPicker
-        key={String(engineering)}
-        engineering={engineering}
+        key={faculty}
+        faculty={faculty}
         selectedIds={selectedIds}
         onAdd={onAdd}
         listClassName="max-h-80"
       />
 
       <p className="mt-3 text-xs text-muted-foreground">
-        Already have a transcript? Paste it into{" "}
-        <span className="font-medium text-foreground">Completed courses</span> to
-        fill in your progress in one go.
+        Have a transcript?{" "}
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2"
+          onClick={() => jumpTo(COMPLETED_ID, "input")}
+        >
+          Paste it into Completed courses
+        </button>
       </p>
     </div>
   );
@@ -361,13 +373,13 @@ function EmptyHero({
 // ---------------------------------------------------------------------------
 
 function SummaryStrip({
-  engineering,
+  faculty,
   graph,
   programs,
   selectedIds,
   onAdd,
 }: {
-  engineering: boolean;
+  faculty: Faculty;
   graph: ReturnType<typeof useRequisiteGraph>;
   programs: readonly DegreeProgram[];
   selectedIds: readonly string[];
@@ -404,7 +416,7 @@ function SummaryStrip({
         </p>
 
         <AddProgramPopover
-          engineering={engineering}
+          faculty={faculty}
           selectedIds={selectedIds}
           onAdd={onAdd}
         />
@@ -414,21 +426,32 @@ function SummaryStrip({
           combined "earned across all programs" figure would be a lie. */}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {programs.map((program) => (
-          <ProgramJumpChip key={program.id} program={program} graph={graph} />
+          <ProgramJumpChip
+            key={program.id}
+            program={program}
+            graph={graph}
+            sharesName={programs.some((other) => other !== program && other.name === program.name)}
+          />
         ))}
-        {!engineering && <BreadthJumpChip className={JUMP_CHIP_CLASSES} />}
+        {faculty === "ARTSC" && <BreadthJumpChip className={JUMP_CHIP_CLASSES} />}
+        {(faculty === "ERIN" || faculty === "SCAR") && (
+          <CampusJumpChip faculty={faculty} className={JUMP_CHIP_CLASSES} />
+        )}
       </div>
     </div>
   );
 }
 
 const JUMP_CHIP_CLASSES =
-  "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[11px] transition-colors hover:border-ring hover:text-foreground";
+  "inline-flex max-w-full items-center gap-1.5 rounded-xl border border-border px-2 py-0.5 text-left text-[11px] transition-colors hover:border-ring hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-8";
 
 function ProgramJumpChip({
   program,
   graph,
+  sharesName,
 }: {
+  /** UTM and UTSC publish Arts and Science versions of a program under one name. */
+  sharesName: boolean;
   graph: ReturnType<typeof useRequisiteGraph>;
   program: DegreeProgram;
 }): React.ReactElement {
@@ -437,15 +460,14 @@ function ProgramJumpChip({
   return (
     <button
       type="button"
-      onClick={() =>
-        document
-          .getElementById(programCardDomId(program.id))
-          ?.scrollIntoView({ behavior: "smooth", block: "start" })
-      }
+      onClick={() => jumpTo(programCardDomId(program.id))}
       className={JUMP_CHIP_CLASSES}
     >
-      <span className="truncate">{program.name}</span>
-      <span className="font-medium tabular-nums text-muted-foreground">
+      <span className="min-w-0 wrap-anywhere">
+        {program.name}
+        {sharesName && ` · ${programKind(program)}`}
+      </span>
+      <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
         {isEngineeringProgram(program.id)
           ? `${progress.metClauses}/${progress.totalClauses} checked`
           : progress.percent === null
@@ -457,11 +479,11 @@ function ProgramJumpChip({
 }
 
 function AddProgramPopover({
-  engineering,
+  faculty,
   selectedIds,
   onAdd,
 }: {
-  engineering: boolean;
+  faculty: Faculty;
   selectedIds: readonly string[];
   onAdd: (program: DegreeProgram) => void;
 }): React.ReactElement {
@@ -480,7 +502,7 @@ function AddProgramPopover({
         className="w-[min(26rem,calc(100vw-2rem))] p-2"
       >
         <ProgramPicker
-          engineering={engineering}
+          faculty={faculty}
           selectedIds={selectedIds}
           onAdd={(program) => {
             setOpen(false);

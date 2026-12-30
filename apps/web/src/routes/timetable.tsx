@@ -5,6 +5,7 @@ import {
   type RegisterableHotkey,
 } from "@tanstack/react-hotkeys";
 import { usePostHog } from "@posthog/react";
+import { compareConflicts } from "@better-ttb/generator";
 import type {
   CandidateTimetable,
   CourseInput,
@@ -18,7 +19,7 @@ import type {
   Section,
   TeachMethod,
 } from "@better-ttb/shared";
-import { isSectionWaitlisted } from "@better-ttb/shared";
+import { isSectionFull, isSectionWaitlisted } from "@better-ttb/shared";
 import {
   Check,
   ChevronRight,
@@ -33,12 +34,13 @@ import * as React from "react";
 import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { CourseDetailSheet } from "@/components/course/course-detail-sheet";
+import { CohortReview, EngSciCohort } from "@/components/engsci-cohort";
+import { cohortLectures } from "@/lib/engsci-cohort";
 import { ElectiveFinder } from "@/components/timetable/elective-finder";
 import { PlanRequirements } from "@/components/timetable/plan-check";
 import { RuleEditor } from "@/components/timetable/rule-editor";
 import { NoticeList, type Notice } from "@/components/timetable/notice-list";
 import { WeekGrid, walkConnectorTone } from "@/components/timetable/WeekGrid";
-import type { BlockedWindow } from "@/components/timetable/WeekGrid";
 import {
   GeneratePanelBody,
   candidateKey,
@@ -64,19 +66,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer";
-import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import buildings from "@/data/buildings.json";
+import { buildingsData as buildings } from "@/lib/buildings";
 import {
   blockedWindowsFromRules,
   ensureBlockedTimesRule,
@@ -93,7 +88,10 @@ import {
   courseKey,
   detectLinkageViolationSectionKeys,
   findPlanSelectionIssues,
+  fixedSectionsForTerm,
   getActivePlanCourses,
+  hasInterCampusCommute,
+  optionalActivities,
   pinnedKey,
   planForTerm,
   planSelectedFromTimetableSections,
@@ -177,12 +175,23 @@ function TimetableRoute() {
   const updatePlanPrefs = usePlanStore((state) => state.updatePlanPrefs);
   const activePlan = useActivePlan();
   const activePlanId = activePlan.id;
-  const generatorPrefs = activePlan.prefs.generator ?? createDefaultGeneratorPrefs();
-  const engineering = useTermStore((state) => state.faculty === "APSC");
+  const generatorPrefs = React.useMemo(
+    () => activePlan.prefs.generator ?? createDefaultGeneratorPrefs(),
+    [activePlan.prefs.generator],
+  );
   const term = useTermStore((state) => state.term);
   const setTerm = useTermStore((state) => state.setTerm);
   const [panelOpen, setPanelOpen] = React.useState(true);
-  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const mobileTrigger = React.useRef<HTMLButtonElement>(null);
+  const panelHeading = React.useRef<HTMLHeadingElement>(null);
+  const wasMobileOpen = React.useRef(false);
+  React.useEffect(() => {
+    if (mobileOpen) panelHeading.current?.focus();
+    else if (wasMobileOpen.current) mobileTrigger.current?.focus();
+    wasMobileOpen.current = mobileOpen;
+  }, [mobileOpen]);
+  const [omitted, setOmitted] = React.useState<ReadonlySet<string>>(() => new Set());
   const [blockoutMode, setBlockoutMode] = React.useState(false);
   const [selectedCourseKey, setSelectedCourseKey] = React.useState<string | null>(null);
   const [refreshingCourseKey, setRefreshingCourseKey] = React.useState<
@@ -195,32 +204,54 @@ function TimetableRoute() {
   const [workerState, setWorkerState] = React.useState<"idle" | "running" | "done" | "error">("idle");
   const [workerError, setWorkerError] = React.useState<string | null>(null);
   const [generationResult, setGenerationResult] = React.useState<GenerationResult | null>(null);
-  const [previewCandidate, setPreviewCandidate] = React.useState<CandidateTimetable | null>(null);
+  const [fallback, setFallback] = React.useState(false);
+  const [preview, setPreview] = React.useState<{
+    candidate: CandidateTimetable;
+    previous: CandidateTimetable | null;
+  } | null>(null);
+  const previewCandidate = preview?.candidate ?? null;
+  function setPreviewCandidate(candidate: CandidateTimetable | null) {
+    setPreview(current => current?.candidate === candidate ? current :
+      candidate && { candidate, previous: current?.candidate ?? null });
+  }
   const [altTarget, setAltTarget] = React.useState<AltTarget | null>(null);
   const [slotPicker, setSlotPicker] = React.useState<SlotPickerState | null>(null);
   const workerRef = React.useRef<Worker | null>(null);
   useCatalogForPlan(activePlan);
+  const coursesByKey = useCoursesByKey();
 
-  React.useEffect(
-    () => () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-    },
-    [],
-  );
-
-  // Generated options belong to one plan and one term, so switching either
-  // drops them along with any preview or half-finished section switch.
   React.useEffect(() => {
-    workerRef.current?.terminate();
-    workerRef.current = null;
+    setOmitted(new Set());
+  }, [activePlanId, term]);
+
+  // Background refresh replaces the entire catalogue, including unchanged
+  // courses. Only invalidate a search for data that affects this plan. Seats
+  // can update in place unless a section crosses the full/waitlist threshold.
+  const generationInputs = React.useMemo(() => JSON.stringify([
+    generatorPrefs.rules,
+    activePlan.pinned.map(pin => {
+      const course = coursesByKey.get(pinnedKey(pin));
+      return [pin, course?.cancelInd, course?.primaryTeachMethod, course?.notes,
+        course?.sections.map(s => [
+          s.name, s.teachMethod, s.sectionNumber, s.meetingTimes, s.instructors, s.deliveryModes,
+          s.cancelInd, s.openLimitInd, isSectionFull(s), isSectionWaitlisted(s), s.notes,
+          s.linkedMeetingSections, s.requiredPractical, s.recommendedPartner,
+        ])];
+    }),
+  ]), [activePlan.pinned, coursesByKey, generatorPrefs.rules]);
+
+  React.useEffect(() => {
     setWorkerState("idle");
     setWorkerError(null);
     setGenerationResult(null);
-    setPreviewCandidate(null);
+    setPreview(null);
     setAltTarget(null);
     setSlotPicker(null);
-  }, [activePlanId, term]);
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, [activePlanId, generationInputs, omitted, term]);
 
   React.useEffect(() => {
     if (previewCandidate) {
@@ -272,7 +303,6 @@ function TimetableRoute() {
     { ignoreInputs: true },
   );
 
-  const coursesByKey = useCoursesByKey();
   const graph = useRequisiteGraph(catalog?.courses);
   const termPlan = React.useMemo(
     () => planForTerm(activePlan, term),
@@ -282,6 +312,13 @@ function TimetableRoute() {
     () => getActivePlanCourses(termPlan, coursesByKey),
     [coursesByKey, termPlan],
   );
+  const activityChoices = termPlan.pinned.flatMap(pin => {
+    const course = coursesByKey.get(pinnedKey(pin));
+    return course ? optionalActivities(course, pin).map(method => ({
+      id: pinnedKey(pin) + ":" + method,
+      label: course.code + " " + method,
+    })) : [];
+  });
   const visibleSelections = React.useMemo(() => {
     const planned = selectedSectionsFromPlan(activePlan, coursesByKey);
 
@@ -298,6 +335,20 @@ function TimetableRoute() {
       ...selectedSectionsFromCandidate(termPlan, coursesByKey, previewCandidate),
     ];
   }, [activePlan, coursesByKey, previewCandidate, term, termPlan]);
+  const changedSections = React.useMemo(() => {
+    if (!preview?.previous) return undefined;
+    const previous = new Set(selectedSectionsFromCandidate(termPlan, coursesByKey, preview.previous)
+      .map(section => section.key));
+    return new Set(visibleSelections
+      .filter(s => courseAppliesToTerm(s.course.sectionCode, term) && !previous.has(s.key))
+      .map(s => s.key));
+  }, [coursesByKey, preview, term, termPlan, visibleSelections]);
+  const previewCohort = previewCandidate && (
+    <CohortReview lectures={cohortLectures(termPlan.pinned, coursesByKey).map(pin => ({
+      ...pin,
+      chosen: { LEC: visibleSelections.find(s => s.courseKey === pinnedKey(pin) && s.teachMethod === "LEC")?.section.name ?? null },
+    }))} />
+  );
   const disallowedSectionKeys = React.useMemo(
     () =>
       detectLinkageViolationSectionKeys(
@@ -390,7 +441,7 @@ function TimetableRoute() {
   );
   const sortedCandidates = React.useMemo(
     () => sortCandidates(generationResult?.candidates ?? [], generatorPrefs.sort, term),
-    [generationResult?.candidates, generatorPrefs.sort],
+    [generationResult?.candidates, generatorPrefs.sort, term],
   );
   const previewKey = previewCandidate ? candidateKey(previewCandidate) : null;
 
@@ -432,10 +483,10 @@ function TimetableRoute() {
 
   function toggleBlockoutMode() {
     if (!blockoutMode) {
-      setRules(ensureBlockedTimesRule(generatorPrefs.rules));
-      // Enabling paint mode from inside the mobile drawer would hide the grid;
-      // close the drawer so the user can immediately paint on the main grid.
-      setDrawerOpen(false);
+      if (!generatorPrefs.rules.some(rule => rule.kind === "blocked-times")) {
+        setRules(ensureBlockedTimesRule(generatorPrefs.rules));
+      }
+      setMobileOpen(false);
     }
 
     setBlockoutMode((current) => !current);
@@ -445,8 +496,12 @@ function TimetableRoute() {
     setRules(toggleBlockedCell(generatorPrefs.rules, day, startMillis, endMillis));
   }
 
-  function runGenerator() {
-    const courses = buildGeneratorCourseInputs(activePlan, coursesByKey, term);
+  function runGenerator(allowConflicts = false) {
+    const courses = buildGeneratorCourseInputs(activePlan, coursesByKey, term, omitted);
+    setBlockoutMode(false);
+    setFallback(allowConflicts);
+    setGenerationResult(null);
+    setPreviewCandidate(null);
 
     const started = performance.now();
     const context = { course_count: courses.length, term, rule_count: generatorPrefs.rules.length };
@@ -459,9 +514,12 @@ function TimetableRoute() {
       workerRef.current = null;
     }
 
+    if (missingSelectionCount || courses.length !== termPlan.pinned.length) {
+      fail("missing_sections", "Check missing courses and sections in Build before generating.");
+      return;
+    }
     if (courses.length === 0) {
       fail("no_courses", `Pin a ${TERM_LABELS[term].toLowerCase()} course before generating.`);
-      setGenerationResult(null);
       return;
     }
 
@@ -474,6 +532,9 @@ function TimetableRoute() {
       id: createRequestId(),
       courses,
       config: {
+        term,
+        allowConflicts,
+        fixedSections: fixedSectionsForTerm(activePlan, coursesByKey, term),
         rules: generatorPrefs.rules,
         maxResults: 12,
         maxCombinations: 500_000,
@@ -495,8 +556,6 @@ function TimetableRoute() {
     workerRef.current = worker;
     setWorkerState("running");
     setWorkerError(null);
-    setGenerationResult(null);
-    setPreviewCandidate(null);
 
     function workerFailed() {
       if (workerRef.current === worker) fail("worker", "The timetable generator stopped unexpectedly.");
@@ -521,6 +580,7 @@ function TimetableRoute() {
           result_count: event.data.result.candidates.length,
         });
         setGenerationResult(event.data.result);
+        setPreviewCandidate(sortCandidates(event.data.result.candidates, generatorPrefs.sort, term)[0] ?? null);
         setWorkerState("done");
         worker.terminate();
         workerRef.current = null;
@@ -549,6 +609,7 @@ function TimetableRoute() {
     // One store update (one localStorage write) instead of one per selection,
     // so other tabs receive a single storage event rather than a burst.
     chooseMany(applyCandidateSelections(termPlan, coursesByKey, previewCandidate));
+    setMobileOpen(false);
     setPreviewCandidate(null);
   }
 
@@ -650,12 +711,19 @@ function TimetableRoute() {
     const walkByName = new Map<string, WalkFromPreviousBlock | null>();
 
     for (const option of options) {
+      const meeting = activeMeetingsForTerm(option, term).find(
+        (time) =>
+          time.start.day === block.day &&
+          time.start.millisofday === block.startMillis &&
+          time.end.millisofday === block.endMillis,
+      );
       walkByName.set(
         option.name,
         walkFromPreviousBlock(
           enrolledBlocks,
           block,
-          buildingCodeForSlot(option, block, term),
+          meeting?.building.buildingCode ?? "",
+          meeting?.alternateWeeks,
         ),
       );
     }
@@ -742,12 +810,20 @@ function TimetableRoute() {
     const hasDisallowed = (entry: Term) =>
       termData[entry].blocks.some((block) => block.disallowed);
 
+    if (hasInterCampusCommute(termData[term].blocks)) {
+      list.push({ key: "commute", text: "You have classes on different campuses on the same day. Check transit times, since walking times leave out that trip." });
+    }
+
     if (catalogError) {
       list.push({ key: "catalog", text: "Couldn't check for course updates, so seats and times may be out of date." });
     }
 
     if (status === "empty") {
       list.push({ key: "empty", text: "Course data isn't available for this plan yet." });
+    }
+
+    for (const pair of termData[term].possibleConflicts) {
+      list.push({ key: `possible-${pair}`, text: `${pair} may overlap. Check the dates in the course syllabi.` });
     }
 
     if (hasConflict(term)) {
@@ -815,7 +891,7 @@ function TimetableRoute() {
         <AppHeader />
 
         <div
-          className="grid min-h-0 flex-1 grid-cols-1 pb-16 md:pb-0 lg:grid-cols-[var(--tt-cols)]"
+          className="grid min-h-0 flex-1 grid-cols-1 pb-16 md:pb-0 md:grid-cols-[var(--tt-cols)]"
           style={
             {
               "--tt-cols": panelOpen
@@ -824,11 +900,11 @@ function TimetableRoute() {
             } as React.CSSProperties
           }
         >
-          <section className="min-h-0 overflow-y-auto p-4">
+          <section className={cn("min-h-0 overflow-y-auto p-4", mobileOpen && "hidden md:block")}>
             <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="mr-auto text-lg font-semibold">{TERM_LABELS[term]} timetable</h1>
-                {engineering && !previewCandidate && !altTarget && <ElectiveFinder />}
+                {!previewCandidate && !altTarget && <ElectiveFinder />}
                 <UndoRedoButtons
                   previewing={Boolean(previewCandidate)}
                   canUndo={hasUndoStep}
@@ -838,6 +914,7 @@ function TimetableRoute() {
                 />
               </div>
 
+              {previewCohort ?? (!altTarget && <EngSciCohort />)}
               <NoticeList notices={notices} />
               {graph && activePlan.pinned.length > 0 && (
                 <PlanRequirements
@@ -849,13 +926,14 @@ function TimetableRoute() {
               )}
               {previewCandidate && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
-                  <p className="text-sm">
-                    <span className="font-medium">Previewing an option.</span>{" "}
-                    <span className="text-muted-foreground">
-                      Your plan hasn&apos;t changed yet.
-                    </span>
-                  </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <p className="text-sm">
+                      <span className="font-medium">Previewing an option.</span>{" "}
+                      <span className="text-muted-foreground">Not in your plan yet.</span>
+                    </p>
+                    {!!changedSections?.size && <ChangedSectionLegend />}
+                  </div>
+                  <div className={cn("flex items-center gap-2", panelOpen && "md:hidden")}>
                     <Button type="button" size="sm" onClick={applyPreview}>
                       <Check />
                       Apply
@@ -901,6 +979,7 @@ function TimetableRoute() {
 
               <WeekGrid
                 blocks={visibleGridBlocks}
+                changedSectionKeys={changedSections}
                 blockedWindows={blockedWindows}
                 blockoutEnabled={blockoutMode}
                 highlightSectionKey={highlightedSectionKey}
@@ -908,76 +987,41 @@ function TimetableRoute() {
                 onPaintCell={paintBlockedCell}
                 onBlockClick={handleBlockClick}
               />
-              <GridActionLegend />
+              {!previewCandidate && <GridActionLegend />}
 
               <UnscheduledList unscheduled={termData[term].unscheduled} />
             </div>
           </section>
 
-          {panelOpen ? (
-            <GeneratePanel
-              className="hidden md:flex"
-              activePlan={termPlan}
-              courses={termCourses}
-              term={term}
-              rules={generatorPrefs.rules}
-              blockedWindows={blockedWindows}
-              blockoutMode={blockoutMode}
-              workerState={workerState}
-              workerError={workerError}
-              result={generationResult}
-              sort={generatorPrefs.sort}
-              sortedCandidates={sortedCandidates}
-              previewKey={previewKey}
-              onClose={() => setPanelOpen(false)}
-              onReset={() => resetTermChoices(term)}
-              onRun={runGenerator}
-              onRulesChange={setRules}
-              onToggleBlockout={toggleBlockoutMode}
-              onPreviewCandidate={setPreviewCandidate}
-              onApplyPreview={applyPreview}
-              onDiscardPreview={() => setPreviewCandidate(null)}
-              onSaveVariation={saveVariation}
-              onSortChange={setSort}
-            />
-          ) : (
-            <aside className="hidden items-start justify-center border-l bg-background p-2 md:flex">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setPanelOpen(true)}
-                  >
-                    <Wand2 />
-                    <span className="sr-only">Open generator</span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Open generator</TooltipContent>
-              </Tooltip>
-            </aside>
-          )}
-        </div>
-
-        <Button
-          type="button"
-          className="fixed right-4 bottom-20 z-40 shadow-lg md:hidden"
-          onClick={() => setDrawerOpen(true)}
-        >
-          <Wand2 />
-          Generate
-        </Button>
-
-        <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
-          <DrawerContent className="h-[85vh] md:hidden">
-            <DrawerHeader className="border-b text-left">
-              <DrawerTitle>Generate</DrawerTitle>
-              <DrawerDescription className="sr-only">
-                Generate a timetable and set its rules
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto">
+          <aside className={cn(
+            "min-h-0 min-w-0 flex-col border-l bg-background",
+            mobileOpen ? "flex" : "hidden",
+            panelOpen ? "md:flex" : "md:hidden",
+          )}>
+            <div className="flex items-center justify-between px-4 py-2">
+              <h2 ref={panelHeading} tabIndex={-1} className="text-sm font-semibold">Generate</h2>
+              <Button type="button" variant="ghost" size="sm" className="md:hidden" onClick={() => setMobileOpen(false)}>
+                {previewCandidate ? "View full week" : "Back to timetable"}
+              </Button>
+              <Button type="button" variant="ghost" size="icon-sm" className="hidden md:inline-flex" onClick={() => setPanelOpen(false)}>
+                <ChevronRight />
+                <span className="sr-only">Collapse generator</span>
+              </Button>
+            </div>
+            {mobileOpen && previewCandidate && (
+              <div className="mx-3 max-h-[36dvh] shrink-0 overflow-y-auto md:hidden">
+                {previewCohort}
+                {!!changedSections?.size && <ChangedSectionLegend />}
+                <WeekGrid
+                  compact
+                  labelled
+                  blocks={visibleGridBlocks}
+                  blockedWindows={blockedWindows}
+                  changedSectionKeys={changedSections}
+                />
+              </div>
+            )}
+            <div className="min-h-0 flex-1 scroll-pb-20 overflow-y-auto">
               <GeneratePanelBody
                 activePlan={termPlan}
                 courses={termCourses}
@@ -1001,7 +1045,33 @@ function TimetableRoute() {
                 renderRuleEditor={() => (
                   <RuleEditor rules={generatorPrefs.rules} onRulesChange={setRules} />
                 )}
-                onRun={runGenerator}
+                activities={activityChoices.length > 0 && (
+                  <fieldset className="grid gap-1 text-sm">
+                    <legend className="font-medium">Include optional activities</legend>
+                    <div className="flex flex-wrap gap-x-4">
+                      {activityChoices.map(({ id, label }) => (
+                        <label key={id} className="flex min-h-10 items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={!omitted.has(id)}
+                            onChange={event => {
+                              const next = new Set(omitted);
+                              if (event.currentTarget.checked) next.delete(id);
+                              else next.add(id);
+                              setOmitted(next);
+                            }}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Check with your department before skipping one.
+                    </p>
+                  </fieldset>
+                )}
+                onRun={() => runGenerator()}
+                {...(!fallback && { onRunFallback: () => runGenerator(true) })}
                 onToggleBlockout={toggleBlockoutMode}
                 onPreviewCandidate={setPreviewCandidate}
                 onApplyPreview={applyPreview}
@@ -1010,8 +1080,33 @@ function TimetableRoute() {
                 onSortChange={setSort}
               />
             </div>
-          </DrawerContent>
-        </Drawer>
+          </aside>
+          {!panelOpen && (
+            <aside className="hidden items-start justify-center border-l bg-background p-2 md:flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon-sm" onClick={() => setPanelOpen(true)}>
+                    <Wand2 />
+                    <span className="sr-only">Open generator</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Open generator</TooltipContent>
+              </Tooltip>
+            </aside>
+          )}
+        </div>
+
+        {!mobileOpen && (
+          <Button
+            ref={mobileTrigger}
+            type="button"
+            className="fixed right-4 bottom-20 z-40 shadow-lg md:hidden"
+            onClick={() => setMobileOpen(true)}
+          >
+            <Wand2 />
+            {sortedCandidates.length ? "Options" : "Generate"}
+          </Button>
+        )}
 
         <CourseDetailSheet
           course={selectedCourse}
@@ -1063,97 +1158,16 @@ function TimetableRoute() {
   );
 }
 
-function GeneratePanel({
-  className,
-  activePlan,
-  courses,
-  term,
-  rules,
-  blockedWindows,
-  blockoutMode,
-  workerState,
-  workerError,
-  result,
-  sort,
-  sortedCandidates,
-  previewKey,
-  onClose,
-  onReset,
-  onRun,
-  onRulesChange,
-  onToggleBlockout,
-  onPreviewCandidate,
-  onApplyPreview,
-  onDiscardPreview,
-  onSaveVariation,
-  onSortChange,
-}: {
-  className?: string;
-  activePlan: Plan;
-  courses: Course[];
-  term: Term;
-  rules: RuleConfig[];
-  blockedWindows: BlockedWindow[];
-  blockoutMode: boolean;
-  workerState: "idle" | "running" | "done" | "error";
-  workerError: string | null;
-  result: GenerationResult | null;
-  sort: GeneratorSortKey;
-  sortedCandidates: CandidateTimetable[];
-  previewKey: string | null;
-  onClose: () => void;
-  onReset: () => void;
-  onRun: () => void;
-  onRulesChange: (rules: RuleConfig[]) => void;
-  onToggleBlockout: () => void;
-  onPreviewCandidate: (candidate: CandidateTimetable) => void;
-  onApplyPreview: () => void;
-  onDiscardPreview: () => void;
-  onSaveVariation: (candidate: CandidateTimetable) => string | null;
-  onSortChange: (sort: GeneratorSortKey) => void;
-}) {
+/** Explains the dashed outline the grid gives sections that just changed. */
+function ChangedSectionLegend() {
   return (
-    <aside className={cn("min-h-0 flex-col overflow-y-auto border-l bg-background", className)}>
-      <div className="sticky top-0 z-10 flex items-center justify-between bg-background py-3 pr-3 pl-4">
-        <h2 className="text-sm font-semibold">Generate</h2>
-        <Button type="button" variant="ghost" size="icon-sm" onClick={onClose}>
-          <ChevronRight />
-          <span className="sr-only">Collapse generator</span>
-        </Button>
-      </div>
-
-      <GeneratePanelBody
-        activePlan={activePlan}
-        courses={courses}
-        term={term}
-        blockedWindows={blockedWindows}
-        blockoutMode={blockoutMode}
-        workerState={workerState}
-        workerError={workerError}
-        result={result}
-        sort={sort}
-        sortedCandidates={sortedCandidates}
-        previewKey={previewKey}
-        renderLockedChoices={() => (
-          <LockedChoicesHint
-            activePlan={activePlan}
-            courses={courses}
-            term={term}
-            onReset={onReset}
-          />
-        )}
-        renderRuleEditor={() => (
-          <RuleEditor rules={rules} onRulesChange={onRulesChange} />
-        )}
-        onRun={onRun}
-        onToggleBlockout={onToggleBlockout}
-        onPreviewCandidate={onPreviewCandidate}
-        onApplyPreview={onApplyPreview}
-        onDiscardPreview={onDiscardPreview}
-        onSaveVariation={onSaveVariation}
-        onSortChange={onSortChange}
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className="size-3 rounded-sm border-2 border-dashed border-muted-foreground"
       />
-    </aside>
+      Changed since the last preview
+    </p>
   );
 }
 
@@ -1495,23 +1509,14 @@ function describeLinkageImpact(
     planSelectedSections,
   );
 
-  if (impact.clears.length === 0) {
-    return null;
+  const notes = impact.clears.map((method) => {
+    const pick = impact.autoPicks.find((entry) => entry.teachMethod === method);
+    return pick ? `switches ${method} to ${pick.sectionName}` : `clears ${chosen[method] ?? method}`;
+  });
+  if (impact.conflict) {
+    notes.push(`Conflicts with ${impact.conflict.courseCode} ${impact.conflict.section.name}`);
   }
-
-  return impact.clears
-    .map((clearedTeachMethod) => {
-      const autoPick = impact.autoPicks.find(
-        (entry) => entry.teachMethod === clearedTeachMethod,
-      );
-
-      if (autoPick) {
-        return `switches ${clearedTeachMethod} to ${autoPick.sectionName}`;
-      }
-
-      return `clears ${chosen[clearedTeachMethod] ?? clearedTeachMethod}`;
-    })
-    .join(" · ");
+  return notes.join(" · ") || null;
 }
 
 function formatInstructors(section: Section): string {
@@ -1520,21 +1525,6 @@ function formatInstructors(section: Section): string {
     .filter(Boolean);
 
   return names.length > 0 ? names.join(", ") : "Instructor TBA";
-}
-
-function buildingCodeForSlot(
-  section: Section,
-  block: TimetableBlock,
-  term: Term,
-): string {
-  return (
-    activeMeetingsForTerm(section, term).find(
-      (meeting) =>
-        meeting.start.day === block.day &&
-        meeting.start.millisofday === block.startMillis &&
-        meeting.end.millisofday === block.endMillis,
-    )?.building.buildingCode.trim() ?? ""
-  );
 }
 
 function compareWalkOptions(
@@ -1565,7 +1555,10 @@ function sortCandidates(
   sort: GeneratorSortKey,
   term: Term,
 ): CandidateTimetable[] {
+  if (sort === "score") return [...candidates];
   return [...candidates].sort((left, right) => {
+    const conflictRank = compareConflicts(left, right);
+    if (conflictRank) return conflictRank;
     switch (sort) {
       case "walking":
         return (
@@ -1583,8 +1576,6 @@ function sortCandidates(
           left.extras.daysOnCampus[term].length - right.extras.daysOnCampus[term].length ||
           right.score - left.score
         );
-      case "score":
-        return right.score - left.score;
     }
   });
 }

@@ -46,6 +46,12 @@ export interface AlternateWeeks {
   start: string | null;
   /** Monday of every week it meets, or null when the note leaves that open. */
   weeks: string[] | null;
+  /** UTM and UTSC notes can settle the relationship without naming the weeks. */
+  campus?: "UTM" | "UTSC";
+  /** A teaching week numbered within the campus and term, without a reliable date. */
+  teachingWeek?: number;
+  /** Two activities in the same offering take turns, in an unknown order. */
+  rotation?: { offering: string; method: string };
   /** The note moved one meeting to this date without specifying its time. */
   makeUpDate?: string;
 }
@@ -57,7 +63,11 @@ export interface MeetingTime {
   sessionCode: string;
   repetition?: string;
   repetitionTime: RepetitionTime;
-  /** Set by the app when a class coded as weekly really meets in alternate weeks. */
+  /** An occasional test window with no published dates. */
+  reservedTest?: boolean;
+  /** First Monday for a weekly class. Null if the note rules out a reliable weekly series. */
+  weeklyStart?: string | null;
+  /** Overrides the feed when its week code is missing or unreliable. */
   alternateWeeks?: AlternateWeeks;
   [key: string]: unknown;
 }
@@ -123,6 +133,10 @@ export interface Section {
   notes: Note[];
   enrolmentControls: EnrolmentControl[];
   linkedMeetingSections: LinkedMeetingSection[] | null;
+  /** An explicit "TUT… must enrol in PRA…" in the course note. */
+  requiredPractical?: string;
+  /** A suggested tutorial or practical in the course note, never a link. */
+  recommendedPartner?: string;
   [key: string]: unknown;
 }
 
@@ -138,6 +152,8 @@ export interface CourseInfo {
   corequisitesText: string | null;
   exclusionsText: string | null;
   recommendedPreparation: string | null;
+  /** HTML. UTM and UTSC state enrolment rules here, such as who may take it. */
+  note?: string | null;
   levelOfInstruction: string;
   breadthRequirements: string[];
   distributionRequirements: string[];

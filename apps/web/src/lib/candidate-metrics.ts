@@ -1,8 +1,6 @@
-import type { CandidateTimetable } from "@better-ttb/generator";
-
 import { courseAppliesToTerm, type Term, type TimetableBlock } from "@/lib/timetable";
 import type { Plan } from "@/stores/plan";
-import { millisofdayToHHMM } from "@better-ttb/shared";
+import { millisofdayToHHMM, visitWalks } from "@better-ttb/shared";
 
 export type ScoreTone = "good" | "warn" | "muted";
 
@@ -24,23 +22,15 @@ export function scoreTone(score: number): ScoreTone {
 
 /** The longest wait between two classes on the same day, in minutes. */
 export function longestGapMinutes(
-  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis">[],
+  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "alternateWeeks">[],
 ): number {
-  const ordered = [...blocks].sort(
-    (left, right) => left.day - right.day || left.startMillis - right.startMillis,
-  );
   let longest = 0;
-  let day: number | null = null;
-  let dayEnd = 0;
-
-  for (const block of ordered) {
-    if (block.day === day) {
-      longest = Math.max(longest, block.startMillis - dayEnd);
-      dayEnd = Math.max(dayEnd, block.endMillis);
-    } else {
-      day = block.day;
-      dayEnd = block.endMillis;
-    }
+  for (const day of new Set(blocks.map(block => block.day))) {
+    const stops = blocks.filter(block => block.day === day).sort((a, b) => a.startMillis - b.startMillis);
+    visitWalks(stops, block => block.alternateWeeks, (from, to) => {
+      longest = Math.max(longest, to.startMillis - from.endMillis);
+      return 0;
+    }, block => block.endMillis);
   }
 
   return Math.round(longest / 60_000);
@@ -58,22 +48,6 @@ export function formatMinutes(value: number): string {
   return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
 }
 
-/**
- * Count of waitlisted sections reported by an avoid-waitlist metric. Detail
- * strings look like `3 waitlisted sections`. Returns 0 when the rule is absent.
- */
-export function waitlistedCount(candidate: CandidateTimetable): number {
-  for (const metric of candidate.metrics) {
-    const match = /^(\d+) waitlisted/.exec(metric.detail);
-
-    if (match) {
-      return Number(match[1]);
-    }
-  }
-
-  return 0;
-}
-
 /** "6 fall, 4 winter courses". Full-year courses count in both. */
 export function describeCourseCount(plan: Pick<Plan, "pinned">): string {
   const count = (term: Term) =>
@@ -86,7 +60,7 @@ export function describeCourseCount(plan: Pick<Plan, "pinned">): string {
 
 /** The figures under a plan's timetable, from its classes in one term. */
 export function describeBlocks(
-  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "conflict">[],
+  blocks: readonly Pick<TimetableBlock, "day" | "startMillis" | "endMillis" | "alternateWeeks" | "conflict">[],
 ): string[] {
   if (blocks.length === 0) {
     return ["no classes scheduled"];
@@ -100,27 +74,5 @@ export function describeBlocks(
     `earliest start ${millisofdayToHHMM(Math.min(...blocks.map((block) => block.startMillis)))}`,
     gap > 0 && `longest gap ${formatMinutes(gap)}`,
     blocks.some((block) => block.conflict) && "classes overlap",
-  ].filter((part) => part !== false);
-}
-
-/**
- * The figures under each generated option, for the term on screen. A full-year
- * course also meets in the other term, which must not count here.
- */
-export function describeCandidate(
-  candidate: CandidateTimetable,
-  term: Term,
-  blocks: readonly TimetableBlock[],
-): string[] {
-  const days = candidate.extras.daysOnCampus[term].length;
-  const walk = candidate.extras.walkMinutesByTerm[term];
-  const gap = longestGapMinutes(blocks);
-  const waitlisted = waitlistedCount(candidate);
-
-  return [
-    days > 0 && `${days} ${days === 1 ? "day" : "days"} on campus`,
-    walk >= 0.5 && `${formatMinutes(walk)} walking`,
-    gap > 0 && `longest gap ${formatMinutes(gap)}`,
-    waitlisted > 0 && `${waitlisted} waitlisted`,
   ].filter((part) => part !== false);
 }

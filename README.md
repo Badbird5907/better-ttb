@@ -1,6 +1,6 @@
 # better-ttb
 
-[Better TTB](https://ttb.evanyu.dev) helps Arts & Science and Engineering students at U of T St. George plan their timetables and track degree requirements.
+[Better TTB](https://ttb.evanyu.dev) helps U of T students at the St. George, Mississauga and Scarborough campuses plan their timetables and track degree requirements.
 
 Import an ACORN timetable or start from scratch. Generate conflict-free schedules, check walking times between classes, and share a read-only link or export your plan as JSON or iCalendar.
 
@@ -64,7 +64,7 @@ Guests and anyone using a different address from their verified account receive 
 
 ## Degree program calendars
 
-Run `pnpm programs:refresh` for Arts & Science or `pnpm programs:engineering` for Engineering. To rebuild an Arts & Science archive, install Poppler and run `node tools/extract-program-archives.mjs 2025-26_ARTSCI_Calendar.pdf` with the matching [calendar PDF](https://artsci.calendar.utoronto.ca/archived-calendars).
+Run `pnpm programs:refresh` for Arts & Science, `pnpm programs:engineering` for Engineering, or `pnpm programs:campuses` for UTM and UTSC. To rebuild an Arts & Science archive, install Poppler and run `node tools/extract-program-archives.mjs 2025-26_ARTSCI_Calendar.pdf` with the matching [calendar PDF](https://artsci.calendar.utoronto.ca/archived-calendars).
 
 Manual checks are saved by row, so `programs:refresh` compares the new catalogue with the committed `programs.json` and keeps each check on its requirement. A reworded requirement needs checking again.
 

@@ -7,14 +7,18 @@ import type {
   TeachMethod,
 } from "@better-ttb/shared";
 import { describe, expect, it } from "vitest";
+import { generate } from "@better-ttb/generator";
 
 import type { PinnedCourse, Plan } from "@/stores/plan";
 
 import {
+  applyCandidateSelections,
   buildGeneratorCourseInputs,
   buildTermBlocks,
   detectLinkageViolationSectionKeys,
   findPlanSelectionIssues,
+  fixedSectionsForTerm,
+  optionalActivities,
   planForTerm,
   sectionConflictsWithPlan,
   selectedSectionKey,
@@ -295,11 +299,58 @@ describe("buildGeneratorCourseInputs", () => {
     ).toEqual(["S", "Y"]);
   });
 
-  it("keeps full-year sections clear of the other term's choices", () => {
+  it("applies the exact offering even when section names repeat in both terms", () => {
     const { plan, coursesByKey } = setUp(null);
-    const [, year] = buildGeneratorCourseInputs(plan, coursesByKey, "winter");
+    const winter = coursesByKey.get("CSC108H1:S")!;
+    const result = generate([{ course: winter }], { rules: [], term: "winter" });
+    expect(applyCandidateSelections(plan, coursesByKey, result.candidates[0]!)).toEqual([
+      { courseCode: "CSC108H1", sectionCode: "S", teachMethod: "LEC", sectionName: "LEC0101" },
+    ]);
+  });
 
-    expect(year?.excludedSections).toEqual(["LEC0101"]);
+  it("only omits explicitly optional activities, never locks, linked or required sections", () => {
+    const { plan, coursesByKey } = setUp(null);
+    const course = coursesByKey.get("CSC108H1:S")!;
+    const pin = plan.pinned[1]!;
+    const tutorial = section("TUT", "TUT0101");
+    course.primaryTeachMethod = "LEC";
+    course.sections.push(tutorial, section("PRA", "PRA0101"));
+    const skip = new Set(["CSC108H1:S:TUT", "CSC108H1:S:PRA", "CSC108H1:S:LEC"]);
+    const methods = () => buildGeneratorCourseInputs(plan, coursesByKey, "winter", skip)[0]!
+      .course.sections.map(s => s.teachMethod);
+    expect(methods()).toEqual(["LEC", "TUT", "PRA"]);
+    course.notes = [{ name: "Course Note", type: "COURSE", content: "Optional weekly tutorials are offered." }];
+    expect(methods()).toEqual(["LEC", "PRA"]);
+    expect(course.sections).toHaveLength(3);
+    pin.chosen.TUT = tutorial.name;
+    expect(methods()).toEqual(["LEC", "TUT", "PRA"]);
+    pin.chosen.TUT = null;
+    course.sections[0]!.linkedMeetingSections = [linkedRef("TUT", "0101")];
+    expect(optionalActivities(course, pin)).toEqual([]);
+    course.sections[0]!.linkedMeetingSections = null;
+    tutorial.requiredPractical = "PRA0101";
+    expect(optionalActivities(course, pin)).toEqual([]);
+    delete tutorial.requiredPractical;
+    course.notes[0]!.content = "Optional synchronous components. Tutorials are optional only for repeat students.";
+    expect(optionalActivities(course, pin)).toEqual([]);
+  });
+
+  function generateWinter(yearChoice: string | null, allowConflicts = false) {
+    const { plan, coursesByKey } = setUp(yearChoice);
+    return generate(buildGeneratorCourseInputs(plan, coursesByKey, "winter"), {
+      rules: [], term: "winter", allowConflicts,
+      fixedSections: fixedSectionsForTerm(plan, coursesByKey, "winter"),
+    });
+  }
+
+  it("keeps full-year choices clear of the other term, including locked sections", () => {
+    const result = generateWinter(null);
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0]!.selections.map(s => s.sectionName)).toEqual(["LEC0101", "LEC0201"]);
+    expect(generateWinter("LEC0101").candidates).toHaveLength(0);
+    const fallback = generateWinter("LEC0101", true).candidates[0]!;
+    expect(fallback.conflicts?.[0]).toMatchObject({ term: "fall" });
+    expect(fallback.selections.map(s => s.sectionCode)).toEqual(["S", "Y"]);
   });
 
   it("keeps full-year sections that only meet on the other weeks", () => {
@@ -312,9 +363,10 @@ describe("buildGeneratorCourseInputs", () => {
     repeat("CSC108H1:F", "FIRST_AND_THIRD_WEEK");
     repeat("MAT137Y1:Y", "SECOND_AND_FOURTH_WEEK");
 
-    const [, year] = buildGeneratorCourseInputs(plan, coursesByKey, "winter");
-
-    expect(year?.excludedSections).toBeUndefined();
+    const result = generate(buildGeneratorCourseInputs(plan, coursesByKey, "winter"), {
+      rules: [], term: "winter", fixedSections: fixedSectionsForTerm(plan, coursesByKey, "winter"),
+    });
+    expect(result.candidates).toHaveLength(2);
   });
 
   it("never excludes a full-year section the user picked", () => {

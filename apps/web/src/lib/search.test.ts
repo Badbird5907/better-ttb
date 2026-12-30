@@ -21,6 +21,7 @@ import {
   getCourseDeliveryModes,
   getCourseLevel,
   getEngineeringElectives,
+  timetableElectiveTypes,
   getSearchFaculty,
   hasActiveFilters,
   hasAvailableSpace,
@@ -294,6 +295,13 @@ describe("faculty and schedule filters", () => {
     };
     expect(getEngineeringElectives(course)).toEqual(["CS", "HSS"]);
     expect(getCourseBreadthCodes(course)).toEqual(["BR=5"]);
+  });
+
+  it("makes Faculty listings discoverable without inventing a timetable designation", () => {
+    const course = { ...csc108Course, code: "ECO101H1", breadths: [] };
+    expect(getEngineeringElectives(course)).toContain("CS");
+    expect(timetableElectiveTypes(course)).toEqual([]);
+    expect(getEngineeringElectives({ ...course, maxCredit: 0 })).toEqual([]);
   });
 
   it("ignores time conflicts when disabled or no sections are selected", () => {

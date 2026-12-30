@@ -29,12 +29,17 @@ describe("stripHtml", () => {
   });
 });
 
-it("resolves only local course paths on the selected calendar", () => {
+it("resolves only known course and policy paths on the selected calendar", () => {
   const html = '<a href="/course/ece244h1">ECE244</a>';
   expect(sanitizeHtml(html)).toBe("<a>ECE244</a>");
-  for (const calendar of ["artsci", "engineering"] as const) {
+  for (const calendar of ["artsci", "engineering", "utm", "utsc"] as const) {
     expect(sanitizeHtml(html, calendar)).toContain(`https://${calendar}.calendar.utoronto.ca/course/ece244h1`);
-    for (const path of ["//example.com", "/course/../admin", "/course/%2F", "/other"]) {
+    for (const path of ["/co-operative-programs", "/degree-requirements"]) {
+      const policy = `<a href="${path}">Policy</a>`;
+      expect(sanitizeHtml(policy, calendar)).toContain(`href="https://${calendar}.calendar.utoronto.ca${path}"`);
+      expect(sanitizeHtml(policy)).toBe("<a>Policy</a>");
+    }
+    for (const path of ["//example.com", "/course/../admin", "/course/%2F", "/other", "/degree-requirements/../admin", "/&#47;example.com"]) {
       expect(sanitizeHtml(`<a href="${path}">x</a>`, calendar)).toBe("<a>x</a>");
     }
   }

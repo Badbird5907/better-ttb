@@ -140,6 +140,13 @@ describe("Engineering Complementary Studies and HSS totals", () => {
       expect(result.clauses[key]).toMatchObject({ earnedCredits: 0.5, status: "unknown" });
   });
 
+  it("counts Mineral's CME259H1 as HSS once, leaving its three elective slots for other courses", () => {
+    const result = plan("AELMEBASC", ["CME259H1", "PHL275H1", "ECO101H1", "HPS100H1"]);
+    expect(result.earnedCredits).toBe(2);
+    expect(result.clauses["8.0"]!.evidence?.text).toContain("2 CS/HSS credits, including 1.5 HSS");
+    for (const key of ["5.5", "8.2"]) expect(result.clauses[key]!.matchedCourses).not.toContain("CME259H1");
+  });
+
   it("keeps the Year 2 Engineering Science core out of the major's Year 3 and 4 slots", () => {
     const timetable = buildRequisiteGraph([...offerings, offering("ESC203H1", ["CS", "HSS"])]);
     const result = plan("AEESCBASEL", ["ESC203H1", "ECO101H1"], [], timetable);

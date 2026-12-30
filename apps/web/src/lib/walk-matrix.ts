@@ -1,5 +1,6 @@
 import { walkSecondsKey, type WalkSecondsMap } from "@better-ttb/shared";
 
+import campusWalks from "@/data/campus-walks.json";
 import matrixData from "@/data/walk-matrix.json";
 
 /**
@@ -55,7 +56,12 @@ export function walkSecondsLookup(
 }
 
 /** Shared lookup over the vendored matrix. */
-export const lookupWalkSeconds = walkSecondsLookup(WALK_MATRIX);
+const downtownSeconds = walkSecondsLookup(WALK_MATRIX);
+const campusSeconds: Record<string, Record<string, number>> = campusWalks;
+
+export function lookupWalkSeconds(from: string, to: string): number | null {
+  return campusSeconds[from.trim().toUpperCase()]?.[to.trim().toUpperCase()] ?? downtownSeconds(from, to);
+}
 
 /**
  * Flattens the matrix into a {@link WalkSecondsMap} of `"FROM|TO" -> seconds`,

@@ -9,10 +9,11 @@ import { AppHeader } from "@/components/app-header";
 import { MobileNav } from "@/components/app-nav";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BUILDING_INDEX } from "@/lib/buildings";
-import { formatMinutes } from "@/lib/candidate-metrics";
 import {
   buildDayItinerary,
   daysWithClasses,
+  describeDay,
+  formatTransfer,
   type DayItinerary,
   type ItineraryTransfer,
 } from "@/lib/itinerary";
@@ -136,9 +137,9 @@ function MapRoute() {
 
       <div className="border-b px-4 py-2">
         <Tabs value={String(day)} onValueChange={(value) => setDay(Number(value) as DayNumber)}>
-          <TabsList>
+          <TabsList className="max-w-full">
             {dayOptions.map((option) => (
-              <TabsTrigger key={option} value={String(option)}>
+              <TabsTrigger key={option} value={String(option)} className="px-1 sm:px-2">
                 {formatDay(option)}
               </TabsTrigger>
             ))}
@@ -200,7 +201,7 @@ function MapCanvas({
     <React.Suspense fallback={<div className="h-full w-full bg-background" />}>
       <div className="relative isolate h-full w-full bg-background">
         <CampusMap itinerary={itinerary} hoveredTransferIndex={hoveredTransferIndex} />
-        {itinerary.markers.length === 0 && (
+        {itinerary.markers.length === 0 && itinerary.unknownLocations.length === 0 && (
           <div className="pointer-events-none absolute inset-0 z-[500] flex items-center justify-center">
             <div className="rounded-md border bg-background/95 px-4 py-3 text-center text-sm text-muted-foreground shadow-sm">
               No in-person classes on this day
@@ -225,10 +226,7 @@ function WalkPanel({
     <aside className="min-h-0 overflow-y-auto border-t bg-background md:border-t-0 md:border-l">
       <div className="sticky top-0 z-10 bg-background px-4 pt-5 pb-2">
         <h2 className="text-sm font-semibold">{formatDay(itinerary.day)} walks</h2>
-        <p className="text-xs text-muted-foreground">
-          {itinerary.markers.length} {itinerary.markers.length === 1 ? "stop" : "stops"} ·{" "}
-          {Math.round(itinerary.totalWalkMinutes)} min on foot
-        </p>
+        <p className="text-xs text-muted-foreground">{describeDay(itinerary)}</p>
       </div>
 
       {itinerary.transfers.length === 0 ? (
@@ -312,15 +310,7 @@ function TransferRow({
         )}
       >
         {(tight || warn) && <TriangleAlert className="size-3.5" aria-hidden="true" />}
-        {transfer.gapMin < 0
-          ? "These classes overlap"
-          : `${Math.round(transfer.walkMin)} min walk, ${
-              Math.round(transfer.gapMin) === 0
-                ? // Back-to-back listed times still leave the 10-min UofT grace window.
-                  `${formatMinutes(transfer.graceGapMin)} break (UofT time)`
-                : `${formatMinutes(transfer.gapMin)} break`
-            }${tight ? " · won't make it" : ""}`}
-        {warn && " · tight"}
+        {formatTransfer(transfer)}
       </p>
     </div>
   );

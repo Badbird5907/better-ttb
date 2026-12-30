@@ -2,6 +2,7 @@ export * from "./catalog-api";
 export { parseEngineeringTables } from "./engineering-tables";
 export * from "./linkage";
 export * from "./locations";
+export * from "./meeting-dates";
 export * from "./programs";
 export * from "./rmp";
 export * from "./sections";

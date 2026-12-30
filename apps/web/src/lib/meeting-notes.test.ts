@@ -258,9 +258,10 @@ describe("classes that meet in alternate weeks only according to the course note
     expect(meetingsConflict(only(BIO130, "PRA2000"), only(sameSlot, "PRA0301"))).toBe(true);
   });
 
-  it("keeps both week groups as separate options", () => {
+  it("keeps both week groups selectable within the same visible layout", () => {
     const { candidates } = generate([{ course: BIO130, locked: { LEC: "LEC0101" } }], { rules: [] });
-    expect(candidates.map((candidate) => candidate.selections[1]?.sectionName).sort()).toEqual([
+    const choices = candidates.flatMap((option) => [option, ...option.variants ?? []]);
+    expect(choices.map((candidate) => candidate.selections[1]?.sectionName).sort()).toEqual([
       "PRA0301",
       "PRA0302",
       "PRA2000",
@@ -380,7 +381,7 @@ describe("classes that meet in alternate weeks only according to the course note
     expect(applyAlternateWeekNotes(source)).toBe(source);
   });
 
-  it("keeps TTB's own biweekly code and distrusts dates left over from another year", () => {
+  it("treats UTSC's code as biweekly and distrusts dates left over from another year", () => {
     const note =
       "Tutorials for this course are offered every other week, starting the week of January 22nd.";
     const coded = course(
@@ -390,7 +391,9 @@ describe("classes that meet in alternate weeks only according to the course note
       note,
       "SCAR",
     );
-    expect(applyAlternateWeekNotes(coded)).toBe(coded);
+    expect(only(applyAlternateWeekNotes(coded), "TUT0001").alternateWeeks).toMatchObject({
+      start: null, weeks: null,
+    });
 
     // January 22, 2027 is a Friday, so it cannot be the Monday of a week.
     const weekly = course("ANTA01H3", "S", [section("TUT0001", [meeting(3, 9, 10, WINTER_2027)])], note);

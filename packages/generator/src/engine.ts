@@ -1,13 +1,15 @@
-import type { Course, Section, TeachMethod } from "@better-ttb/shared";
-import { selectionSatisfiesLinkage } from "@better-ttb/shared";
+import type { Course, DayNumber, Section, TeachMethod } from "@better-ttb/shared";
+import { selectionSatisfiesLinkage, weekPhase } from "@better-ttb/shared";
 
-import { meetingsConflict } from "./conflicts";
+import { conflictsBetweenSections, meetingsConflict, possibleConflicts } from "./conflicts";
 import {
   buildEvaluationContext,
   evaluateRules,
   scoreMetrics,
   violatesHardRules,
 } from "./rules";
+import { groupSections, possibleWalkDays, type Choice, type Step } from "./layouts";
+import { compareCandidates, createShortlist, tradeoffs, type Layout } from "./shortlist";
 import type {
   CandidateTimetable,
   CourseInput,
@@ -16,29 +18,20 @@ import type {
   RuleMetric,
   SelectedSection,
   Selection,
+  Term,
+  TimetableConflict,
 } from "./types";
-import {
-  activeMeetings,
-  isCancelled,
-  sectionDeliveryModes,
-  sectionInstructorText,
-  termsForSectionCode,
-} from "./time";
+import { activeMeetings, isCancelled } from "./time";
 
 interface CoursePlan {
   inputIndex: number;
   courseCode: string;
-  sectionCode: CourseInput["course"]["sectionCode"];
-  choices: CourseChoice[];
-  /** Clashes inside every choice, because the official timetable leaves no other. */
-  clashes: number;
+  steps: Step[];
+  /** Activity pairs from a minimum-clash official selection. */
+  unavoidablePairs: string[];
 }
 
-interface CourseChoice {
-  key: string;
-  selectedSections: SelectedSection[];
-}
-
+const MAX_VARIANTS = 64;
 const DEFAULT_MAX_RESULTS = 20;
 const DEFAULT_MAX_COMBINATIONS = 500_000;
 const TEACH_METHOD_ORDER = new Map<string, number>([
@@ -56,226 +49,326 @@ export function generate(
     config.maxCombinations,
     DEFAULT_MAX_COMBINATIONS,
   );
-  const plans = courses.map((courseInput, index) => buildCoursePlan(courseInput, index));
-  const stats = {
-    enumerated: 0,
-    pruned: 0,
-    feasible: 0,
-    exhaustive: true,
-  };
-  const impossiblePlan = plans.find((plan) => plan.choices.length === 0);
-
-  if (impossiblePlan) {
+  const walkDays = possibleWalkDays(courses);
+  const plans = courses.map((course, index) => buildCoursePlan(course, index, config, walkDays));
+  const stats = { enumerated: 0, pruned: 0, feasible: 0, exhaustive: true };
+  const impossible = plans.find(plan => !plan.steps.length);
+  if (impossible) {
     return {
-      candidates: [],
-      stats,
+      candidates: [], stats,
       infeasible: {
-        reason: `No selectable sections for ${impossiblePlan.courseCode}. Check locks, exclusions, closed or cancelled sections, or sections that must be taken together (linked sections).`,
-        conflictingCourses: [impossiblePlan.courseCode],
+        reason: `No selectable sections for ${impossible.courseCode}. Check locks, exclusions, closed or cancelled sections.`,
+        conflictingCourses: [impossible.courseCode],
       },
     };
   }
 
-  const orderedPlans = [...plans].sort(
-    (first, second) =>
-      first.choices.length - second.choices.length || first.inputIndex - second.inputIndex,
-  );
-  // Source of truth for kept candidates, keyed by schedule fingerprint so that
-  // sections differing only in name (e.g. TUT0101 vs TUT0102 with identical
-  // meetings) collapse into a single candidate. `stats.feasible` still counts
-  // every feasible combination — dedupe only affects the kept list.
-  const candidatesByFingerprint = new Map<string, CandidateTimetable>();
-  let stoppedForBudget = false;
-
-  const pushCandidate = (candidate: CandidateTimetable, fingerprint: string) => {
-    const existing = candidatesByFingerprint.get(fingerprint);
-
-    // Keep the strictly higher-scoring candidate; ties keep the existing/first.
-    if (existing && compareCandidates(candidate, existing) >= 0) {
-      return;
+  // Determining unavoidable official clashes can itself be combinatorial.
+  // Give that proof a separate bounded allowance, shared across all courses.
+  const proof = { remaining: maxCombinations };
+  for (const plan of plans) {
+    if (plan.steps.length < 2) continue;
+    const minimum = minimumClashes(courses[plan.inputIndex]!.course, proof);
+    if (minimum === null) {
+      return { candidates: [], stats: { ...stats, enumerated: maxCombinations, exhaustive: false } };
     }
-
-    candidatesByFingerprint.set(fingerprint, candidate);
-  };
-
-  const dfs = (depth: number, selectedSections: SelectedSection[]) => {
-    if (stoppedForBudget) {
-      return;
-    }
-
-    if (depth === orderedPlans.length) {
-      const context = buildEvaluationContext(selectedSections, config.buildings, config.walkSeconds);
-
-      if (violatesHardRules(config.rules, context, { partial: false })) {
-        stats.pruned += 1;
-        return;
-      }
-
-      const metrics = evaluateRules(config.rules, context);
-      const candidate = makeCandidate(selectedSections, metrics, scoreMetrics(config.rules, metrics), context.extras);
-      stats.feasible += 1;
-      pushCandidate(candidate, scheduleFingerprint(selectedSections));
-      return;
-    }
-
-    const plan = orderedPlans[depth];
-    if (!plan) {
-      return;
-    }
-
-    for (const choice of plan.choices) {
-      if (stats.enumerated >= maxCombinations) {
-        stats.exhaustive = false;
-        stoppedForBudget = true;
-        return;
-      }
-
-      stats.enumerated += 1;
-
-      if (hasConflictBetweenSelections(selectedSections, choice.selectedSections)) {
-        stats.pruned += 1;
-        continue;
-      }
-
-      const nextSelectedSections = [...selectedSections, ...choice.selectedSections];
-      const context = buildEvaluationContext(nextSelectedSections, config.buildings, config.walkSeconds);
-
-      if (violatesHardRules(config.rules, context, { partial: true })) {
-        stats.pruned += 1;
-        continue;
-      }
-
-      dfs(depth + 1, nextSelectedSections);
-    }
-  };
-
-  dfs(0, []);
-
-  const candidates = [...candidatesByFingerprint.values()]
-    .sort(compareCandidates)
-    .slice(0, maxResults);
-
-  const result: GenerationResult = {
-    candidates,
-    stats,
-  };
-  const overlapping = plans.filter((plan) => plan.clashes > 0).map((plan) => plan.courseCode);
-
-  if (overlapping.length > 0) {
-    result.unavoidableOverlaps = overlapping;
+    plan.unavoidablePairs = minimum;
   }
 
-  if (candidates.length === 0) {
-    const pairwiseHint = findPairwiseInfeasible(plans, config);
+  const size = (plan: CoursePlan) => plan.steps.reduce((n, step) => n * step.groups.length, 1);
+  const steps = [...plans].sort((a, b) => size(a) - size(b) || a.inputIndex - b.inputIndex)
+    .flatMap(plan => plan.steps);
+  const shortlist = createShortlist(maxResults);
+  const hasHardRules = config.rules.some(rule => rule.mode === "hard");
+  const contextFor = (path: SelectedSection[]) =>
+    buildEvaluationContext(path, config.buildings, config.walkSeconds);
+  const shape: number[] = [];
+  const implicated = new Set<number>();
+  const implicatedFixed = new Set<string>();
+  const fixed = config.fixedSections ?? [];
+  const fixedWarnings = fixed.some(hasUncertainMeetings);
+
+  function blocked(path: Choice[], choice: Choice): boolean {
+    // Only a new phase can make an earlier possible overlap definite. Keep
+    // the common weekly case incremental, including for long search paths.
+    const recheck = !config.allowConflicts && choice.section.meetingTimes.some(
+      meeting => meeting.alternateWeeks && weekPhase(meeting.alternateWeeks),
+    );
+    for (let i = recheck ? 0 : path.length - 1; i < path.length; i++) {
+      const item = path[i]!;
+      const plan = plans[item.inputIndex]!;
+      const year = item.sectionCode === "Y";
+      // Activities of each course are consecutive. Check its internal pairs
+      // once, using the whole path to resolve any opposite phases.
+      if (plan.steps.length > 1 && path[i + 1]?.inputIndex !== item.inputIndex) {
+        const own = path.filter(entry => entry.inputIndex === item.inputIndex).map(entry => entry.section);
+        if (own.length > 1) {
+          const unlinked = item === choice && !selectionSatisfiesLinkage(own);
+          if (unlinked || (!config.allowConflicts &&
+            clashingPairs(own, path, year ? fixed : undefined).length > plan.unavoidablePairs.length)) {
+            implicated.add(item.inputIndex);
+            implicated.add(choice.inputIndex);
+            return true;
+          }
+        }
+      }
+      if (config.allowConflicts) continue;
+      for (let j = 0; j < i; j++) {
+        const other = path[j]!;
+        if (other.inputIndex === item.inputIndex || !termsIntersect(other.sectionCode, item.sectionCode)) continue;
+        const saved = year && other.sectionCode === "Y" ? fixed : undefined;
+        if (sectionsHaveMeetingConflict(other.section, item.section, path, saved)) {
+          implicated.add(item.inputIndex);
+          implicated.add(other.inputIndex);
+          return true;
+        }
+      }
+      if (!year) continue;
+      for (const saved of fixed) {
+        if (sectionsHaveMeetingConflict(item.section, saved.section, path, fixed)) {
+          implicated.add(item.inputIndex);
+          implicatedFixed.add(saved.courseCode);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function violates(path: Choice[], partial: boolean, context = contextFor(path)) {
+    if (!violatesHardRules(config.rules, context, { partial })) return false;
+    for (const item of path) implicated.add(item.inputIndex);
+    return true;
+  }
+
+  function evaluate(path: SelectedSection[], context = contextFor(path)): CandidateTimetable {
+    const metrics = evaluateRules(config.rules, context);
+    const candidate = makeCandidate(path, metrics, scoreMetrics(config.rules, metrics), context.extras);
+    if (fixedWarnings || path.some(hasUncertainMeetings)) {
+      const warnings = possibleConflicts(path, fixed);
+      if (warnings.length) candidate.possibleConflicts = warnings;
+    }
+    if (config.allowConflicts) {
+      const conflicts = describeClashes(path, plans, fixed, config.term);
+      if (conflicts.length) candidate.conflicts = conflicts;
+    }
+    return candidate;
+  }
+
+  // Each depth fixes one course/activity's visible blocks. All hidden choices
+  // for the same complete week flow through the same leaf, even if a later
+  // activity rules out the first (or all but one) of the earlier choices.
+  function* extend(prefixes: Iterable<Choice[]>, group: Choice[]): Generator<Choice[]> {
+    for (const prefix of prefixes) {
+      for (const choice of group) {
+        if (stats.enumerated >= maxCombinations) {
+          stats.exhaustive = false;
+          return;
+        }
+        stats.enumerated++;
+        const path = [...prefix, choice];
+        if (blocked(path, choice) ||
+          (hasHardRules && path.length < steps.length && violates(path, true))) {
+          stats.pruned++;
+          continue;
+        }
+        yield path;
+      }
+    }
+  }
+
+  function visit(depth: number, prefixes: Iterable<Choice[]>) {
+    const step = steps[depth];
+    if (!step) {
+      let layout: Layout | undefined;
+      for (const path of prefixes) {
+        const context = contextFor(path);
+        if (hasHardRules && violates(path, false, context)) {
+          stats.pruned++;
+          continue;
+        }
+        const count = path.reduce((n, choice) => n * choice.alternatives.length, 1);
+        stats.feasible += count;
+        const candidate = evaluate(path, context);
+        if (!layout) {
+          layout = { best: candidate, count: 0, variants: [], shape: shape.join(","), ...tradeoffs(context, config.term) };
+        } else if (compareCandidates(candidate, layout.best, config.term) < 0) {
+          layout.best = candidate;
+          Object.assign(layout, tradeoffs(context, config.term));
+        }
+        layout.count += count;
+        if (layout.variants.length < MAX_VARIANTS) layout.variants.push(path);
+      }
+      if (layout) shortlist.add(layout);
+      return;
+    }
+
+    for (const [index, group] of step.groups.entries()) {
+      if (!stats.exhaustive) break;
+      const paths = reusable(() => extend(prefixes, group));
+      if (paths[Symbol.iterator]().next().done) continue;
+      if (step.method !== "TUT") shape.push(index);
+      visit(depth + 1, paths);
+      if (step.method !== "TUT") shape.pop();
+    }
+  }
+
+  visit(0, [[]]);
+  const candidates = shortlist.results().map(layout => materialize(layout, evaluate));
+  const result: GenerationResult = { candidates, stats };
+  const overlapping = plans.filter(plan => plan.unavoidablePairs.length > 0).map(plan => plan.courseCode);
+  if (overlapping.length) result.unavoidableOverlaps = overlapping;
+  if (!candidates.length && stats.exhaustive) {
+    const codes = plans.filter(plan => implicated.has(plan.inputIndex)).map(plan => plan.courseCode);
+    codes.push(...implicatedFixed);
     result.infeasible = {
-      reason: stoppedForBudget
-        ? "Search budget exhausted before finding a feasible timetable."
-        : "No feasible timetable found for the selected courses and hard rules.",
-      ...(pairwiseHint ? { conflictingCourses: pairwiseHint } : {}),
+      reason: `No feasible timetable for ${codes.join(", ")}. Check locks, linked sections, time clashes and hard rules.`,
+      conflictingCourses: codes,
     };
   }
-
   return result;
 }
 
-function buildCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
-  const excluded = new Set(input.excludedSections ?? []);
-  const locked = input.locked ?? {};
-  const activeSections = input.course.sections.filter((section) => !isCancelled(section));
-  const offeredMethods = new Set(activeSections.map((section) => section.teachMethod));
-  const lockedMethods = Object.keys(locked);
-
-  for (const lockedMethod of lockedMethods) {
-    if (!offeredMethods.has(lockedMethod)) {
-      return emptyCoursePlan(input, inputIndex);
-    }
-  }
-
-  if (offeredMethods.size === 0) {
-    return emptyCoursePlan(input, inputIndex);
-  }
-
-  const methods = sortTeachMethods([...offeredMethods]);
-  const sectionsByMethod = new Map<TeachMethod, Section[]>();
-
-  for (const method of methods) {
-    const lockedSectionName = locked[method];
-    const sections = activeSections
-      .filter((section) => section.teachMethod === method)
-      .filter((section) => !excluded.has(section.name))
-      // Closed sections still establish a required method. A lock can retain
-      // an existing enrolment even when new enrolments are closed.
-      .filter((section) =>
-        lockedSectionName ? section.name === lockedSectionName : section.openLimitInd !== "C",
-      )
-      .sort(compareSections);
-
-    if (sections.length === 0) {
-      return emptyCoursePlan(input, inputIndex);
-    }
-
-    sectionsByMethod.set(method, sections);
-  }
-
-  const clashes = unavoidableClashes(input.course);
-  const choices: CourseChoice[] = [];
-  const build = (methodIndex: number, sections: Section[]) => {
-    if (methodIndex === methods.length) {
-      const selectedSections = sections.map((section) => ({
-        inputIndex,
-        courseCode: input.course.code,
-        sectionCode: input.course.sectionCode,
-        teachMethod: section.teachMethod,
-        section,
-      }));
-
-      if (
-        countClashes(sections) <= clashes &&
-        selectionSatisfiesLinkage(sections)
-      ) {
-        choices.push({
-          key: selectedSections
-            .map((selectedSection) => `${selectedSection.teachMethod}:${selectedSection.section.name}`)
-            .join("|"),
-          selectedSections,
-        });
-      }
-
-      return;
-    }
-
-    const method = methods[methodIndex];
-    if (!method) {
-      return;
-    }
-
-    const methodSections = sectionsByMethod.get(method) ?? [];
-    for (const section of methodSections) {
-      build(methodIndex + 1, [...sections, section]);
-    }
-  };
-
-  build(0, []);
-
-  choices.sort((first, second) => first.key.localeCompare(second.key));
-
+/**
+ * Only retain a small prefix of each lazy product. Larger products are
+ * replayed on demand under the same search budget, never allocated in full.
+ */
+function reusable<T>(create: () => Generator<T>): Iterable<T> {
+  const cache: T[] = [];
+  let source = create();
+  let complete = false;
   return {
-    inputIndex,
-    courseCode: input.course.code,
-    sectionCode: input.course.sectionCode,
-    choices,
-    clashes,
+    *[Symbol.iterator]() {
+      yield* cache;
+      if (complete) return;
+      if (cache.length === MAX_VARIANTS) {
+        source = create();
+        for (let i = 0; i < cache.length; i++) if (source.next().done) return;
+      }
+      while (cache.length < MAX_VARIANTS) {
+        const item = source.next();
+        if (item.done) {
+          complete = true;
+          return;
+        }
+        cache.push(item.value);
+        yield item.value;
+      }
+      yield* source;
+    },
   };
 }
 
-function emptyCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
-  return {
-    inputIndex,
-    courseCode: input.course.code,
-    sectionCode: input.course.sectionCode,
-    choices: [],
-    clashes: 0,
-  };
+/** Sample each activity before letting a single large group fill the variant cap. */
+function* expand(path: Choice[]): Generator<SelectedSection[]> {
+  yield path;
+  for (let i = 1; path.some(choice => i < choice.alternatives.length); i++) {
+    for (const choice of path) {
+      const section = choice.alternatives[i];
+      if (section) yield path.map(item => item === choice ? { ...item, section } : item);
+    }
+  }
+  if (path.filter(choice => choice.alternatives.length > 1).length < 2) return;
+  // Mixed-radix enumeration of the remaining combinations (two or more swaps).
+  for (let offset = 1; ; offset++) {
+    let index = offset;
+    let swaps = 0;
+    const actual = path.map(choice => {
+      const digit = index % choice.alternatives.length;
+      index = Math.floor(index / choice.alternatives.length);
+      if (!digit) return choice;
+      swaps++;
+      return { ...choice, section: choice.alternatives[digit]! };
+    });
+    if (index) return;
+    if (swaps > 1) yield actual;
+  }
+}
+
+function materialize(layout: Layout, evaluate: (path: SelectedSection[]) => CandidateTimetable) {
+  const { best, count } = layout;
+  if (count === 1) return best;
+  const variants: CandidateTimetable[] = [];
+  // Round-robin across evaluated paths, rebuilding labels, warnings and
+  // transfers for the actual section IDs only for layouts on the shortlist.
+  const sources = layout.variants.map(expand);
+  while (sources.length && variants.length < MAX_VARIANTS - 1) {
+    const source = sources.shift()!;
+    const next = source.next();
+    if (next.done) continue;
+    sources.push(source);
+    const variant = evaluate(next.value);
+    if (compareCandidates(variant, best) !== 0) variants.push(variant);
+  }
+  return { ...best, variants: variants.sort(compareCandidates), variantCount: count };
+}
+
+function buildCoursePlan(
+  input: CourseInput,
+  inputIndex: number,
+  config: GeneratorConfig,
+  walkDays: ReadonlySet<DayNumber>,
+): CoursePlan {
+  const plan: CoursePlan = { inputIndex, courseCode: input.course.code, steps: [], unavoidablePairs: [] };
+  const active = input.course.sections.filter(section => !isCancelled(section));
+  const methods = new Set(active.map(section => section.teachMethod));
+  if (Object.keys(input.locked ?? {}).some(method => !methods.has(method))) return plan;
+  const excluded = new Set(input.excludedSections);
+  for (const method of sortTeachMethods([...methods])) {
+    const lock = input.locked?.[method];
+    // Closed sections still establish a required activity, and a lock can
+    // retain an existing enrolment even when new enrolments are closed.
+    const sections = active.filter(section => section.teachMethod === method && !excluded.has(section.name) &&
+      (lock ? section.name === lock : section.openLimitInd !== "C")).sort(compareSections);
+    if (!sections.length) return { ...plan, steps: [] };
+    plan.steps.push(groupSections(input, inputIndex, method, sections, config, walkDays));
+  }
+  return plan;
+}
+
+function describeClashes(
+  path: SelectedSection[],
+  plans: CoursePlan[],
+  fixed: SelectedSection[],
+  term?: Term,
+): TimetableConflict[] {
+  const conflicts: TimetableConflict[] = [];
+  const ordered = [...path].sort(compareSelectedSections);
+  const selection = fixed.length ? [...ordered, ...fixed] : ordered;
+  const internal = new Map<CoursePlan, TimetableConflict[][]>();
+  const label = (item: SelectedSection) => `${item.courseCode} ${item.section.name}`;
+  for (const [i, first] of ordered.entries()) {
+    const plan = plans[first.inputIndex]!;
+    const end = first.sectionCode === "Y" ? selection.length : ordered.length;
+    for (let j = i + 1; j < end; j++) {
+      const second = selection[j]!;
+      if (!termsIntersect(first.sectionCode, second.sectionCode)) continue;
+      const saved = j >= ordered.length;
+      const context = saved || (first.sectionCode === "Y" && second.sectionCode === "Y") ? selection : path;
+      const pair = conflictsBetweenSections(first.section, second.section, context, term);
+      if (!pair.length) continue;
+      for (const conflict of pair) {
+        conflict.first = label(first);
+        conflict.second = label(second);
+        if (saved) conflict.term = second.sectionCode === "F" ? "fall" : "winter";
+      }
+      if (first.inputIndex !== second.inputIndex || !plan.unavoidablePairs.length) {
+        conflicts.push(...pair);
+        continue;
+      }
+      // The official allowance is per activity pair, even if the pair meets
+      // several times. Exempt the pairs seen in the proof first, so a new
+      // clash cannot displace a compulsory one just by being longer.
+      const groups = internal.get(plan) ?? [];
+      if (plan.unavoidablePairs.includes(activityPair(first.section, second.section))) groups.unshift(pair);
+      else groups.push(pair);
+      internal.set(plan, groups);
+    }
+  }
+  for (const [plan, groups] of internal) {
+    for (const pair of groups.slice(plan.unavoidablePairs.length)) conflicts.push(...pair);
+  }
+  return conflicts;
 }
 
 /**
@@ -288,90 +381,93 @@ function emptyCoursePlan(input: CourseInput, inputIndex: number): CoursePlan {
  * lock or an exclusion the student could undo does not count.
  */
 export function unavoidableClashes(course: Course): number {
+  return minimumClashes(course, { remaining: Infinity })!.length;
+}
+
+function minimumClashes(course: Course, proof: { remaining: number }): string[] | null {
   const sectionsByMethod = new Map<TeachMethod, Section[]>();
 
   for (const section of course.sections) {
-    if (!isCancelled(section)) {
-      sectionsByMethod.set(section.teachMethod, [
-        ...(sectionsByMethod.get(section.teachMethod) ?? []),
-        section,
-      ]);
-    }
+    if (isCancelled(section)) continue;
+    const group = sectionsByMethod.get(section.teachMethod);
+    if (group) group.push(section);
+    else sectionsByMethod.set(section.teachMethod, [section]);
   }
 
-  const groups = [...sectionsByMethod.values()];
-  let fewest = Number.POSITIVE_INFINITY;
+  if (sectionsByMethod.size < 2) return [];
+  // Almost all courses have an immediate zero-clash witness. For harder
+  // cases, collapse official aliases too, before trying the full product.
+  const first = [...sectionsByMethod.values()].map(group => group[0]!);
+  if (selectionSatisfiesLinkage(first) && countClashes(first) === 0) return [];
+  const groups = [...sectionsByMethod].map(([method, sections]) =>
+    groupSections({ course }, 0, method, sections, { rules: [] }, new Set()).groups
+      .flatMap(group => group.map(choice => choice.section)),
+  ).sort((a, b) => a.length - b.length);
+  let best: string[] | undefined;
   const search = (chosen: Section[], clashes: number) => {
-    if (clashes >= fewest) {
+    if (best && clashes >= best.length) {
       return;
     }
 
     const group = groups[chosen.length];
 
     if (!group) {
-      if (selectionSatisfiesLinkage(chosen)) {
-        fewest = clashes;
-      }
+      // A third section can turn two possible overlaps into definite ones.
+      const pairs = clashingPairs(chosen);
+      if (!best || pairs.length < best.length) best = pairs;
       return;
     }
 
     for (const section of group) {
-      if (fewest === 0) {
-        return;
-      }
-
-      const added = chosen.filter((other) => sectionsHaveMeetingConflict(other, section));
-      search([...chosen, section], clashes + added.length);
+      if (best?.length === 0 || --proof.remaining < 0) return;
+      const next = [...chosen, section];
+      if (!selectionSatisfiesLinkage(next)) continue;
+      const added = chosen.filter(other => sectionsHaveMeetingConflict(other, section));
+      search(next, clashes + added.length);
     }
   };
 
   search([], 0);
+  if (proof.remaining < 0) return null;
 
   // No combination may be linked at all, which is a different problem.
-  return Number.isFinite(fewest) ? fewest : 0;
+  return best ?? [];
 }
 
 /** How many pairs of a course's own chosen sections overlap. */
-function countClashes(sections: readonly Section[]): number {
-  return sections.reduce(
-    (total, section, index) =>
-      total +
-      sections.slice(index + 1).filter((other) => sectionsHaveMeetingConflict(section, other))
-        .length,
-    0,
-  );
+export function countClashes(sections: readonly Section[]): number {
+  return clashingPairs(sections).length;
 }
 
-/** Compares courses with each other only: each choice was vetted when its course was planned. */
-function hasConflictBetweenSelections(
-  existing: readonly SelectedSection[],
-  added: readonly SelectedSection[],
-): boolean {
-  for (const existingSection of existing) {
-    for (const addedSection of added) {
-      if (selectedSectionsConflict(existingSection, addedSection)) {
-        return true;
-      }
+function activityPair(first: Section, second: Section): string {
+  return [first.teachMethod, second.teachMethod].sort().join("|");
+}
+
+function clashingPairs(
+  sections: readonly Section[],
+  selection: readonly Pick<SelectedSection, "section">[] = sections.map(section => ({ section })),
+  fixed?: readonly SelectedSection[],
+): string[] {
+  const pairs: string[] = [];
+  for (let i = 0; i < sections.length; i++) {
+    const first = sections[i]!;
+    for (let j = i + 1; j < sections.length; j++) {
+      const second = sections[j]!;
+      if (sectionsHaveMeetingConflict(first, second, selection, fixed)) pairs.push(activityPair(first, second));
     }
   }
-
-  return false;
-}
-
-function selectedSectionsConflict(first: SelectedSection, second: SelectedSection): boolean {
-  if (!termsIntersect(first.sectionCode, second.sectionCode)) {
-    return false;
-  }
-
-  return sectionsHaveMeetingConflict(first.section, second.section);
+  return pairs;
 }
 
 function termsIntersect(
   firstSectionCode: CourseInput["course"]["sectionCode"],
   secondSectionCode: CourseInput["course"]["sectionCode"],
 ): boolean {
-  const firstTerms = new Set(termsForSectionCode(firstSectionCode));
-  return termsForSectionCode(secondSectionCode).some((term) => firstTerms.has(term));
+  return firstSectionCode === secondSectionCode || firstSectionCode === "Y" || secondSectionCode === "Y";
+}
+
+function hasUncertainMeetings({ section }: SelectedSection): boolean {
+  return section.meetingTimes.some(meeting => meeting.reservedTest || meeting.alternateWeeks?.campus);
 }
 
 function makeCandidate(
@@ -384,126 +480,31 @@ function makeCandidate(
     .sort(compareSelectedSections)
     .map((selectedSection) => ({
       courseCode: selectedSection.courseCode,
+      sectionCode: selectedSection.sectionCode,
       teachMethod: selectedSection.teachMethod,
       sectionName: selectedSection.section.name,
     }));
 
+  const pairingAdvice: string[] = [];
+  for (const { inputIndex, courseCode, section } of selectedSections) {
+    if (section.teachMethod !== "PRA" || !section.recommendedPartner) continue;
+    const tutorial = selectedSections.find((entry) =>
+      entry.inputIndex === inputIndex && entry.teachMethod === "TUT",
+    )?.section;
+    if (tutorial?.recommendedPartner && tutorial.name !== section.recommendedPartner) {
+      pairingAdvice.push(
+        `${courseCode} recommends pairing ${section.name} with ${section.recommendedPartner} or ${tutorial.recommendedPartner} with ${tutorial.name}.`,
+      );
+    }
+  }
+
   return {
+    ...(pairingAdvice.length && { pairingAdvice }),
     selections,
     score,
     metrics,
     extras,
   };
-}
-
-function findPairwiseInfeasible(
-  plans: readonly CoursePlan[],
-  config: GeneratorConfig,
-): string[] | null {
-  for (const plan of plans) {
-    const hasSingleFeasibleChoice = plan.choices.some((choice) => {
-      const context = buildEvaluationContext(choice.selectedSections, config.buildings, config.walkSeconds);
-      return !violatesHardRules(config.rules, context, { partial: false });
-    });
-
-    if (!hasSingleFeasibleChoice) {
-      return [plan.courseCode];
-    }
-  }
-
-  for (let firstIndex = 0; firstIndex < plans.length; firstIndex += 1) {
-    const first = plans[firstIndex];
-    if (!first) {
-      continue;
-    }
-
-    for (let secondIndex = firstIndex + 1; secondIndex < plans.length; secondIndex += 1) {
-      const second = plans[secondIndex];
-      if (!second) {
-        continue;
-      }
-
-      let compatible = false;
-
-      for (const firstChoice of first.choices) {
-        for (const secondChoice of second.choices) {
-          if (hasConflictBetweenSelections(firstChoice.selectedSections, secondChoice.selectedSections)) {
-            continue;
-          }
-
-          const selectedSections = [
-            ...firstChoice.selectedSections,
-            ...secondChoice.selectedSections,
-          ];
-          const context = buildEvaluationContext(selectedSections, config.buildings, config.walkSeconds);
-
-          if (!violatesHardRules(config.rules, context, { partial: false })) {
-            compatible = true;
-            break;
-          }
-        }
-
-        if (compatible) {
-          break;
-        }
-      }
-
-      if (!compatible) {
-        return [first.courseCode, second.courseCode];
-      }
-    }
-  }
-
-  return null;
-}
-
-function compareCandidates(first: CandidateTimetable, second: CandidateTimetable): number {
-  return second.score - first.score || candidateKey(first).localeCompare(candidateKey(second));
-}
-
-function candidateKey(candidate: CandidateTimetable): string {
-  return candidate.selections
-    .map((selection) => `${selection.courseCode}:${selection.teachMethod}:${selection.sectionName}`)
-    .join("|");
-}
-
-/**
- * A canonical string that identifies a candidate by what a student actually
- * sees on their schedule, ignoring section names. Two candidates share a
- * fingerprint iff every selection matches on course/term/teach method, active
- * meeting times + buildings + weeks, instructors, and delivery modes.
- * Sections that differ only in name (TUT0101 vs TUT0102 with identical
- * meetings) collapse; genuine differences in time, instructor, or delivery do
- * not. Per-selection strings and their meetings are sorted so ordering is
- * irrelevant.
- */
-function scheduleFingerprint(selectedSections: readonly SelectedSection[]): string {
-  return selectedSections
-    .map((selectedSection) => selectionFingerprint(selectedSection))
-    .sort()
-    .join("||");
-}
-
-function selectionFingerprint(selectedSection: SelectedSection): string {
-  const { section } = selectedSection;
-  const meetings = activeMeetings(section)
-    .map(
-      (meeting) =>
-        `${meeting.sessionCode}:${meeting.start.day}@${meeting.start.millisofday}-${meeting.end.millisofday}` +
-        `#${meeting.building.buildingCode}~${meeting.repetitionTime}@${meeting.alternateWeeks?.start}`,
-    )
-    .sort()
-    .join(",");
-  const deliveryModes = [...sectionDeliveryModes(section)].sort().join(",");
-
-  return [
-    selectedSection.courseCode,
-    selectedSection.sectionCode,
-    selectedSection.teachMethod,
-    meetings,
-    sectionInstructorText(section),
-    deliveryModes,
-  ].join("::");
 }
 
 function compareSelectedSections(first: SelectedSection, second: SelectedSection): number {
@@ -548,10 +549,15 @@ function normalizeNonNegativeInteger(value: number | undefined, fallback: number
   return Math.max(0, Math.floor(value));
 }
 
-export function sectionsHaveMeetingConflict(first: Section, second: Section): boolean {
+export function sectionsHaveMeetingConflict(
+  first: Section,
+  second: Section,
+  existing?: readonly Pick<SelectedSection, "section">[],
+  added?: readonly Pick<SelectedSection, "section">[],
+): boolean {
   for (const firstMeeting of activeMeetings(first)) {
     for (const secondMeeting of activeMeetings(second)) {
-      if (meetingsConflict(firstMeeting, secondMeeting)) {
+      if (meetingsConflict(firstMeeting, secondMeeting, existing, added)) {
         return true;
       }
     }

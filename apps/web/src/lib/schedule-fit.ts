@@ -1,7 +1,7 @@
-import { meetingsConflict, unavoidableClashes } from "@better-ttb/generator";
+import { countClashes, meetingsConflict, unavoidableClashes } from "@better-ttb/generator";
 import {
-  sectionAllowedByLinkage,
   selectionSatisfiesLinkage,
+  weekPhase,
   type Course,
   type DayNumber,
   type MeetingTime,
@@ -40,7 +40,7 @@ function choiceFor(section: Section, code: SectionCode): Choice {
 
 function hasKnownSchedule(choice: Choice, code: SectionCode): boolean {
   const { section, fall, winter } = choice;
-  if (section.meetingTimes.length === 0) {
+  if (section.meetingTimes.every((meeting) => meeting.reservedTest)) {
     return (
       section.deliveryModes.every(({ mode }) => mode === "ASYNC") &&
       section.deliveryModes.some(({ session }) =>
@@ -81,24 +81,9 @@ function overlaps(left: MeetingTime[], right: MeetingTime[]): boolean {
   return false;
 }
 
-// A section with [] can be ruled out as soon as another choice excludes it.
-// A nonempty list may still be satisfied by a third method, so leave the full
-// mutual linkage check until we have one choice for every method.
-function canBeLinked(a: Choice, b: Choice): boolean {
-  const left = a.section.linkedMeetingSections;
-  const right = b.section.linkedMeetingSections;
-  if (left?.length && right?.length === 0) {
-    return sectionAllowedByLinkage(b.section, [a.section]);
-  }
-  if (right?.length && left?.length === 0) {
-    return sectionAllowedByLinkage(a.section, [b.section]);
-  }
-  return true;
-}
-
 /** What a choice becomes once `picked` is taken: null when the two cannot go together. */
 function besides(picked: Choice, choice: Choice, allowedClashes: number): Choice | null {
-  if (!canBeLinked(picked, choice)) return null;
+  if (!selectionSatisfiesLinkage([picked.section, choice.section])) return null;
   const clash = overlaps(picked.fall, choice.fall) || overlaps(picked.winter, choice.winter);
   const clashes = choice.clashes + Number(clash);
   if (clashes > allowedClashes) return null;
@@ -136,7 +121,7 @@ function* combinations(
 
 /** Why a course that overlaps itself is offered anyway. */
 export function unavoidableOverlapNote(courseCodes: readonly string[]): string {
-  return `In the official timetable, sections of ${courseCodes.join(" and ")} always overlap each other, so every option includes that overlap.`;
+  return `In the official timetable, sections of ${courseCodes.join(" and ")} always overlap each other.`;
 }
 
 /** Test for a complete course schedule without moving any existing choices. */
@@ -169,13 +154,13 @@ export function createScheduleFitFinder(
     }
   }
 
-  function clashesWithPlan(choice: Choice, key: string): boolean {
+  function clashesWithPlan(choice: Choice, key: string, group?: Choice[]): boolean {
     for (const term of TERMS) {
       for (const meeting of choice[term]) {
         const slots = busy[term].get(meeting.start.day);
         if (!slots) continue;
         for (const other of slots) {
-          if (other.key !== key && meetingsConflict(meeting, other.meeting)) return true;
+          if (other.key !== key && meetingsConflict(meeting, other.meeting, group, selected)) return true;
         }
       }
     }
@@ -188,6 +173,7 @@ export function createScheduleFitFinder(
     const key = courseKey(course);
     const locked = locks.get(key);
     const groups = new Map<string, Choice[]>();
+    let rotating: Map<Section, Choice> | undefined;
     for (const section of course.sections) {
       // Register methods before filtering so an unavailable required activity
       // cannot disappear and turn an incomplete schedule into a match.
@@ -204,6 +190,9 @@ export function createScheduleFitFinder(
 
       const choice = choiceFor(section, course.sectionCode);
       if (!hasKnownSchedule(choice, course.sectionCode) || clashesWithPlan(choice, key)) continue;
+      if (section.meetingTimes.some((meeting) => weekPhase(meeting.alternateWeeks))) {
+        (rotating ??= new Map()).set(section, choice);
+      }
       group.push(choice);
     }
 
@@ -214,6 +203,17 @@ export function createScheduleFitFinder(
       }
     }
     // A course that only runs with an overlap still fits, as it does in the generator.
-    yield* combinations([...groups.values()], [], unavoidableClashes(course));
+    const allowedClashes = unavoidableClashes(course);
+    const options = combinations([...groups.values()], [], allowedClashes);
+    if (!rotating || rotating.size < 2) {
+      yield* options;
+      return;
+    }
+    // Only a complete combination tells us which two activities take turns.
+    for (const sections of options) {
+      if (countClashes(sections) > allowedClashes) continue;
+      const rotation = sections.flatMap((section) => rotating.get(section) ?? []);
+      if (!rotation.some((choice) => clashesWithPlan(choice, key, rotation))) yield sections;
+    }
   };
 }

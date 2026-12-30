@@ -94,6 +94,12 @@ export interface CourseInput {
 }
 
 export interface GeneratorConfig {
+  /** Group and compare the visible week in this term. Rules still check both terms. */
+  term?: Term;
+  /** Saved half-course sections in the other term. Checked only against full-year choices. */
+  fixedSections?: SelectedSection[];
+  /** Explicitly permit time clashes, keeping all other hard constraints. */
+  allowConflicts?: boolean;
   rules: RuleConfig[];
   maxResults?: number;
   maxCombinations?: number;
@@ -108,6 +114,8 @@ export interface GeneratorConfig {
 }
 
 export interface Selection {
+  /** Included on generated selections to distinguish F, S and Y offerings. */
+  sectionCode?: Course["sectionCode"];
   courseCode: string;
   teachMethod: TeachMethod;
   sectionName: string;
@@ -142,16 +150,30 @@ export interface CandidateExtras {
 }
 
 export interface CandidateTimetable {
+  /** Other complete, validated selections for the same visible week. */
+  variants?: CandidateTimetable[];
+  /** Total combinations found in this layout, including the representative.
+   * At most 64 are materialized, including the representative. */
+  variantCount?: number;
+  /** Definite clashes in an opt-in fallback, labelled by course and section. */
+  conflicts?: TimetableConflict[];
   selections: Selection[];
   score: number;
   metrics: RuleMetric[];
   extras: CandidateExtras;
+  /** Section pairs that could overlap depending on the unpublished dates. */
+  possibleConflicts?: string[];
+  /** Advice for named tutorial/practical combinations outside the recommended pairs. */
+  pairingAdvice?: string[];
 }
 
 export interface GenerationStats {
+  /** Number of section extensions checked after combining interchangeable choices. */
   enumerated: number;
   pruned: number;
+  /** Whole valid combinations found, including equivalent section numbers. */
   feasible: number;
+  /** False if the budget ran out, even when some results were found. */
   exhaustive: boolean;
 }
 
@@ -163,6 +185,7 @@ export interface GenerationResult {
    * timetables still show that overlap, so callers should explain it.
    */
   unavoidableOverlaps?: string[];
+  /** Present only when no valid combination exists after an exhaustive search. */
   infeasible?: {
     reason: string;
     conflictingCourses?: string[];
@@ -170,6 +193,8 @@ export interface GenerationResult {
 }
 
 export interface TimetableConflict {
+  /** The other term, for clashes outside the displayed week. */
+  term?: Term;
   day: DayNumber;
   first: string;
   second: string;

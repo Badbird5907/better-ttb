@@ -126,15 +126,14 @@ describe("labs that meet in alternate weeks", () => {
     expect(meetingsConflict(lab(13, oddWeeks), meeting(2, ms(14), ms(15), WINTER))).toBe(true);
   });
 
-  it("are offered as separate options at the same hour", () => {
+  it("remain selectable alternatives at the same hour", () => {
     const labs = course("BIO130H1", "S", [
       section("PRA0301", "PRA", [lab(13, oddWeeks)]),
       section("PRA0302", "PRA", [lab(13, evenWeeks)]),
     ]);
-    expect(sectionNames(generate([{ course: labs }], { rules: [] }))).toEqual([
-      "PRA0301",
-      "PRA0302",
-    ]);
+    const result = generate([{ course: labs }], { rules: [] });
+    expect(sectionNames(result)).toEqual(["PRA0301"]);
+    expect(result.candidates[0]?.variants?.[0]?.selections[0]?.sectionName).toBe("PRA0302");
   });
 });
 

@@ -10,11 +10,13 @@ import {
   type ReqNode,
   type RequisiteKind,
 } from "./ast";
+import { CODE_LIST } from "./codes";
 import { courseRequirements } from "./conditions";
 import { creditProgress, creditsFor, matchCredits } from "./credits";
 import { descriptionStatus } from "./course-descriptions";
 import type { EligibilityContext, EligibilityResult, EligibilityStatus, RuleResult } from "./eligibility-types";
 import { creditWeights, type RequisiteGraph } from "./graph";
+import { cscGpaOption } from "./offering-notes";
 import { preparationEvidence } from "./preparation";
 import { evaluateReq, type CompletedCourses } from "./satisfies";
 
@@ -120,6 +122,28 @@ function plannedCourses(course: Course, context: EligibilityContext, concurrent:
 // Only completed credits count at enrolment, never projected courses.
 const ENROLMENT_LIMIT = /^(?:please note you may only enroll? in this course if you )?have completed (?:less than|no more than) (\d+(?:\.\d+)?) (?:degree credits|credits towards a degree program) at the time of enrolment\.?$/i;
 
+// Match the entire condition. Annual, recent-credit and subject-specific
+// averages cannot be checked against a student's cumulative GPA.
+const CUMULATIVE_GPA = /^(?:students must (?:also )?have (?:achieved )?)?(?:a )?(?:minimum )?(?:cgpa|cumulative (?:gpa|grade point average)) (?:of )?(?:at least )?(\d(?:\.\d+)?)(?: or (?:higher|above|better))?(?: is required)?\.?$/i;
+const NUMBER_BEFORE_GPA = /^(\d(?:\.\d+)?) cgpa\.?$/i;
+const PROGRAM_OPTION = /^(.+?) or enrolment in a (?:CSC|Computer Science|Mathematics) Subject POSt(?: or enrolment in a non-CSC Subject POSt for which this specific course is a program requirement)?\.?$/i;
+const OUTSIDE_PROGRAM = new RegExp(
+  "^students not in the program(?:, including minors in economics,)? are required to have a (CGPA of [\\d.]+ or better) " +
+  "if they want to enroll? in (?:in )?" + CODE_LIST + "\\.?$", "i",
+);
+
+function checkGpa(text: string, reported: number | undefined): RuleResult {
+  if (reported === undefined || !Number.isFinite(reported) || reported < 0 || reported > 4) return result("review", [text]);
+  // When a program can waive the minimum, a lower GPA alone proves nothing.
+  const conditional = (text.match(PROGRAM_OPTION) ?? text.match(OUTSIDE_PROGRAM))?.[1] ?? cscGpaOption(text);
+  const rule = conditional ?? text;
+  const minimum = Number((rule.match(CUMULATIVE_GPA) ?? rule.match(NUMBER_BEFORE_GPA))?.[1]);
+  if (!Number.isFinite(minimum) || minimum > 4) return result("review", [text]);
+  if (reported >= minimum) return result("met");
+  if (conditional) return result("review", [text]);
+  return result("missing", [`Cumulative GPA of at least ${minimum} (reported ${reported})`]);
+}
+
 /** A level can rule a course out, but cannot establish its topic or program.
  * Every alternative must start with a level before we can rule the list out. */
 function lacksCourseLevel(text: string, projected: CompletedCourses): boolean {
@@ -189,6 +213,7 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
       }
       if (lacksCourseLevel(node.text, projected)) return gap(node.text);
       if (node.condition === "permission" && context.permissions.has(course.code)) return result("met");
+      if (node.condition === "gpa") return checkGpa(node.text, context.cumulativeGpa);
       const evidence = node.courseEvidence;
       if (evidence && "completed" in evidence && evidence.completed.some((code) => Object.hasOwn(completed, code))) {
         return result("met");
@@ -200,7 +225,12 @@ function checker(course: Course, graph: RequisiteGraph, context: EligibilityCont
         return result("on-track");
       }
       const limit = node.text.match(ENROLMENT_LIMIT);
-      if (limit && creditsFor(Object.keys(completed), weights) > Number(limit[1])) return result("missing", [node.text]);
+      if (limit) {
+        const total = creditsFor(Object.keys(completed), weights);
+        if (total > Number(limit[1])) return result("missing", [node.text]);
+        if (historyComplete && total < Number(limit[1])) return result("met");
+        return result("review", [node.text]);
+      }
       const status = descriptionStatus(node.text, projected, course, graph);
       if (status === "unmet") return gap(node.text);
       if (status === "met") {

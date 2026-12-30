@@ -3,12 +3,14 @@ import { BookOpen, CalendarPlus, FileUp, MousePointer2, Upload } from "lucide-re
 import * as React from "react";
 
 import { AcornGuide } from "@/components/acorn-guide";
+import { CohortReview } from "@/components/engsci-cohort";
 import { useSetupWrite } from "@/components/first-visit";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { matchAcornTimetable } from "@/lib/acorn-import";
 import { isEngineeringProgram } from "@/lib/degree/calendar";
 import { buildCurriculumPlan, curriculumYears } from "@/lib/degree/engineering-plan";
+import { cohortLectures, type CohortLecture } from "@/lib/engsci-cohort";
 import {
   courseAppliesToTerm,
   pinnedKey,
@@ -251,7 +253,7 @@ function ReviewPlan({ curriculum, welcome, onFinish }: {
       key={JSON.stringify([year, result.entries])}
       entries={result.entries}
       warnings={result.warnings}
-      curriculum={!!curriculum}
+      curriculum={program?.id}
       welcome={welcome}
       onSave={(pins) => {
         if (useCatalogStore.getState().catalog !== catalog) return;
@@ -298,13 +300,21 @@ function ReviewPlan({ curriculum, welcome, onFinish }: {
 function PlanReview({ entries, warnings, curriculum, welcome, onSave }: {
   entries: { pin: PinnedCourse; missing: string[] }[];
   warnings: string[];
-  curriculum: boolean;
+  curriculum: string | undefined;
   welcome: boolean;
   onSave: (pins: PinnedCourse[]) => void;
 }) {
   const [excluded, setExcluded] = React.useState<string[]>([]);
+  const [lecture, setLecture] = React.useState<CohortLecture | null>(null);
   const courses = useCoursesByKey();
-  const pins = entries.map(({ pin }) => pin).filter((pin) => !excluded.includes(pinnedKey(pin)));
+  const split = curriculum === "AEESCBASE" ? cohortLectures(entries.map(({ pin }) => pin), courses) : [];
+  const assignments = new Map(split.map((pin) => [
+    pin, lecture ? { ...pin, chosen: { ...pin.chosen, LEC: lecture } } : pin,
+  ]));
+  const reviewed = lecture
+    ? entries.map(({ pin, missing }) => ({ pin: assignments.get(pin) ?? pin, missing }))
+    : entries;
+  const pins = reviewed.map(({ pin }) => pin).filter((pin) => !excluded.includes(pinnedKey(pin)));
   const plan = useActivePlan();
   const selected = planSelectedFromTimetableSections(
     selectedSectionsFromPlan({ ...plan, pinned: pins }, courses),
@@ -325,11 +335,13 @@ function PlanReview({ entries, warnings, curriculum, welcome, onSave }: {
           <>
             <p className="text-xs text-muted-foreground">
               {curriculum
-                ? "Review the required courses. Use Generate to choose sections in the new plan."
-                : "Check these against ACORN. Generate keeps matched sections fixed and fills in Auto choices."}
+                ? "Generate picks the sections left on Auto."
+                : "Check these against ACORN. Generate only picks sections left on Auto."}
             </p>
+            {split.length > 0 && <CohortReview lectures={[...assignments.values()]} onChange={setLecture} />}
+            {!curriculum && <CohortReview lectures={cohortLectures(pins, courses)} />}
             <div className="max-h-52 overflow-y-auto rounded-md border">
-              {entries.map(({ pin, missing }) => {
+              {reviewed.map(({ pin, missing }) => {
                 const key = pinnedKey(pin);
                 const chosen = Object.values(pin.chosen).filter(Boolean);
                 return (

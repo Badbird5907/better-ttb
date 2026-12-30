@@ -8,6 +8,7 @@ import {
   sessionKey,
 } from "../catalog-storage";
 import {
+  annualCatalogTerms,
   buildPageableCoursesBody,
   CATALOG_DIVISIONS,
   getPageableCourses,
@@ -173,6 +174,17 @@ export async function runScrapeChunk(
   let pagesDoneThisInvocation = 0;
   const requestBudget = { used: 0 };
 
+  const abandon = async (current: ScrapeRunRecord, reason: string, total: number): Promise<ScrapeChunkResult> => {
+    const result = await deps.db.prepare(
+      `UPDATE scrape_runs
+       SET status = 'abandoned', finished_at = ?, lease_expires_at = NULL, last_error = ?
+       WHERE id = ? AND status = 'running' AND lease_expires_at = ?`,
+    ).bind(now().toISOString(), reason, current.id, requireLease(current)).run();
+    if (!result.meta.changes) throw new ScrapeLeaseLostError();
+    captureServerEvent("catalog_scrape_abandoned", { sessions: key, reason, total });
+    return { status: "abandoned", pagesDone: pagesDoneThisInvocation, total, cursor: null };
+  };
+
   try {
     // Publication can fail after the final page has already committed to D1.
     while (pagesDoneThisInvocation < maxPages && !hasAllPages(run)) {
@@ -211,15 +223,7 @@ export async function runScrapeChunk(
       // over on the next tick instead of retrying a page that no longer exists.
       const offset = (page - 1) * TTB_PAGE_SIZE;
       if (page > 1 && total <= offset && pageableCourse.courses.length === 0) {
-        const result = await deps.db.prepare(
-          `UPDATE scrape_runs
-           SET status = 'abandoned', finished_at = ?, lease_expires_at = NULL,
-               last_error = 'Timetable shrank past checkpoint'
-           WHERE id = ? AND status = 'running' AND lease_expires_at = ?`,
-        ).bind(updatedAt, run.id, requireLease(run)).run();
-        if (!result.meta.changes) throw new ScrapeLeaseLostError();
-        captureServerEvent("catalog_scrape_abandoned", { sessions: key, page, total });
-        return { status: "abandoned", pagesDone: pagesDoneThisInvocation, total, cursor: null };
+        return await abandon(run, "Timetable shrank past checkpoint", total);
       }
       // A truncated response must leave the cursor on this page for retry.
       const expected = Math.min(TTB_PAGE_SIZE, total - offset);
@@ -267,6 +271,22 @@ export async function runScrapeChunk(
         return resultForRun("busy", run, sessions);
       }
       run = completionLease;
+      // Pages can shift between ticks or omit a whole division even when every
+      // page has the expected length. D1 has one row per distinct offering ID.
+      const terms = annualCatalogTerms(sessions);
+      if (terms.length) {
+        const { results } = await deps.db.prepare(
+          `SELECT json_extract(data_json, '$.faculty.code') AS division, section_code AS term, COUNT(*) AS count
+           FROM courses WHERE session = ? AND scrape_run_id = ? GROUP BY 1, 2`,
+        ).bind(key, run.id).all<{ division: string; term: string; count: number }>();
+        const count = results.reduce((sum, row) => sum + row.count, 0);
+        const missing = run.divisions.split(",").find(division =>
+          !terms.every(term => results.some(row => row.division === division && row.term === term)));
+        if (count !== run.total_courses || missing) {
+          const reason = missing ? `Incomplete term coverage for ${missing}` : `Found ${count} distinct offerings`;
+          return await abandon(run, reason, run.total_courses ?? 0);
+        }
+      }
       const snapshotCutoff = now().toISOString();
       await completeRun(
         deps,

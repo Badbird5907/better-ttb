@@ -62,7 +62,7 @@ export type ProgramReq =
       limit?: { courses: string[]; credits: number };
     }
   /** "any 300+ level CSC course", "additional PHL courses to a total of 4.0". */
-  | ({ kind: "pool"; maxCredits?: number } & PoolSpec)
+  | ({ kind: "pool"; maxCredits?: number; minCourses?: number } & PoolSpec)
   /**
    * "(8.0 credits, including at least 0.5 credit at the 400-level)": a minimum or maximum
    * over everything the program already counts. It claims no courses and adds no
@@ -179,6 +179,9 @@ export function courseCreditWeight(code: string): number | null {
     return null;
   }
   if (/^COP[A-D]?\d{2}[HY]3$/.test(code)) return 0;
+  // Both the UTM course description and ERCER2020 say no credit is awarded,
+  // despite the H suffix and the calendar's 0.50 field.
+  if (code === "MGT010H5") return 0;
 
   // The session-length letter is the second-to-last character.
   const letter = code[code.length - 2];
@@ -850,6 +853,8 @@ interface PoolSpec extends LevelInfo {
   credits: number | null;
   /** Last digit of the course code for a campus-specific pool. */
   campus?: "1" | "3" | "5";
+  /** A mixed list can name a department offered on a different campus. */
+  otherCampuses?: Record<string, ("1" | "3" | "5")[]>;
   /** A bracket headed "one of the following" permits one course of either weight. */
   singleCourse?: true;
   halfCoursesOnly?: true;
@@ -3902,6 +3907,15 @@ export function scopeProgramPools(completion: ProgramCompletion, campus: "1" | "
         // another campus, e.g. "any D-level or 400-level CHM course".
         if (campus === "3" && /[A-D]-level or [1-4]00-level/i.test(pool.description)) continue;
         pool.campus = campus;
+        // These directories explicitly list visiting subjects alongside
+        // local ones. The exception applies only to the named prefix.
+        if (campus === "5" && /\bESS \(St\. George\)/i.test(clause.text) && pool.subjects?.includes("ESS")) {
+          pool.otherCampuses = { ESS: ["1"] };
+        }
+        if (campus === "3" && pool.subjects?.includes("JAL") && pool.subjects.includes("JLP")) {
+          pool.otherCampuses = { JAL: ["1", "5"], JLP: ["1", "5"] };
+        }
+        if (campus === "3" && pool.subjects?.includes("ACT")) pool.otherCampuses = { ACT: ["1"] };
       }
     }
   }
@@ -6894,7 +6908,8 @@ function isUtscCourse(code: string): boolean {
 }
 
 function poolAccepts(pool: PoolSpec, code: string): boolean {
-  if (pool.campus && !code.endsWith(pool.campus)) return false;
+  const other = pool.otherCampuses?.[courseSubject(code) ?? ""];
+  if (pool.campus && !code.endsWith(pool.campus) && !other?.some((digit) => code.endsWith(digit))) return false;
   if (pool.halfCoursesOnly && !/H\d$/.test(code)) return false;
   if (pool.utscLevel && !isUtscCourse(code)) return false;
   if (pool.subjects && !pool.subjects.includes(courseSubject(code) ?? "")) return false;
@@ -7172,6 +7187,7 @@ function claimReq(
       // Without an amount of its own, a pool has to fill the clause.
       const credits = node.credits ?? (cap === null ? 0 : round2(cap - start));
       if (!namesSubject(node) || credits <= 0) return "unknown";
+      const initialCount = state.claimed.length;
       const included = creditsOf(inside, completed);
       const need = round2(credits - included);
       const room = round2((node.maxCredits ?? credits) - included);
@@ -7188,8 +7204,19 @@ function claimReq(
         state,
         Math.min(cap ?? Infinity, round2(start + room)),
       );
+      // A full-year elective can reach the credit target before the
+      // required number of distinct courses. Reserve additional matches
+      // for that count, while respecting the original credit ceiling.
+      const minimum = node.minCourses ?? 0;
+      const count = () => inside.length + state.claimed.length - initialCount;
+      if (count() < minimum) {
+        for (const code of candidates) {
+          if (count() >= minimum) break;
+          if (weightOf(code, completed) > 0) takeCourse(node, code, state, completed, null);
+        }
+      }
       state.earned = Math.min(state.earned, round2(start + Math.max(0, room)));
-      if (round2(state.earned - start) >= need) return "met";
+      if (round2(state.earned - start) >= need && count() >= minimum) return "met";
       return state.earned > start || inside.length > 0 ? "partial" : "unmet";
     }
 
@@ -8330,7 +8357,13 @@ export function evaluateProgram(
   const claims = curriculum
     ? allocateCurricula(ordered, curriculum, completed, manualOverrides, exclusive)
     : allocateCourses(ordered, completed);
-  if (coverage.length) improveCoverage(claims, entries, coverage, completed);
+  if (coverage.length) {
+    // Once permission is confirmed, the no-substitution alternative no
+    // longer has to survive a swap. The course list still enforces its cap.
+    const active = coverage.filter(({ req, overrideKey }) =>
+      !(manualOverrides.has(overrideKey) && req.kind === "oneOf" && req.items.some((item) => item.kind === "text")));
+    improveCoverage(claims, entries, active, completed);
+  }
   /** Courses two clauses require are credited to the first one. */
   const credited = new Set<string>();
 

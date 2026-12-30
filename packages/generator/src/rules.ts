@@ -1,7 +1,9 @@
 import type { DayNumber, MeetingTime } from "@better-ttb/shared";
 import {
+  crossesCampuses,
   isNonGeographicMeetingBuilding,
   isSectionWaitlisted,
+  visitWalks,
   UOFT_TRANSFER_GRACE_MINUTES,
   walkSecondsFromMap,
 } from "@better-ttb/shared";
@@ -45,6 +47,7 @@ interface ScheduledMeeting {
 }
 
 interface Transfer {
+  alternating: boolean;
   term: Term;
   day: DayNumber;
   from: string;
@@ -63,6 +66,7 @@ export interface EvaluationContext {
   selectedSections: SelectedSection[];
   meetingsByTerm: Record<Term, ScheduledMeeting[]>;
   transfers: Transfer[];
+  gaps: number[];
   extras: CandidateExtras;
 }
 
@@ -123,23 +127,25 @@ export function buildEvaluationContext(
   const earliestStart = earliestStartOf(allMeetings);
   const latestEnd =
     allMeetings.length === 0 ? null : Math.max(...allMeetings.map((meeting) => meeting.endMillis));
-  const transfers = buildTransfers(meetingsByTerm, buildings, walkSeconds);
+  const { transfers, gaps, alternateDays } = buildTransfers(meetingsByTerm, buildings, walkSeconds);
   const totalWalkMinutesPerDay = makeDayRecord(0);
   const walkMinutesByTerm: Record<Term, number> = { fall: 0, winter: 0 };
   const tightTransfers: TightTransfer[] = [];
 
+  function addWalk(term: Term, day: DayNumber, minutes: number) {
+    totalWalkMinutesPerDay[day] = roundMinutes(totalWalkMinutesPerDay[day] + minutes);
+    walkMinutesByTerm[term] = roundMinutes(walkMinutesByTerm[term] + minutes);
+  }
+
+  for (const { term, day, minutes } of alternateDays) addWalk(term, day, minutes);
   for (const transfer of transfers) {
     if (transfer.walkMin === null) {
       continue;
     }
 
-    totalWalkMinutesPerDay[transfer.day] = roundMinutes(
-      totalWalkMinutesPerDay[transfer.day] + transfer.walkMin,
-    );
-    walkMinutesByTerm[transfer.term] = roundMinutes(
-      walkMinutesByTerm[transfer.term] + transfer.walkMin,
-    );
-
+    // Count every possible transfer for hard rules, but never add two
+    // mutually exclusive routes to the same day's walking total.
+    if (!transfer.alternating) addWalk(transfer.term, transfer.day, transfer.walkMin);
     if (transfer.gapMin <= 30) {
       tightTransfers.push({
         day: transfer.day,
@@ -155,6 +161,7 @@ export function buildEvaluationContext(
     selectedSections: [...selectedSections],
     meetingsByTerm,
     transfers,
+    gaps,
     extras: {
       totalWalkMinutesPerDay,
       walkMinutesByTerm,
@@ -252,26 +259,7 @@ function evaluateMaxGap(
   context: EvaluationContext,
 ): RuleMetric {
   const threshold = Math.max(0, rule.maxGapMinutes);
-  const gaps: number[] = [];
-
-  for (const term of TERMS) {
-    for (const day of DAY_NUMBERS) {
-      const meetings = context.meetingsByTerm[term].filter((meeting) => meeting.day === day);
-
-      for (let index = 0; index < meetings.length - 1; index += 1) {
-        const current = meetings[index];
-        const next = meetings[index + 1];
-        if (!current || !next) {
-          continue;
-        }
-
-        const gap = millisToMinutes(next.startMillis - current.endMillis);
-        if (gap > threshold) {
-          gaps.push(gap);
-        }
-      }
-    }
-  }
+  const gaps = context.gaps.filter(gap => gap > threshold);
 
   if (gaps.length === 0) {
     return metric(rule.id, 0, `0 gaps > ${threshold}min`);
@@ -609,43 +597,42 @@ function buildTransfers(
   meetingsByTerm: Record<Term, ScheduledMeeting[]>,
   buildings?: Record<string, Coordinates>,
   walkSeconds?: Record<string, number>,
-): Transfer[] {
+) {
   const transfers: Transfer[] = [];
+  const gaps: number[] = [];
+  const alternateDays: { term: Term; day: DayNumber; minutes: number }[] = [];
 
   for (const term of TERMS) {
     for (const day of DAY_NUMBERS) {
       const meetings = meetingsByTerm[term].filter((meeting) => meeting.day === day);
 
-      for (let index = 0; index < meetings.length - 1; index += 1) {
-        const current = meetings[index];
-        const next = meetings[index + 1];
-        if (!current || !next) {
-          continue;
-        }
-
-        if (!isOnCampusMeeting(current) || !isOnCampusMeeting(next)) {
-          continue;
-        }
-
+      if (meetings.length < 2) continue;
+      const alternating = meetings.some(({ meeting }) =>
+        meeting.alternateWeeks?.campus || meeting.alternateWeeks?.weeks);
+      const total = visitWalks(meetings, (stop) => stop.meeting.alternateWeeks, (current, next) => {
         const gapMin = meetingStartMinutes(next.meeting) - meetingEndMinutes(current.meeting);
-        if (gapMin < 0) {
-          continue;
-        }
+        // A lab in the opposite week can't shorten this gap. Online classes can.
+        if (gapMin > 0) gaps.push(gapMin);
+        if (gapMin < 0 || !isOnCampusMeeting(current) || !isOnCampusMeeting(next)) return 0;
 
+        const walkMin = transferWalkMinutes(current, next, buildings, walkSeconds);
         transfers.push({
+          alternating,
           term,
           day,
           from: current.label,
           to: next.label,
           gapMin,
           feasibilityGapMin: gapMin + UOFT_TRANSFER_GRACE_MINUTES,
-          walkMin: transferWalkMinutes(current, next, buildings, walkSeconds),
+          walkMin,
         });
-      }
+        return roundMinutes(walkMin ?? 0);
+      }, (stop) => stop.endMillis);
+      if (alternating) alternateDays.push({ term, day, minutes: total });
     }
   }
 
-  return transfers.sort(
+  transfers.sort(
     (a, b) =>
       a.day - b.day ||
       a.gapMin - b.gapMin ||
@@ -653,6 +640,7 @@ function buildTransfers(
       a.to.localeCompare(b.to) ||
       a.term.localeCompare(b.term),
   );
+  return { transfers, gaps, alternateDays };
 }
 
 function transferWalkMinutes(
@@ -664,6 +652,7 @@ function transferWalkMinutes(
   const currentCode = current.meeting.building.buildingCode;
   const nextCode = next.meeting.building.buildingCode;
 
+  if (crossesCampuses(currentCode, nextCode)) return null;
   if (currentCode && nextCode && currentCode === nextCode) {
     return 0;
   }
@@ -713,7 +702,11 @@ function daysForMeetings(meetings: ScheduledMeeting[]): DayNumber[] {
 }
 
 function isOnCampusMeeting(meeting: ScheduledMeeting): boolean {
-  const { building } = meeting.meeting;
+  return isCampusMeeting(meeting.meeting);
+}
+
+export function isCampusMeeting(meeting: MeetingTime): boolean {
+  const { building } = meeting;
   // Multiple room assignments can imply campus attendance without a single
   // known destination for the walking-time calculation.
   const physical = (room: MeetingTime["building"]) =>
@@ -744,7 +737,9 @@ function shouldSkipHardRule(rule: RuleConfig, options: HardRuleOptions): boolean
     return true;
   }
 
-  return options.partial && rule.kind === "max-gap";
+  // A later selection may fill a gap or replace a direct walk with two
+  // feasible shorter ones. Only the final adjacency is conclusive.
+  return options.partial && (rule.kind === "max-gap" || rule.kind === "max-walk");
 }
 
 function metric(ruleId: string, penalty: number, detail: string): RuleMetric {

@@ -1,14 +1,11 @@
-import type { CandidateTimetable } from "@better-ttb/generator";
 import { describe, expect, it } from "vitest";
 
 import {
   describeBlocks,
-  describeCandidate,
   describeCourseCount,
   formatMinutes,
   longestGapMinutes,
   scoreTone,
-  waitlistedCount,
 } from "./candidate-metrics";
 import type { TimetableBlock } from "./timetable";
 
@@ -16,24 +13,6 @@ const HOUR = 60 * 60 * 1000;
 
 function block(day: number, start: number, end: number): TimetableBlock {
   return { day, startMillis: start * HOUR, endMillis: end * HOUR } as TimetableBlock;
-}
-
-function candidate(overrides: Partial<CandidateTimetable> = {}): CandidateTimetable {
-  return {
-    selections: [],
-    score: 0,
-    metrics: [],
-    extras: {
-      totalWalkMinutesPerDay: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 },
-      walkMinutesByTerm: { fall: 0, winter: 0 },
-      tightTransfers: [],
-      daysOnCampus: { fall: [], winter: [] },
-      earliestStart: null,
-      earliestStartByTerm: { fall: null, winter: null },
-      latestEnd: null,
-    },
-    ...overrides,
-  };
 }
 
 describe("scoreTone", () => {
@@ -58,47 +37,19 @@ describe("longestGapMinutes", () => {
     expect(longestGapMinutes([block(1, 9, 13), block(1, 10, 11), block(1, 14, 15)])).toBe(60);
     expect(longestGapMinutes([])).toBe(0);
   });
+
+  it("shows the four-hour gap in the week without the earlier lab", () => {
+    const lab = (hour: number, start: string): TimetableBlock => ({
+      ...block(1, hour, 16), alternateWeeks: { campus: "UTSC", start, weeks: null },
+    });
+    const blocks = [block(1, 9, 10), lab(11, "2026-09-14"), lab(14, "2026-09-21")];
+    expect(describeBlocks(blocks)).toContain("longest gap 4 h");
+  });
 });
 
 describe("formatMinutes", () => {
   it("switches to hours from an hour up", () => {
     expect([5.4, 60, 90, 480].map(formatMinutes)).toEqual(["5 min", "1 h", "1 h 30 min", "8 h"]);
-  });
-});
-
-describe("waitlistedCount", () => {
-  it("parses the waitlisted section count", () => {
-    expect(
-      waitlistedCount(candidate({ metrics: [{ ruleId: "w", penalty: 0.5, detail: "3 waitlisted sections" }] })),
-    ).toBe(3);
-  });
-
-  it("returns 0 when the rule is absent", () => {
-    expect(waitlistedCount(candidate())).toBe(0);
-  });
-});
-
-describe("describeCandidate", () => {
-  const result = candidate({
-    metrics: [{ ruleId: "w", penalty: 0.2, detail: "2 waitlisted sections" }],
-    extras: {
-      ...candidate().extras,
-      walkMinutesByTerm: { fall: 30, winter: 7.5 },
-      daysOnCampus: { fall: [1, 3], winter: [2] },
-    },
-  });
-
-  it("only counts the given term", () => {
-    expect(describeCandidate(result, "winter", [block(2, 9, 10), block(2, 12, 13)])).toEqual([
-      "1 day on campus",
-      "8 min walking",
-      "longest gap 2 h",
-      "2 waitlisted",
-    ]);
-  });
-
-  it("leaves out figures with nothing to report", () => {
-    expect(describeCandidate(candidate(), "fall", [])).toEqual([]);
   });
 });
 

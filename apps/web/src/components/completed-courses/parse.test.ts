@@ -128,7 +128,17 @@ describe("isCourseList", () => {
 });
 
 describe("planImport", () => {
-  it("fills in missing grades but never replaces one", () => {
+  it("offers a passed retake over a saved failure only with explicit selection", () => {
+    const { courses } = parse("CSC148H1 49\nCSC148H1 72\nCSC207H1 40\nMAT137Y1 80");
+    const entries = planImport(courses, { CSC148H1: 49, CSC207H1: 42, MAT137Y1: 50 });
+    expect(entries).toMatchObject([
+      { code: "CSC148H1", kind: "grade", previousGrade: 49, grade: 72, selectedByDefault: false },
+      { code: "CSC207H1", kind: "added", selectedByDefault: false },
+      { code: "MAT137Y1", kind: "added", selectedByDefault: false },
+    ]);
+  });
+
+  it("fills in missing grades but never replaces a pass", () => {
     const { courses } = parse("CSC148H1 84\nMAT137Y1 90\nCSC207H1 70\nHIS100Y1 40");
     const entries = planImport(courses, { CSC148H1: null, MAT137Y1: 60 });
 

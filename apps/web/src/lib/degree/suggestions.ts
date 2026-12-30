@@ -172,6 +172,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     completed,
     planned: target.published ? prior : prior.map((pin) => ({ ...pin, previousYear: true })),
     faculty: input.faculty,
+    cumulativeGpa: input.cumulativeGpa,
     historyComplete: input.historyComplete,
     permissions: input.permissions,
   };
@@ -338,7 +339,7 @@ function findCandidates(
     if (
       !course ||
       // Suggestions follow the Arts & Science calendar and its credit rules.
-      course.faculty?.code === "APSC" ||
+      (course.faculty && course.faculty.code !== "ARTSC") ||
       counted.has(code) ||
       !courseCreditWeight(code) ||
       course.maxCredit === 0 ||

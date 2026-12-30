@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Panel, panelDomId } from "./panel";
+import { jumpTo, Panel, panelDomId } from "./panel";
 import { formatCredits, ProgressBar } from "./program-meta";
 import { useBreadth, type BreadthState } from "./use-breadth";
 
@@ -202,16 +202,26 @@ function ManualBreadthCourses({
     return null;
   }
 
+  // Grouped so a long history states each reason once, not once per course.
+  const groups = new Map<string, string[]>();
+  for (const code of manualCodes) {
+    const reason = manualReason(code, index);
+    groups.set(reason, [...(groups.get(reason) ?? []), code]);
+  }
+
   return (
-    <div className="mt-4 border-t pt-3">
-      <p className="text-xs text-muted-foreground">
-        Check the breadth category for each course against the calendar.
-      </p>
-      <ul className="mt-2 space-y-1.5">
-        {manualCodes.map((code) => (
-          <ManualBreadthCourse key={code} code={code} index={index} />
-        ))}
-      </ul>
+    <div className="mt-4 space-y-3 border-t pt-3">
+      <h3 className="text-xs font-semibold">Check these against the calendar</h3>
+      {[...groups].map(([reason, group]) => (
+        <div key={reason}>
+          <p className="text-xs text-muted-foreground">{reason}</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {group.map((code) => (
+              <ManualBreadthCourse key={code} code={code} index={index} />
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }
@@ -233,14 +243,9 @@ function ManualBreadthCourse({
   const weight = index.weights?.get(code) ?? courseCreditWeight(code);
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex-1 basis-32 text-xs">
-        <span className="font-mono">{code}</span>
-        <p className="text-muted-foreground">
-          {manualReason(code, index, suggested !== undefined)}
-        </p>
-      </div>
-      <div className="flex w-56 min-w-0 flex-col gap-1.5">
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <span className="font-mono text-xs">{code}</span>
+      <div className="flex w-56 max-w-full min-w-0 flex-col gap-1.5">
         <Select
           value={first ? String(first) : assignments[code] === 0 ? "0" : ""}
           onValueChange={(value) => {
@@ -309,24 +314,30 @@ function ManualBreadthCourse({
   );
 }
 
-/** Why the student is asked about a course. */
-function manualReason(code: string, index: BreadthIndex, isSuggested: boolean): string {
+/**
+ * Why the student is asked about a course. It must not depend on their answer,
+ * or answering would move the row to another group and drop keyboard focus.
+ */
+function manualReason(code: string, index: BreadthIndex): string {
   const either = index.eitherOr?.get(code);
 
   if (either) {
-    return `Listed under categories ${either.join(" and ")}, but a half credit counts toward only one. Choose which.`;
+    return `Listed under categories ${either.join(" and ")}. A half credit counts toward only one, so choose which.`;
   }
 
-  if (index.listed.has(code)) {
-    return "This is this year’s category. Change it if yours was different.";
+  const listed = index.listed.get(code);
+  if (listed) {
+    return listed.length
+      ? "Using this year’s category. Change it if yours was different."
+      : "No Arts & Science category listed. Check the calendar for the year you took it.";
   }
 
   if (index.weights?.has(code)) {
     return "Offerings have different categories. Choose the one you took.";
   }
 
-  return isSuggested
-    ? "Missing from this year’s timetable. Suggested from similar courses."
+  return usualBreadth(code, index)
+    ? "Missing from this year’s timetable. Suggestions come from similar courses."
     : "Missing from this year’s timetable.";
 }
 
@@ -352,11 +363,7 @@ export function BreadthJumpChip({
   return (
     <button
       type="button"
-      onClick={() =>
-        document
-          .getElementById(panelDomId(PANEL_ID))
-          ?.scrollIntoView({ behavior: "smooth", block: "start" })
-      }
+      onClick={() => jumpTo(panelDomId(PANEL_ID))}
       className={className}
     >
       <span>Breadth</span>

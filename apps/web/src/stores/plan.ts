@@ -6,7 +6,8 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { mainPlanOf, uniquePlanName } from "@/lib/plan-variations";
-import { courseAppliesToTerm, type Term } from "@/lib/timetable";
+import { noteRemoved } from "@/lib/degree/elective-prefs";
+import { courseAppliesToTerm, pinnedKey, type Term } from "@/lib/timetable";
 
 export const PLAN_STORAGE_KEY = "better-ttb:plans:v1";
 export const PLAN_STORAGE_VERSION = 2;
@@ -494,6 +495,7 @@ export function unpinCourse(
 ): Plan {
   return {
     ...plan,
+    prefs: noteRemoved(pinnedKey({ courseCode, sectionCode }))(plan.prefs),
     pinned: plan.pinned.filter(
       (pinned) =>
         pinned.courseCode !== courseCode || pinned.sectionCode !== sectionCode,

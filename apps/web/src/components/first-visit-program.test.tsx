@@ -73,7 +73,7 @@ it("keeps the program type for Engineering and the code for Arts & Science", asy
   expect(option("AEELEBASC").textContent).toBe("Electrical Engineering Degree");
   await query("nanoengineering minor");
   expect(option("AEMINNANO").textContent).toBe("Minor in Nanoengineering Minor");
-  await click(document.querySelector<HTMLElement>('button[aria-label="Faculty"]')!);
+  await click(document.querySelector<HTMLElement>('button[aria-label="Campus"]')!);
   await faculty("ARTSC");
   await query("cs major");
   expect(option(programInYear("ASMAJ1689", CURRENT_CALENDAR)).textContent).toBe("Computer Science Major ASMAJ1689");
