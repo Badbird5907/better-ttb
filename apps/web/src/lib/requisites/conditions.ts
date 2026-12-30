@@ -107,7 +107,9 @@ export function courseRequirements(course: Course, graph: RequisiteGraph): Cours
     : preparationRule(preparation, info?.recommendedPreparation, course.code, prereq.root, coreq.root);
   return {
     prereq, coreq, recprep,
-    sourceAvailable: info != null,
+    // Explicit nulls are normal in the feed. A stripped record with neither
+    // field is not evidence that there are no academic requirements.
+    sourceAvailable: info?.prerequisitesText !== undefined || info?.corequisitesText !== undefined,
     permission: hasPermission(prereq.root) || hasPermission(coreq.root),
   };
 }
@@ -172,7 +174,7 @@ function languageEvidence(text: string, codes: string[], graph: RequisiteGraph):
 /** Never mutate shared graph entries or give a student a free choice of programs. */
 function annotate(node: ReqNode, codes: string[], graph: RequisiteGraph): ReqNode {
   if (node.type === "text") {
-    if (node.concurrentWith) return node;
+    if (node.concurrentWith || node.ifTaken) return node;
     const parsed = prose(node.text);
     const evidence = languageEvidence(node.text, codes, graph);
     if (evidence) parsed.courseEvidence = evidence;

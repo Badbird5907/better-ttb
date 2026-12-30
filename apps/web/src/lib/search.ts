@@ -8,6 +8,7 @@ import type {
 import { courseLevel } from "@better-ttb/shared";
 import MiniSearch from "minisearch";
 
+import { supplementalElectiveTypes } from "@/lib/degree/engineering-supplements";
 import { sectionTopic } from "@/lib/meeting-notes";
 import { stripHtml } from "@/lib/sanitize";
 import type { Faculty } from "@/stores/term";
@@ -265,8 +266,16 @@ export function getCourseLevel(course: Course): string | null {
   return /^[A-Z]{3}[A-D]\d{2}[HY]3$/.test(course.code) ? String(courseLevel(course.code)) : null;
 }
 
-// The organization granting elective credit can differ from the teaching faculty.
+/** For discovery only. Degree credit still requires consistent timetable tags. */
 export function getEngineeringElectives(course: Course): string[] {
+  if (course.maxCredit === 0) return [];
+  const tags = timetableElectiveTypes(course);
+  const supplemental = supplementalElectiveTypes(course.code);
+  return ENGINEERING_ELECTIVE_CODES.filter(code => tags.includes(code) || supplemental.includes(code));
+}
+
+// The organization granting elective credit can differ from the teaching faculty.
+export function timetableElectiveTypes(course: Course): string[] {
   // Some zero-credit learning communities carry a CS tag.
   if (course.maxCredit === 0) return [];
 

@@ -12,6 +12,7 @@ type HomeFaculty = Faculty | "ERIN" | "SCAR";
 
 interface Answers {
   faculty: HomeFaculty | undefined;
+  cumulativeGpa?: number | undefined;
   historyComplete: boolean;
   permissions: string[];
 }
@@ -22,8 +23,13 @@ interface EligibilityStore {
   owner: string | null;
   answers: Answers;
   setFaculty: (faculty: HomeFaculty | undefined) => void;
+  setCumulativeGpa: (gpa: number | undefined) => void;
   setHistoryComplete: (complete: boolean) => void;
   setPermission: (courseCode: string, granted: boolean) => void;
+}
+
+function reportedGpa(value: unknown): number | undefined {
+  return typeof value === "number" && value >= 0 && value <= 4 ? value : undefined;
 }
 
 export function homeFaculty(value: unknown): HomeFaculty | undefined {
@@ -47,6 +53,7 @@ export const useEligibilityStore = create<EligibilityStore>()(
         owner: null,
         answers: empty,
         setFaculty: (faculty) => update((answers) => ({ ...answers, faculty })),
+        setCumulativeGpa: (gpa) => update((answers) => ({ ...answers, cumulativeGpa: reportedGpa(gpa) })),
         setHistoryComplete: (historyComplete) => update((answers) => ({ ...answers, historyComplete })),
         setPermission: (courseCode, granted) => {
           const code = courseCode.trim().toUpperCase();
@@ -75,6 +82,7 @@ export const useEligibilityStore = create<EligibilityStore>()(
           owner: saved.owner,
           answers: {
             faculty: homeFaculty(answers?.faculty),
+            cumulativeGpa: reportedGpa(answers?.cumulativeGpa),
             historyComplete: answers?.historyComplete === true,
             permissions: Array.isArray(answers?.permissions)
               ? answers.permissions.filter((code) => typeof code === "string" && isValidCourseCode(code))
@@ -99,10 +107,13 @@ if (typeof window !== "undefined") {
   useCompletedCoursesStore.subscribe(({ courses }, previous) => {
     const settings = useEligibilityStore.getState();
     const owner = useAccountStore.getState().user?.id ?? null;
-    if (!settings.answers.historyComplete || settings.owner !== owner) return;
+    if (settings.owner !== owner) return;
+    if (!settings.answers.historyComplete && settings.answers.cumulativeGpa === undefined) return;
     if (Object.keys(courses).length || !Object.keys(previous.courses).length) return;
     try {
-      settings.setHistoryComplete(false);
+      useEligibilityStore.setState({
+        answers: { ...settings.answers, historyComplete: false, cumulativeGpa: undefined },
+      });
     } catch {
       // Storage may be full. Let the completed-courses store finish its write.
     }

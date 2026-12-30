@@ -1,5 +1,3 @@
-import type { CandidateTimetable } from "@better-ttb/generator";
-
 import { courseAppliesToTerm, type Term, type TimetableBlock } from "@/lib/timetable";
 import type { Plan } from "@/stores/plan";
 import { millisofdayToHHMM } from "@better-ttb/shared";
@@ -58,22 +56,6 @@ export function formatMinutes(value: number): string {
   return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
 }
 
-/**
- * Count of waitlisted sections reported by an avoid-waitlist metric. Detail
- * strings look like `3 waitlisted sections`. Returns 0 when the rule is absent.
- */
-export function waitlistedCount(candidate: CandidateTimetable): number {
-  for (const metric of candidate.metrics) {
-    const match = /^(\d+) waitlisted/.exec(metric.detail);
-
-    if (match) {
-      return Number(match[1]);
-    }
-  }
-
-  return 0;
-}
-
 /** "6 fall, 4 winter courses". Full-year courses count in both. */
 export function describeCourseCount(plan: Pick<Plan, "pinned">): string {
   const count = (term: Term) =>
@@ -100,27 +82,5 @@ export function describeBlocks(
     `earliest start ${millisofdayToHHMM(Math.min(...blocks.map((block) => block.startMillis)))}`,
     gap > 0 && `longest gap ${formatMinutes(gap)}`,
     blocks.some((block) => block.conflict) && "classes overlap",
-  ].filter((part) => part !== false);
-}
-
-/**
- * The figures under each generated option, for the term on screen. A full-year
- * course also meets in the other term, which must not count here.
- */
-export function describeCandidate(
-  candidate: CandidateTimetable,
-  term: Term,
-  blocks: readonly TimetableBlock[],
-): string[] {
-  const days = candidate.extras.daysOnCampus[term].length;
-  const walk = candidate.extras.walkMinutesByTerm[term];
-  const gap = longestGapMinutes(blocks);
-  const waitlisted = waitlistedCount(candidate);
-
-  return [
-    days > 0 && `${days} ${days === 1 ? "day" : "days"} on campus`,
-    walk >= 0.5 && `${formatMinutes(walk)} walking`,
-    gap > 0 && `longest gap ${formatMinutes(gap)}`,
-    waitlisted > 0 && `${waitlisted} waitlisted`,
   ].filter((part) => part !== false);
 }

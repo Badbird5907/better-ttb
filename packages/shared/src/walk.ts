@@ -58,19 +58,28 @@ export function walkSecondsFromMap(
  * route so far. A weekly stop replaces them all, an undated lab can be skipped.
  * Split only on phases shared by multiple stops, so that e.g. a tutorial is
  * absent exactly when its practical is present.
+ * With end times, a shorter class inside another cannot move the next
+ * departure earlier. Apply this separately to each possible week.
  */
 export function visitWalks<T>(
   stops: readonly T[],
   weeksOf: (stop: T) => AlternateWeeks | undefined,
   visit: (from: T, to: T) => number,
+  endOf?: (stop: T) => number,
 ): number {
   if (stops.length < 2) return 0;
+  const nested = (from: number, to: number) => endOf && endOf(stops[to]!) < endOf(stops[from]!);
   if (!stops.some((stop) => {
     const weeks = weeksOf(stop);
     return weeks?.campus || weeks?.weeks;
   })) {
     let total = 0;
-    for (let i = 1; i < stops.length; i++) total += visit(stops[i - 1]!, stops[i]!);
+    let from = 0;
+    for (let i = 1; i < stops.length; i++) {
+      if (nested(from, i)) continue;
+      total += visit(stops[from]!, stops[i]!);
+      from = i;
+    }
     return total;
   }
 
@@ -105,21 +114,22 @@ export function visitWalks<T>(
       }
       if (phase && side !== undefined && phase.side !== side) continue;
 
-      let longest = 0;
+      // -1 is the route where no stop has run yet, e.g. a skipped lab.
+      const required = dates || !weeks[i]?.campus || side != null;
+      let longest = -1;
       for (const [from, minutes] of routes) {
-        longest = Math.max(longest, minutes + distance(from, i));
+        if (from !== -1 && nested(from, i)) continue;
+        longest = Math.max(longest, from === -1 ? 0 : minutes + distance(from, i));
+        if (required) routes.delete(from);
       }
-      // Until we reach a required stop, a later class may also follow
-      // any of the earlier stops in weeks when this one doesn't run.
-      if (dates || !weeks[i]?.campus || side != null) routes.clear();
-      routes.set(i, longest);
+      if (longest >= 0) routes.set(i, longest);
     }
     return Math.max(0, ...routes.values());
   }
 
   // A route must be possible in a single week, including weeks outside all lists.
-  let longest = follow(0, new Map());
+  let longest = follow(0, new Map([[-1, 0]]));
   const dates = new Set(weeks.flatMap(rule => rule?.weeks ?? []));
-  for (const week of dates) longest = Math.max(longest, follow(0, new Map(), week));
+  for (const week of dates) longest = Math.max(longest, follow(0, new Map([[-1, 0]]), week));
   return longest;
 }

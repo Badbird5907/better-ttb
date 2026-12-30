@@ -1,7 +1,7 @@
 import { oppositeWeeks, type MeetingTime, type Section } from "@better-ttb/shared";
 
-import type { TimetableConflict } from "./types";
-import { activeMeetings, meetingsShareTerm, sharedWeeks } from "./time";
+import type { SelectedSection, Term, TimetableConflict } from "./types";
+import { activeMeetings, meetingRunsInTerm, meetingsShareTerm, sharedWeeks } from "./time";
 
 type Selection = readonly { section: Section }[];
 
@@ -32,6 +32,7 @@ export function conflictsBetweenSections(
   first: Section,
   second: Section,
   selection?: Selection,
+  displayedTerm?: Term,
 ): TimetableConflict[] {
   const conflicts: TimetableConflict[] = [];
 
@@ -42,7 +43,10 @@ export function conflictsBetweenSections(
         continue;
       }
 
+      const outside = displayedTerm &&
+        (!meetingRunsInTerm(firstMeeting, displayedTerm) || !meetingRunsInTerm(secondMeeting, displayedTerm));
       conflicts.push({
+        ...(outside && { term: displayedTerm === "fall" ? "winter" : "fall" }),
         day: firstMeeting.start.day,
         first: first.name,
         second: second.name,
@@ -122,15 +126,20 @@ function meetingConflictOverlap(
 
 /** Warnings for plausible overlaps that must not eliminate a timetable. */
 export function possibleConflicts(
-  entries: readonly { courseCode: string; section: Section }[],
+  entries: readonly { courseCode: string; section: Section; sectionCode?: string }[],
+  fixed: readonly SelectedSection[] = [],
 ): string[] {
   const warnings: string[] = [];
+  const all = fixed.length ? [...entries, ...fixed] : entries;
   for (const [index, left] of entries.entries()) {
-    for (const right of entries.slice(index + 1)) {
+    const end = left.sectionCode === "Y" ? all.length : entries.length;
+    for (let i = index + 1; i < end; i++) {
+      const right = all[i]!;
+      const context = i >= entries.length || (left.sectionCode === "Y" && right.sectionCode === "Y") ? all : entries;
       const possible = left.section.meetingTimes.some((a) =>
         right.section.meetingTimes.some((b) =>
           !(left.courseCode === right.courseCode && (a.reservedTest || b.reservedTest)) &&
-          meetingsMayConflict(a, b, entries, entries),
+          meetingsMayConflict(a, b, context, context),
         ),
       );
       if (possible) {

@@ -59,6 +59,14 @@ describe("CSC309H1 engineering alternative", () => {
     expect(check(course, { APS105H1: 75, ECE244H1: null }, { faculty: "APSC" }).status).toBe("met");
   });
 
+  it("checks ESC180 against the whole plan and the selected term", () => {
+    const planned = [plan("CSC309H1", "S"), plan("ESC180H1", "F"), plan("CSC209H1", "S")];
+    expect(check(course, {}, { planned, faculty: "APSC" }).status).toBe("on-track");
+    expect(check(course, {}, { planned, faculty: "ARTSC" }).status).toBe("missing");
+    expect(check(course, {}, { planned }).status).toBe("review");
+    expect(check(course, {}, { planned: [plan("ESC180H1", "S")], faculty: "APSC" }).status).toBe("missing");
+  });
+
   it("only needs the faculty for the verdict if the outcome changes", () => {
     const unknown = check(course, { ESC180H1: 75 });
     expect(unknown.status).toBe("review");
@@ -94,6 +102,14 @@ describe("CSC265H1 conditional companion", () => {
     expect(check(course, { CSC236H1: 85, STA247H1: null }).status).toBe("met");
     expect(check(course, { CSC236H1: 84, STA247H1: null }).status).toBe("missing");
   });
+
+  it("respects the previous year's pending grade and an unconfirmed companion history", () => {
+    const planned = [{ ...plan("CSC240H1", "S"), previousYear: true }, plan("MAT377H1", "Y")];
+    expect(check(course, {}, { planned }).status).toBe("grade-pending");
+    expect(check(course, { CSC240H1: 70 }, { planned }).status).toBe("on-track");
+    expect(check(course, { CSC240H1: 70 }, { historyComplete: false }).status).toBe("review");
+    expect(check(course, { CSC240H1: 70 }, { permissions: new Set([course.code]) }).status).toBe("missing");
+  });
 });
 
 describe("course marks and averages", () => {
@@ -116,6 +132,14 @@ describe("course marks and averages", () => {
     expect(check(course, { ...done, CSC165H1: null, CSC111H1: 60 })).toMatchObject({
       status: "met", reasons: [], options: [],
     });
+  });
+
+  it("checks both 60% groups independently across campuses", () => {
+    expect(check(course, { CSCA48H3: 60, MAT102H5: 60 }).status).toBe("met");
+    expect(check(course, { CSCA48H3: 59, MAT102H5: 95 }).status).toBe("missing");
+    expect(check(course, { CSC148H5: 95, CSCA67H3: 59 }).status).toBe("missing");
+    expect(check(course, { CSC148H5: 95, CSCA67H3: 59 }, { historyComplete: false }).status).toBe("review");
+    expect(check(course, { CSC111H1: 59 }).status).toBe("missing");
   });
 
   it("keeps STA357H1's average across both courses", () => {
@@ -254,6 +278,8 @@ describe("evidence and applicability", () => {
     const missing = { ...empty, cmCourseInfo: null } as Course;
     expect(check(missing).status).toBe("review");
     expect(check(missing).reasons.join(" ")).toMatch(/unavailable/i);
+    expect(check({ ...empty, cmCourseInfo: { description: "Course" } } as Course).status).toBe("review");
+    expect(check({ ...empty, cmCourseInfo: { prerequisitesText: null, corequisitesText: null } } as Course).status).toBe("none-listed");
     expect(check(empty).status).toBe("none-listed");
     const advice = {
       ...empty,

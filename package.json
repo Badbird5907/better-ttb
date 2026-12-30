@@ -12,6 +12,7 @@
     "buildings:refresh": "node tools/refresh-buildings.mjs",
     "dev": "turbo dev",
     "enrolment:backfill": "tsx tools/backfill-enrolment.ts",
+    "programs:engineering:supplements": "tsx tools/refresh-engineering-supplements.ts",
     "programs:engineering": "tsx tools/refresh-engineering.ts",
     "programs:campuses": "tsx tools/refresh-campuses.ts",
     "programs:refresh": "tsx tools/refresh-programs.ts",

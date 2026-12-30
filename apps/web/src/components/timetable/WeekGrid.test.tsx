@@ -26,6 +26,16 @@ const block: TimetableBlock = {
 };
 
 describe("WeekGrid", () => {
+  it("marks just the section that changed, even on a compact preview", () => {
+    const blocks = [block, nextBackToBackBlock()].map(entry => ({ ...entry, preview: true }));
+    const html = renderToStaticMarkup(React.createElement(WeekGrid, {
+      compact: true, labelled: true, blocks, changedSectionKeys: new Set([block.sectionKey]),
+    }));
+    expect(html.match(/Changed section/g)).toHaveLength(1);
+    expect(html.match(/border-dashed/g)).toHaveLength(1);
+    expect(html).toContain("10:00");
+  });
+
   // Regression: DEFAULT_START/END were once computed from a const declared later
   // in the module (TDZ). The minified bundle yielded NaN instead of throwing,
   // which produced invalid CSS (grid-template-rows: NaNpx, top: NaN%) that the
@@ -86,6 +96,14 @@ describe("WeekGrid", () => {
     expect(html).toContain("4 min");
     expect(html).toContain("Walk BA -&gt; MP, ~4 min");
     expect(html).toContain("text-white");
+  });
+
+  it("shows the walk after the longer class when a tutorial runs inside it", () => {
+    const hour = 3_600_000;
+    const longer = { ...block, id: "longer", startMillis: 9 * hour, endMillis: 12 * hour };
+    const next = nextBackToBackBlock({ buildingCode: "MP", startMillis: 12 * hour, endMillis: 13 * hour });
+    const html = renderToStaticMarkup(React.createElement(WeekGrid, { blocks: [longer, block, next] }));
+    expect(html).toContain("Walk BA -&gt; MP, ~4 min");
   });
 
   it("renders the TL-to-BF back-to-back transfer as a red thirteen-minute walk", () => {

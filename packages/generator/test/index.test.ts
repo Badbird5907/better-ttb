@@ -121,8 +121,8 @@ describe("generate selections", () => {
 
     expect(locked.candidates).toHaveLength(1);
     expect(locked.candidates[0]?.selections).toEqual([
-      { courseCode: "CSC108H1", teachMethod: "LEC", sectionName: "LEC0201" },
-      { courseCode: "CSC108H1", teachMethod: "TUT", sectionName: "TUT0201" },
+      { courseCode: "CSC108H1", sectionCode: "F", teachMethod: "LEC", sectionName: "LEC0201" },
+      { courseCode: "CSC108H1", sectionCode: "F", teachMethod: "TUT", sectionName: "TUT0201" },
     ]);
   });
 
@@ -189,6 +189,22 @@ describe("rule evaluation", () => {
     });
     expect(asyncOnly.stats.feasible).toBe(1);
     expect(asyncOnly.candidates[0]?.selections[0]?.sectionName).toBe("LEC0301");
+  });
+
+  it("does not count a gap inside a longer class when its tutorial overlaps", () => {
+    const nested = course("AAA100H1", "F", [
+      section("LEC0101", "LEC", [meeting(1, ms(9), ms(12))]),
+      section("TUT0101", "TUT", [meeting(1, ms(10), ms(11))]),
+    ]);
+    const next = course("BBB100H1", "F", [
+      section("LEC0101", "LEC", [meeting(1, ms(12), ms(13))]),
+      section("LEC0201", "LEC", [meeting(1, ms(13), ms(14))]),
+    ]);
+    const result = generate([{ course: nested }, { course: next }], {
+      rules: [{ id: "gap", kind: "max-gap", mode: "hard", weight: 1, maxGapMinutes: 0 }],
+    });
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0]?.selections.at(-1)?.sectionName).toBe("LEC0101");
   });
 
   it("scores soft max-gap proportionally and rejects hard max-gap violations", () => {
@@ -269,6 +285,29 @@ describe("rule evaluation", () => {
     });
 
     expect(hard.candidates).toHaveLength(0);
+  });
+
+  it("keeps the walk from the end of a lecture around a nested tutorial, even in clash mode", () => {
+    const lecture = meeting(1, ms(9), ms(12), { buildingCode: "BA" });
+    const tutorial = meeting(1, ms(10), ms(11), { buildingCode: "BA" });
+    const next = course("BBB100H1", "F", [
+      section("LEC0101", "LEC", [meeting(1, ms(12), ms(13), { buildingCode: "SS" })]),
+    ]);
+    const walkSeconds = { "BA|SS": 20 * 60 };
+    const rule: RuleConfig = { id: "walk", kind: "max-walk", mode: "hard", weight: 1, maxWalkMinutes: 10 };
+    for (const alternateWeeks of [undefined, { start: "2026-09-14", weeks: ["2026-09-14"] }]) {
+      const nested = course("AAA100H1", "F", [
+        section("LEC0101", "LEC", [alternateWeeks ? { ...lecture, alternateWeeks } : lecture]),
+        section("TUT0101", "TUT", [tutorial]),
+      ]);
+      const inputs = [{ course: nested }, { course: next }];
+      for (const allowConflicts of [false, true]) {
+        const options = { walkSeconds, allowConflicts };
+        expect(generate(inputs, { ...options, rules: [] }).candidates[0]?.extras.tightTransfers)
+          .toContainEqual(expect.objectContaining({ gapMin: 0, walkMin: 20 }));
+        expect(generate(inputs, { ...options, rules: [rule] }).candidates).toHaveLength(0);
+      }
+    }
   });
 
   it("applies the 10-minute UofT grace to back-to-back walk feasibility", () => {
@@ -763,7 +802,7 @@ describe("candidate dedupe", () => {
     expect(result.stats.feasible).toBe(2);
   });
 
-  it("does not collapse same-time sections that differ in instructor", () => {
+  it("keeps instructors selectable within the same layout", () => {
     const input = course("CSC148H1", "F", [
       section("LEC0101", "LEC", [meeting(1, ms(9), ms(10))]),
       section("TUT0101", "TUT", [meeting(2, ms(14), ms(15))], {
@@ -776,7 +815,10 @@ describe("candidate dedupe", () => {
 
     const result = generate([{ course: input }], { rules: noRules, maxResults: 10 });
 
-    expect(result.candidates).toHaveLength(2);
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0]?.variantCount).toBe(2);
+    expect(result.candidates[0]?.selections[1]?.sectionName).toBe("TUT0101");
+    expect(result.candidates[0]?.variants?.[0]?.selections[1]?.sectionName).toBe("TUT0102");
     expect(result.stats.feasible).toBe(2);
   });
 

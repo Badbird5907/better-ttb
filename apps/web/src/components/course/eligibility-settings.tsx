@@ -7,8 +7,8 @@ export function EligibilitySettings({ courseCode, allowPermission }: {
   courseCode: string;
   allowPermission: boolean;
 }) {
-  const { faculty, historyComplete, permissions } = useEligibilityAnswers();
-  const { setFaculty, setHistoryComplete, setPermission } = useEligibilityStore.getState();
+  const { faculty, cumulativeGpa, historyComplete, permissions } = useEligibilityAnswers();
+  const { setFaculty, setCumulativeGpa, setHistoryComplete, setPermission } = useEligibilityStore.getState();
   const code = courseCode.trim().toUpperCase();
   const reported = allowPermission && permissions.includes(code);
 
@@ -35,6 +35,20 @@ export function EligibilitySettings({ courseCode, allowPermission }: {
               <option key={value} value={value}>{name}</option>
             ))}
           </select>
+        </label>
+        <label className="mt-2 grid gap-1.5">
+          Cumulative GPA (optional, 0–4.0)
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={4}
+            step="any"
+            className="h-11 w-full rounded-md border border-input bg-background px-2 text-base focus-visible:outline-2 focus-visible:outline-ring sm:text-sm"
+            placeholder="Unknown"
+            value={cumulativeGpa ?? ""}
+            onChange={(event) => setCumulativeGpa(event.currentTarget.valueAsNumber)}
+          />
         </label>
         <label className="flex min-h-11 cursor-pointer items-center gap-2">
           <input

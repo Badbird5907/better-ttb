@@ -258,9 +258,10 @@ describe("classes that meet in alternate weeks only according to the course note
     expect(meetingsConflict(only(BIO130, "PRA2000"), only(sameSlot, "PRA0301"))).toBe(true);
   });
 
-  it("keeps both week groups as separate options", () => {
+  it("keeps both week groups selectable within the same visible layout", () => {
     const { candidates } = generate([{ course: BIO130, locked: { LEC: "LEC0101" } }], { rules: [] });
-    expect(candidates.map((candidate) => candidate.selections[1]?.sectionName).sort()).toEqual([
+    const choices = candidates.flatMap((option) => [option, ...option.variants ?? []]);
+    expect(choices.map((candidate) => candidate.selections[1]?.sectionName).sort()).toEqual([
       "PRA0301",
       "PRA0302",
       "PRA2000",

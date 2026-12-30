@@ -251,7 +251,7 @@ function buildTransfers(stops: readonly ItineraryStop[]) {
       severity: walkMin === null ? "warn" : classifyTransfer(graceGapMin, walkMin),
     });
     return walkMin ?? 0;
-  });
+  }, (stop) => stop.endMillis);
 
   return { transfers, totalWalkMinutes: roundMinutes(minutes) };
 }

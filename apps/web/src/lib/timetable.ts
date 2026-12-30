@@ -25,6 +25,7 @@ import {
 } from "@better-ttb/shared";
 
 import { isSectionWaitlisted } from "@/lib/section-status";
+import { stripHtml } from "@/lib/sanitize";
 import type { PinnedCourse, Plan } from "@/stores/plan";
 
 export type Term = "fall" | "winter";
@@ -211,7 +212,8 @@ export function selectedSectionsFromCandidate(
 ): SelectedTimetableSection[] {
   return candidate.selections.flatMap((selection) => {
     const matchingPinned = plan.pinned.find((pinned) => {
-      if (pinned.courseCode !== selection.courseCode) {
+      if (pinned.courseCode !== selection.courseCode ||
+        (selection.sectionCode && pinned.sectionCode !== selection.sectionCode)) {
         return false;
       }
 
@@ -387,22 +389,47 @@ export function planForTerm(plan: Plan, term: Term): Plan {
   };
 }
 
-/**
- * Generator inputs for the courses that run in `term`. The other term's
- * half-courses are left out, but a full-year course still meets alongside them:
- * its sections that would clash with ones already chosen there are excluded.
- */
+// A note about optional *attendance*, or an extracurricular trip, does not
+// make an enrolment component optional. Require a statement about the whole
+// activity, an actual section of that type and no links in either direction.
+export function optionalActivities(course: Course, pin: PinnedCourse): string[] {
+  if (!course.notes?.length || !course.primaryTeachMethod) return [];
+  const notes = course.notes.map(({ content }) => stripHtml(content)).join(" ");
+  const options: string[] = [];
+  for (const [method, label] of [["TUT", "tutorials"], ["PRA", "practicals"]] as const) {
+    if (method === course.primaryTeachMethod || pin.chosen[method]) continue;
+    if (!new RegExp("\\b(?:optional (?:weekly )?" + label + " are offered|" + label + " are optional)\\b", "i").test(notes)) continue;
+    if (/\b(?:mandatory|required|must|except|only)\b/i.test(notes)) continue;
+    const activities = course.sections.filter(s => s.teachMethod === method);
+    if (!activities.length || activities.some(s => s.linkedMeetingSections?.length || s.notes?.length)) continue;
+    if (course.sections.some(s => s.requiredPractical || s.recommendedPartner ||
+      s.linkedMeetingSections?.some(link => link.teachMethod === method))) continue;
+    options.push(method);
+  }
+  return options;
+}
+
+/** Other-term half courses constrain full-year choices without becoming
+ * candidates themselves. Their locks stay in the plan, including on fallback. */
+export function fixedSectionsForTerm(plan: Plan, coursesByKey: Map<string, Course>, term: Term) {
+  if (!plan.pinned.some(pin => pin.sectionCode === "Y")) return [];
+  return selectedSectionsFromPlan(plan, coursesByKey)
+    .filter(({ course }) => !courseAppliesToTerm(course.sectionCode, term))
+    .map(({ course, teachMethod, section }, index) => ({
+      inputIndex: -1 - index,
+      courseCode: course.code,
+      sectionCode: course.sectionCode,
+      teachMethod,
+      section,
+    }));
+}
+
 export function buildGeneratorCourseInputs(
   plan: Plan,
   coursesByKey: Map<string, Course>,
   term: Term,
+  omittedActivities?: ReadonlySet<string>,
 ): CourseInput[] {
-  const outsideTerm = planSelectedFromTimetableSections(
-    selectedSectionsFromPlan(plan, coursesByKey).filter(
-      (selected) => !courseAppliesToTerm(selected.course.sectionCode, term),
-    ),
-  );
-
   return planForTerm(plan, term).pinned.flatMap((pinned) => {
     const course = coursesByKey.get(pinnedKey(pinned));
 
@@ -411,6 +438,14 @@ export function buildGeneratorCourseInputs(
     }
 
     const input: CourseInput = { course };
+    if (omittedActivities?.size) {
+      const skip = optionalActivities(course, pinned).filter(method =>
+        omittedActivities.has(pinnedKey(pinned) + ":" + method),
+      );
+      if (skip.length) {
+        input.course = { ...course, sections: course.sections.filter(s => !skip.includes(s.teachMethod)) };
+      }
+    }
 
     // Any section the user explicitly chose is locked automatically; clearing a
     // choice (setting it to Auto) removes it here and lets the generator optimize.
@@ -422,19 +457,6 @@ export function buildGeneratorCourseInputs(
 
     if (Object.keys(lockedChoices).length > 0) {
       input.locked = lockedChoices;
-    }
-
-    if (course.sectionCode === "Y" && outsideTerm.length > 0) {
-      const excluded = course.sections.filter(
-        (section) =>
-          // A section the user picked stays, even if it clashes.
-          lockedChoices[section.teachMethod] !== section.name &&
-          sectionConflictsWithPlan(section, "Y", "", outsideTerm) !== null,
-      );
-
-      if (excluded.length > 0) {
-        input.excludedSections = excluded.map((section) => section.name);
-      }
     }
 
     return [input];

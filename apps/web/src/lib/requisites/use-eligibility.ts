@@ -21,11 +21,11 @@ export function eligibilityLabel(status: EligibilityStatus): string {
 export function useEligibilityContext(): EligibilityContext {
   const completed = usePassedCourses();
   const pinned = usePlanStore((state) => activePlanFromState(state).pinned);
-  const { faculty, historyComplete, permissions } = useEligibilityAnswers();
+  const { faculty, cumulativeGpa, historyComplete, permissions } = useEligibilityAnswers();
   const reported = useMemo(() => new Set(permissions), [permissions]);
 
   return useMemo(
-    () => ({ completed, planned: pinned, faculty, historyComplete, permissions: reported }),
-    [completed, pinned, faculty, historyComplete, reported],
+    () => ({ completed, planned: pinned, faculty, cumulativeGpa, historyComplete, permissions: reported }),
+    [completed, pinned, faculty, cumulativeGpa, historyComplete, reported],
   );
 }

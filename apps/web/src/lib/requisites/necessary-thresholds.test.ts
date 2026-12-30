@@ -140,6 +140,9 @@ it("BIOB97H3 rejects excess completed credits, keeping the disputed boundary for
   expect(check(course, eleven + " BIOA02H3").status).toBe("missing");
   expect(check(course, eleven).status).toBe("review");
   expect(check(course, eleven, { planned: [{ courseCode: "BIOA02H3", sectionCode: "F" }] }).status).toBe("review");
+  const below = eleven.replace("BIOA01H3", "");
+  expect(check(course, below, { planned: [{ courseCode: "BIOA02H3", sectionCode: "F" }] }).status).toBe("met");
+  expect(check(course, below, { historyComplete: false }).status).toBe("review");
 });
 
 it("PHLC05H3 enforces additional credits even when the focus needs review", () => {

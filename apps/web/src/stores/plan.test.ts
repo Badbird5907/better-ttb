@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { finderElectives, rememberAdded } from "@/lib/degree/elective-prefs";
 
 import {
   PLAN_STORAGE_VERSION,
@@ -30,6 +31,21 @@ describe("plan reducers", () => {
     expect(cleared.pinned[0]?.chosen.LEC).toBeNull();
     expect(renamed.name).toBe("Fall plan");
     expect(unpinned.pinned).toHaveLength(0);
+  });
+
+  it("keeps finder removals across reload without adopting an independent pin", () => {
+    const original = chooseSection(createPlan("Draft"), "CSC108H1", "S", "LEC", "LEC0201");
+    const withFall = pinCourse(original, "CSC108H1", "F");
+    withFall.prefs = rememberAdded(["CSC108H1:F"])(withFall.prefs);
+    expect(finderElectives(withFall).added).toEqual(["CSC108H1:F"]);
+    const removed = unpinCourse(withFall, "CSC108H1", "F");
+    const stored = JSON.stringify({ plans: [removed], activePlanId: removed.id });
+    const plan = migratePlanStoreState(JSON.parse(stored), PLAN_STORAGE_VERSION).plans[0]!;
+    expect(plan.pinned).toEqual(original.pinned);
+    expect(finderElectives(plan)).toEqual({ added: [], removed: ["CSC108H1:F"] });
+    const repinned = pinCourse(plan, "CSC108H1", "F");
+    expect(finderElectives(repinned)).toEqual({ added: [], removed: [] });
+    expect(unpinCourse(repinned, "CSC108H1", "S").pinned.map(pin => pin.sectionCode)).toEqual(["F"]);
   });
 
   it("resets only the courses that run in the given term", () => {

@@ -260,21 +260,19 @@ function evaluateMaxGap(
   const gaps: number[] = [];
 
   for (const term of TERMS) {
-    for (const day of DAY_NUMBERS) {
-      const meetings = context.meetingsByTerm[term].filter((meeting) => meeting.day === day);
-
-      for (let index = 0; index < meetings.length - 1; index += 1) {
-        const current = meetings[index];
-        const next = meetings[index + 1];
-        if (!current || !next) {
-          continue;
-        }
-
-        const gap = millisToMinutes(next.startMillis - current.endMillis);
-        if (gap > threshold) {
-          gaps.push(gap);
-        }
+    // Nested meetings are possible even in strict mode (official overlaps).
+    // A break only starts when the last occupied block has ended.
+    let day = 0;
+    let occupiedUntil = 0;
+    for (const meeting of context.meetingsByTerm[term]) {
+      if (day !== meeting.day) {
+        day = meeting.day;
+        occupiedUntil = meeting.endMillis;
+        continue;
       }
+      const gap = millisToMinutes(meeting.startMillis - occupiedUntil);
+      if (gap > threshold) gaps.push(gap);
+      occupiedUntil = Math.max(occupiedUntil, meeting.endMillis);
     }
   }
 
@@ -642,7 +640,7 @@ function buildTransfers(
           walkMin,
         });
         return roundMinutes(walkMin ?? 0);
-      });
+      }, (stop) => stop.endMillis);
       if (alternating) alternateDays.push({ term, day, minutes: total });
     }
   }
@@ -717,7 +715,11 @@ function daysForMeetings(meetings: ScheduledMeeting[]): DayNumber[] {
 }
 
 function isOnCampusMeeting(meeting: ScheduledMeeting): boolean {
-  const { building } = meeting.meeting;
+  return isCampusMeeting(meeting.meeting);
+}
+
+export function isCampusMeeting(meeting: MeetingTime): boolean {
+  const { building } = meeting;
   // Multiple room assignments can imply campus attendance without a single
   // known destination for the walking-time calculation.
   const physical = (room: MeetingTime["building"]) =>
@@ -748,7 +750,9 @@ function shouldSkipHardRule(rule: RuleConfig, options: HardRuleOptions): boolean
     return true;
   }
 
-  return options.partial && rule.kind === "max-gap";
+  // A later selection may fill a gap or replace a direct walk with two
+  // feasible shorter ones. Only the final adjacency is conclusive.
+  return options.partial && (rule.kind === "max-gap" || rule.kind === "max-walk");
 }
 
 function metric(ruleId: string, penalty: number, detail: string): RuleMetric {

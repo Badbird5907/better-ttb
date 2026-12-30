@@ -34,6 +34,7 @@ import * as React from "react";
 
 import { BrowseFacultyMenu, FacultyLabel } from "@/components/faculty-menu";
 import { AppHeader } from "@/components/app-header";
+import { EngSciCohort } from "@/components/engsci-cohort";
 import { MobileNav } from "@/components/app-nav";
 import { formatCredits } from "@/lib/credits";
 import { sectionTitle } from "@/lib/meeting-notes";
@@ -1388,6 +1389,7 @@ function PlanPanel({
   return (
     <aside className={cn("min-h-0 flex-col", className)}>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <EngSciCohort />
         {halfCourses.length > 0 && (
           <>
             <h2 className="px-4 pt-5 text-sm font-semibold">{TERM_LABELS[term]} courses</h2>

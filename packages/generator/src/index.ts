@@ -8,11 +8,14 @@ export type {
   GeneratorConfig,
   RuleConfig,
   RuleMetric,
+  SelectedSection,
   Selection,
+  Term,
   TightTransfer,
   TimetableConflict,
 } from "./types";
 export { detectConflicts, meetingsConflict, meetingsMayConflict, possibleConflicts } from "./conflicts";
+export { compareConflicts } from "./shortlist";
 export { countClashes, generate, unavoidableClashes } from "./engine";
 export { walkMinutes, minutesToMillis } from "./time";
 

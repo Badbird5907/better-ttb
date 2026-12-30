@@ -84,6 +84,29 @@ it("starts unsure even after using term filters and recognizes an explicit setup
   expect(context.historyComplete).toBe(false);
 });
 
+it("uses only a reported cumulative GPA and forgets it when the transcript is cleared", async () => {
+  await render();
+  const field = document.querySelector<HTMLInputElement>('input[type="number"]')!;
+  expect(field.value).toBe("");
+  const change = (value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await change("3.42");
+  expect(context.cumulativeGpa).toBe(3.42);
+  await act(async () => { await useEligibilityStore.persist.rehydrate(); });
+  expect(context.cumulativeGpa).toBe(3.42);
+  await change("");
+  expect(context.cumulativeGpa).toBeUndefined();
+  await change("4.5");
+  expect(context.cumulativeGpa).toBeUndefined();
+  await change("0");
+  expect(context.cumulativeGpa).toBe(0);
+  await act(() => useCompletedCoursesStore.getState().setCourse("CSC148H1", 80));
+  await act(() => useCompletedCoursesStore.getState().clearAll());
+  expect(context.cumulativeGpa).toBeUndefined();
+});
+
 it("only offers a self-report where allowed, by course, without adding credits", async () => {
   await render("ANT348H1", true);
   expect(checkboxes()).toHaveLength(2);
@@ -186,10 +209,11 @@ it("restores answers for the same account and isolates a new account and guests"
 it("does not turn malformed stored values into evidence", async () => {
   localStorage.setItem(ELIGIBILITY_STORAGE_KEY, JSON.stringify({
     version: 1,
-    state: { owner: null, answers: { faculty: "xx", historyComplete: "yes", permissions: [null, "*"] } },
+    state: { owner: null, answers: { faculty: "xx", historyComplete: "yes", cumulativeGpa: "4", permissions: [null, "*"] } },
   }));
   await useEligibilityStore.persist.rehydrate();
   await render();
+  expect(context.cumulativeGpa).toBeUndefined();
   expect(context.faculty).toBeUndefined();
   expect(context.historyComplete).toBe(false);
   expect(context.permissions.size).toBe(0);

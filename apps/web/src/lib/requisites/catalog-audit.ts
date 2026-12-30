@@ -114,6 +114,13 @@ export function auditCatalogue(input: unknown) {
   const bindingNotes: string[] = [];
   const facultyWording: string[] = [];
   const facultyBranches: string[] = [];
+  // Keep live wording/availability changes separate from fixed fixture failures.
+  const catalogueProfiles = {
+    checks: 0,
+    mismatches: [] as { offering: string; profile: string; expected: string[]; actual: string }[],
+    absentCourses: [...new Set(eligibilityCases.map(({ course }) => course.code))]
+      .filter((code) => !graph.nodes.get(code)?.inCatalog).sort(),
+  };
 
   const offerings = Object.fromEntries(courses.map((course) => {
     const id = key(course);
@@ -141,7 +148,14 @@ export function auditCatalogue(input: unknown) {
     const profiles = eligibilityCases.filter((entry) => entry.course.code === course.code);
     const results = Object.fromEntries([
       ["empty", evaluateEligibility(course, graph, emptyHistory)],
-      ...profiles.map(({ name, context }) => [name, evaluateEligibility(course, graph, context)] as const),
+      ...profiles.map(({ name, context, expected }) => {
+        const result = evaluateEligibility(course, graph, context);
+        catalogueProfiles.checks++;
+        if (!expected.includes(result.status)) {
+          catalogueProfiles.mismatches.push({ offering: id, profile: name, expected, actual: result.status });
+        }
+        return [name, result] as const;
+      }),
     ]);
     return [id, { rules, permission: parsed.permission, results }];
   }));
@@ -153,7 +167,7 @@ export function auditCatalogue(input: unknown) {
   const summary = {
     offerings: courses.length, fields, commonPatterns,
     fieldsWithBindingNotes: bindingNotes.length, fieldsWithFacultyWording: facultyWording.length,
-    fieldsWithFacultyBranches: facultyBranches.length, profiles: Object.keys(regression).length, failed,
+    fieldsWithFacultyBranches: facultyBranches.length, profiles: Object.keys(regression).length, failed, catalogueProfiles,
   };
   return { version: 1, summary, bindingNotes, facultyWording, facultyBranches, regression, offerings };
 }

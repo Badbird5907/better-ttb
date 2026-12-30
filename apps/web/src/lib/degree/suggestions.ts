@@ -172,6 +172,7 @@ export function suggestCourses(input: SuggestionInput): SuggestedPick[] {
     completed,
     planned: target.published ? prior : prior.map((pin) => ({ ...pin, previousYear: true })),
     faculty: input.faculty,
+    cumulativeGpa: input.cumulativeGpa,
     historyComplete: input.historyComplete,
     permissions: input.permissions,
   };

@@ -109,5 +109,117 @@ describe("PSYB90H3", () => {
     const marks = { ...other, PSYA01H3: 90, PSYA02H3: 90 };
     expect(check(marks, permission).reasons).toEqual(["cGPA of 3.0 or higher", program]);
     expect(check(marks).reasons).toContain("permission of the proposed supervisor.");
+    expect(check(marks, { ...permission, cumulativeGpa: 3 }).reasons).toEqual([program]);
+    expect(check(marks, { ...permission, cumulativeGpa: 2.99 }).status).toBe("missing");
+  });
+});
+
+describe("reported cumulative GPA", () => {
+  it("retains the BBA Extra condition on MGEB12H3 when the CGPA threshold is met", () => {
+    const condition = "BBA students who have completed STAB22H3 after August 2012 or STAB23H3 ARE REQUIRED to take MGEB11H3 as EXTRA before enrolling themselves into MGEB12H3";
+    const target = {
+      code: "MGEB12H3", sectionCode: "S",
+      cmCourseInfo: { prerequisitesText: "MGEA02H3 and MGEA06H3 and [MGEB11H3 or STAB57H3]" },
+      notes: [{ type: "COURSE", name: "Course Note", content:
+        "Students not in the program, including Minors in Economics, ARE REQUIRED to have a CGPA of 2.0 or better if they want to enroll in in MGEB02H3, MGEB06H3, MGEB11H3, MGEB12H3, MGEC02H3, MGEC06H3, and MGEC11H3.<br>" + condition }],
+    } as unknown as Course;
+    const graph = buildRequisiteGraph([target]);
+    const context = {
+      completed: { MGEA02H3: null, MGEA06H3: null, STAB57H3: null },
+      historyComplete: true, planned: [], permissions: new Set<string>(), cumulativeGpa: 3,
+    };
+    expect(evaluateEligibility(target, graph, context).status).toBe("met");
+    for (const code of ["STAB22H3", "STAB23H3"]) {
+      expect(evaluateEligibility(target, graph, {
+        ...context, completed: { ...context.completed, [code]: null },
+      })).toMatchObject({ status: "review", reasons: [condition] });
+    }
+    expect(evaluateEligibility(target, graph, { ...context, historyComplete: false }).status).toBe("review");
+  });
+
+  it("checks the RSM301H1 credit minimum and cumulative GPA independently", () => {
+    const check = prerequisite("RSM301H1", "9.0 credits, Cumulative GPA of at least 2.70");
+    const nine = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`HIS10${i}Y1`, 95]));
+    expect(check(nine).status).toBe("review");
+    expect(check(nine, { cumulativeGpa: 2.7 }).status).toBe("met");
+    expect(check({}, { cumulativeGpa: 4 }).status).toBe("missing");
+    expect(check({}, { cumulativeGpa: 4, historyComplete: false }).status).toBe("review");
+    expect(check(nine, { cumulativeGpa: 2.69, historyComplete: false }).status).toBe("missing");
+    for (const cumulativeGpa of [-1, NaN, Infinity, 4.1]) expect(check(nine, { cumulativeGpa }).status).toBe("review");
+  });
+
+  it("keeps CSC420H5's GPA route interchangeable only with CSC338H5", () => {
+    const check = prerequisite("CSC420H5", "CSC263H5 and (CSC338H5 or CGPA 3.5)");
+    expect(check({ CSC263H5: null }, { cumulativeGpa: 3.5 }).status).toBe("met");
+    expect(check({ CSC263H5: null }, { cumulativeGpa: 3.49 }).status).toBe("missing");
+    expect(check({ CSC263H5: null, CSC338H5: null }, { cumulativeGpa: 0 }).status).toBe("met");
+    expect(check({ CSC338H5: null }, { cumulativeGpa: 4 }).status).toBe("missing");
+  });
+
+  it("requires permission as well as the reported minimum", () => {
+    const check = prerequisite("HLTD71Y3", "HLTB15H3 and STAB23H3 and a minimum CGPA of 3.0 and permission of the faculty supervisor");
+    const done = { HLTB15H3: null, STAB23H3: null };
+    const permissions = new Set(["HLTD71Y3"]);
+    expect(check(done, { cumulativeGpa: 4 }).status).toBe("review");
+    expect(check(done, { permissions }).status).toBe("review");
+    expect(check(done, { cumulativeGpa: 0, permissions }).status).toBe("missing");
+    expect(check(done, { cumulativeGpa: 3, permissions }).status).toBe("met");
+  });
+
+  it("uses the UTSC notice for the right level without assuming a student's program", () => {
+    const heading = "Students who do not require this course for their program must meet additional Cumulative GPA (CGPA) requirements:";
+    const b = "* A student who is not in a CSC program and does not have a CGPA of at least 3.5 may not take any B- level CSC course, with exception of CSCB20H3.";
+    const cd = "* A student who is not in a CSC program and does not have a CGPA of at least 3.5 may not take any C- or D-level CSC course.";
+    const course = {
+      code: "CSCC09H3", sectionCode: "F", cmCourseInfo: {
+        prerequisitesText: "CSCB09H3 and [CGPA 3.5 or enrolment in a CSC Subject POSt]",
+        corequisitesText: "CSCC43H3",
+      },
+    } as Course;
+    function check(cumulativeGpa: number, lines = [heading, b, cd]) {
+      const target = { ...course, notes: [{ type: "COURSE", name: "Course Note", content: lines.join("<br>") }] };
+      return evaluateEligibility(target, buildRequisiteGraph([target]), {
+        completed: { CSCB09H3: null, CSCC43H3: null }, historyComplete: true, planned: [], permissions: new Set(), cumulativeGpa,
+      });
+    }
+    expect(check(3.5).status).toBe("met");
+    expect(check(3.49).status).toBe("review");
+    expect(check(3.49).reasons).toContain(heading + " " + cd);
+    expect(check(3.5, [heading, b, cd.replace("3.5", "3.6")]).status).toBe("review");
+    expect(check(4, [heading, b]).status).toBe("review");
+  });
+
+  it("checks an explicit minimum in the offering note even when the calendar field is empty", () => {
+    const course = {
+      code: "AAA300H1", sectionCode: "S",
+      cmCourseInfo: { prerequisitesText: "", note: "Students must have a cumulative GPA of at least 2.7." },
+    } as Course;
+    const graph = buildRequisiteGraph([course]);
+    const context = { completed: {}, historyComplete: true, planned: [], permissions: new Set<string>() };
+    expect(evaluateEligibility(course, graph, context).status).toBe("review");
+    expect(evaluateEligibility(course, graph, { ...context, cumulativeGpa: 2.7 }).status).toBe("met");
+    expect(evaluateEligibility(course, graph, { ...context, cumulativeGpa: 2.6 }).status).toBe("missing");
+  });
+
+  it("can resolve an Economics notice with a sufficient GPA but keeps program exemptions open", () => {
+    const note = "Students not in the program, including Minors in Economics, ARE REQUIRED to have a CGPA of 2.0 or better if they want to enroll in in MGEB02H3, MGEB06H3, and MGEC11H3.";
+    const course = {
+      code: "MGEB02H3", sectionCode: "F", cmCourseInfo: { prerequisitesText: "", note },
+    } as Course;
+    const graph = buildRequisiteGraph([course]);
+    const context = { completed: {}, historyComplete: true, planned: [], permissions: new Set<string>() };
+    expect(evaluateEligibility(course, graph, { ...context, cumulativeGpa: 2 }).status).toBe("met");
+    expect(evaluateEligibility(course, graph, { ...context, cumulativeGpa: 1.9 }).status).toBe("review");
+  });
+
+  it.each([
+    "Minimum cGPA of 3.0 in CHM program courses.",
+    "Minimum GPA of 3.5 in APM and MAT courses.",
+    "last AGPA of 3.2.",
+    "GPA of 3.3 or higher over the last 5.0 credit equivalents completed",
+    "Fourth year standing in an Economics Program and recommended CGPA to be determined annually.",
+  ])("keeps the scope of %s open", (text) => {
+    const check = prerequisite("AAA400H1", text);
+    for (const cumulativeGpa of [0, 4]) expect(check({}, { cumulativeGpa }).status).toBe("review");
   });
 });

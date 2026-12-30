@@ -73,6 +73,11 @@ describe("offline catalogue audit", () => {
     expect(Object.keys(changes.changed)).toEqual(["CSC258H1:S:CSC258H1"]);
     expect(changes.changed["CSC258H1:S:CSC258H1"]).toContain("result.at threshold");
     expect(after.offerings["CSC258H1:S:CSC258H1"]!.results["at threshold"]!.status).toBe("missing");
+    expect(before.summary.catalogueProfiles.mismatches).toEqual([]);
+    expect(after.summary.catalogueProfiles.checks).toBe(2 * eligibilityCases.filter(({ course }) => course === fall).length);
+    expect(after.summary.catalogueProfiles.mismatches).toContainEqual({
+      offering: "CSC258H1:S:CSC258H1", profile: "at threshold", expected: ["met"], actual: "missing",
+    });
     expect(after.regression["CSC258H1 at threshold"]!.actual).toBe("met");
     expect(changes.regression).toEqual([]);
   });
@@ -90,6 +95,8 @@ describe("offline catalogue audit", () => {
   it("checks the fixed calendar profiles even when no corresponding course is in the input", () => {
     const report = auditCatalogue([]);
     expect(report.summary.profiles).toBe(eligibilityCases.length);
+    expect(report.summary.catalogueProfiles).toMatchObject({ checks: 0, mismatches: [] });
+    expect(report.summary.catalogueProfiles.absentCourses).toContain("CSC309H1");
     for (const { course, name, expected } of eligibilityCases) {
       const id = `${course.code} ${name}`;
       expect.soft(expected, id).toContain(report.regression[id]!.actual);

@@ -119,3 +119,38 @@ it("BIO202H5 checks the walk to CSC309H5 in both the practical and tutorial week
   expect(result.extras.tightTransfers.map((walk) => walk.walkMin).sort()).toEqual([4.3, 8.3]);
   expect(result.extras.walkMinutesByTerm.winter).toBe(8.3);
 });
+
+it("rechecks earlier cross-course and internal overlaps when a later lab completes a cycle", () => {
+  const a = { course: course("A", "F", [section("PRA1", "PRA", [lab("2026-09-14")])]) };
+  const b = { course: course("B", "F", [
+    section("TUT1", "TUT", [lab(null)]),
+    section("PRA2", "PRA", [lab("2026-09-21")]),
+  ]) };
+  for (const inputs of [[a, b], [b, a]]) {
+    const strict = generate(inputs, { rules: [] });
+    expect(strict.candidates).toEqual([]);
+    expect(strict.stats).toMatchObject({ exhaustive: true, feasible: 0, pruned: 1 });
+    const fallback = generate(inputs, { rules: [], allowConflicts: true }).candidates[0]!;
+    expect(fallback.possibleConflicts).toBeUndefined();
+    expect(fallback.conflicts).toHaveLength(2);
+    expect(fallback.conflicts).toContainEqual(expect.objectContaining({ first: "B TUT1", second: "B PRA2" }));
+  }
+});
+
+it("uses saved phases to resolve full-year warnings without comparing saved sections to one another", () => {
+  const saved = {
+    inputIndex: -1, courseCode: "A", sectionCode: "F", teachMethod: "PRA",
+    section: section("PRA1", "PRA", [lab("2026-09-14")]),
+  } as const;
+  const config = { rules: [], term: "winter" as const, fixedSections: [saved] };
+  const undated = { course: course("B", "Y", [section("TUT1", "TUT", [lab(null)])]) };
+  const opposite = { course: course("C", "Y", [section("PRA2", "PRA", [lab("2026-09-21")])]) };
+  expect(generate([undated], config).candidates[0]?.possibleConflicts).toEqual(["B TUT1 and A PRA1"]);
+  expect(generate([undated, opposite], config).candidates).toEqual([]);
+  const [candidate] = generate([undated, opposite], { ...config, allowConflicts: true }).candidates;
+  expect(candidate?.possibleConflicts).toBeUndefined();
+  expect(candidate?.conflicts).toMatchObject([
+    { first: "B TUT1", second: "C PRA2", term: "fall" },
+    { first: "B TUT1", second: "A PRA1", term: "fall" },
+  ]);
+});

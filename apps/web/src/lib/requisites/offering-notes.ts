@@ -22,8 +22,28 @@ const MUST_COMPLETE = new RegExp(`^(?:all )?students (?:must|are required to) (?
 const PERMISSION = /^(?:permission|consent|approval) (?:(?:of|from) .+? (?:is )?required|must be obtained\b)|^students must (?:first )?(?:obtain|have) (?:permission|consent|approval)\b/i;
 const PROGRAM = /\b(?:(?:restricted|limited) to students|must be enrolled in (?:\w+ )*(?:major|specialist|program))\b/i;
 const ACADEMIC = /\b(?:must (?:already )?have (?:a good command|mastered)|(?:less than|no more than) [\d.]+ (?:degree )?credits|year standing)\b/i;
-const GPA = /\b(?:must meet additional cumulative GPA|(?:required to have|minimum|must have) (?:a )?(?:minimum )?[ac]?gpa)\b/i;
-const APPLICATION = /\bmust (?:apply to|send an application|complete and submit)\b/i;
+const GPA = /\b(?:must meet additional cumulative GPA|(?:required to have|minimum|must have) (?:a )?(?:minimum )?(?:[ac]?gpa|cumulative (?:gpa|grade point average)))\b/i;
+const APPLICATION = /\bmust (?:apply to|(?:send|submit) an application|complete and submit)\b/i;
+
+// UTSC repeats the same department notice on B-, C- and D-level offerings.
+// Use only the bullet for this level. A program exemption remains possible.
+const CSC_HEADER = "Students who do not require this course for their program must meet additional Cumulative GPA (CGPA) requirements:";
+
+function cscRestriction(code: string, heading: string, lines: string[]): string | undefined {
+  if (!/^CSC[BCD]\d\d[HY]3$/.test(code) || code === "CSCB20H3" || heading !== CSC_HEADER) return;
+  const level = code[3] === "B"
+    ? "B- level CSC course, with exception of CSCB20H3."
+    : "C- or D-level CSC course.";
+  const relevant = lines.filter((line) => line.endsWith(level));
+  if (relevant.length === 1 && /\bCGPA\b/i.test(relevant[0]!)) return heading + " " + relevant[0];
+}
+
+export function cscGpaOption(text: string): string | undefined {
+  if (!text.startsWith(CSC_HEADER)) return;
+  return text.slice(CSC_HEADER.length).trim()
+    .match(/^\* A student who is not in a CSC program and does not have a (CGPA of at least [\d.]+) may not take any (?:B- level CSC course, with exception of CSCB20H3|C- or D-level CSC course)\.$/i)?.[1];
+}
+
 const TEST_REQUIRED = new RegExp(
   "^the placement test(?: \\(?https?://\\S+\\)?)? is mandatory for students who have not completed (" + CODE + ")\\.?$", "i",
 );
@@ -156,11 +176,11 @@ export function offeringNotes(course: Course) {
           // Department-wide notices may list other courses, not this one.
           const list = sentence.match(/if they want to enroll? in (.+)/i)?.[1];
           if (list && !list.includes(course.code)) continue;
-          mandatory.push(sentence);
           extra.prereq.source.push(sentence);
           if (/additional cumulative GPA/i.test(sentence)) {
             extra.prereq.source.push(...lines.filter((other) => other !== line && /\b[ac]?GPA\b/i.test(other)));
-          }
+            mandatory.push(cscRestriction(course.code, sentence, lines) ?? sentence);
+          } else mandatory.push(sentence);
         }
       }
     }
