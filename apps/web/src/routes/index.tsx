@@ -323,6 +323,10 @@ function Home() {
     }
   }
 
+  function clearFilters() {
+    setFilters({ ...DEFAULT_SEARCH_FILTERS, faculty: filters.faculty });
+  }
+
   function toggleArrayFilter(key: ArrayFilterKey, value: string | number) {
     setFilters((current) => {
       switch (key) {
@@ -511,9 +515,7 @@ function Home() {
                 creditOptions={creditOptions}
                 onQueryChange={setQuery}
                 onSearchKeyDown={handleSearchKeyDown}
-                onClearFilters={() =>
-                  setFilters({ ...DEFAULT_SEARCH_FILTERS, faculty: filters.faculty })
-                }
+                onClearFilters={clearFilters}
                 onToggleArrayFilter={toggleArrayFilter}
                 onInstructorChange={(instructor) =>
                   setFilters((current) => ({ ...current, instructor }))
@@ -531,6 +533,7 @@ function Home() {
                 scope={scope}
                 bothTerms={bothTerms}
                 otherTermLink={otherTermLink}
+                onClearFilters={hasActiveFilters(filters) ? clearFilters : null}
                 activePlan={activePlan}
                 activeIndex={activeIndex}
                 onRetry={() => void loadCatalog(activePlan.sessions)}
@@ -779,7 +782,7 @@ function SearchPanel({
               ))}
             </FilterGroup>
             <p className="text-xs text-muted-foreground">
-              Courses across campuses can count toward these requirements.
+              Includes courses from every campus.
             </p>
           </FilterChip>
         )}
@@ -870,9 +873,7 @@ function FilterBar({
   return (
     <div className="-ms-2 flex items-center text-sm font-medium whitespace-nowrap text-muted-foreground">
       {scope === "all" ? (
-        <span className="px-2">
-          All<span className="sr-only @min-[22rem]:not-sr-only"> campuses</span>
-        </span>
+        <span className="min-w-0 truncate px-2">All campuses</span>
       ) : (
         <BrowseFacultyMenu value={scope} onChange={onBrowseFaculty} />
       )}
@@ -1082,6 +1083,7 @@ function CourseResults({
   scope,
   bothTerms,
   otherTermLink,
+  onClearFilters,
   activePlan,
   activeIndex,
   onRetry,
@@ -1097,6 +1099,8 @@ function CourseResults({
   scope: CourseSearchFilters["faculty"];
   bothTerms: boolean;
   otherTermLink: React.ReactNode;
+  /** Null when no filters are on. */
+  onClearFilters: (() => void) | null;
   activePlan: Plan;
   activeIndex: number;
   onRetry: () => void;
@@ -1163,6 +1167,11 @@ function CourseResults({
         <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center text-sm text-muted-foreground">
           <p>No {bothTerms ? "" : `${termName} `}courses match.</p>
           {otherTermLink}
+          {onClearFilters && (
+            <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          )}
         </div>
       ) : (
         <div

@@ -811,7 +811,7 @@ function TimetableRoute() {
       termData[entry].blocks.some((block) => block.disallowed);
 
     if (hasInterCampusCommute(termData[term].blocks)) {
-      list.push({ key: "commute", text: "You have classes on different campuses on the same day. Check transit times between classes. Travel between campuses is excluded from walking estimates." });
+      list.push({ key: "commute", text: "You have classes on different campuses on the same day. Check transit times, since walking times leave out that trip." });
     }
 
     if (catalogError) {
@@ -926,13 +926,13 @@ function TimetableRoute() {
               )}
               {previewCandidate && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
-                  <p className="text-sm">
-                    <span className="font-medium">Previewing an option.</span>{" "}
-                    <span className="text-muted-foreground">
-                      Your plan hasn&apos;t changed yet.
-                      {!!changedSections?.size && " Dashed sections changed from the last preview."}
-                    </span>
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <p className="text-sm">
+                      <span className="font-medium">Previewing an option.</span>{" "}
+                      <span className="text-muted-foreground">Not in your plan yet.</span>
+                    </p>
+                    {!!changedSections?.size && <ChangedSectionLegend />}
+                  </div>
                   <div className={cn("flex items-center gap-2", panelOpen && "md:hidden")}>
                     <Button type="button" size="sm" onClick={applyPreview}>
                       <Check />
@@ -1011,6 +1011,7 @@ function TimetableRoute() {
             {mobileOpen && previewCandidate && (
               <div className="mx-3 max-h-[36dvh] shrink-0 overflow-y-auto md:hidden">
                 {previewCohort}
+                {!!changedSections?.size && <ChangedSectionLegend />}
                 <WeekGrid
                   compact
                   labelled
@@ -1047,23 +1048,25 @@ function TimetableRoute() {
                 activities={activityChoices.length > 0 && (
                   <fieldset className="grid gap-1 text-sm">
                     <legend className="font-medium">Include optional activities</legend>
-                    {activityChoices.map(({ id, label }) => (
-                      <label key={id} className="flex min-h-10 items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={!omitted.has(id)}
-                          onChange={event => {
-                            const next = new Set(omitted);
-                            if (event.currentTarget.checked) next.delete(id);
-                            else next.add(id);
-                            setOmitted(next);
-                          }}
-                        />
-                        {label}
-                      </label>
-                    ))}
+                    <div className="flex flex-wrap gap-x-4">
+                      {activityChoices.map(({ id, label }) => (
+                        <label key={id} className="flex min-h-10 items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={!omitted.has(id)}
+                            onChange={event => {
+                              const next = new Set(omitted);
+                              if (event.currentTarget.checked) next.delete(id);
+                              else next.add(id);
+                              setOmitted(next);
+                            }}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
                     <p className="text-xs text-muted-foreground">
-                      Only activities marked optional in the timetable can be skipped. Confirm enrolment with your department.
+                      Check with your department before skipping one.
                     </p>
                   </fieldset>
                 )}
@@ -1152,6 +1155,19 @@ function TimetableRoute() {
         <MobileNav />
       </main>
     </TooltipProvider>
+  );
+}
+
+/** Explains the dashed outline the grid gives sections that just changed. */
+function ChangedSectionLegend() {
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className="size-3 rounded-sm border-2 border-dashed border-muted-foreground"
+      />
+      Changed since the last preview
+    </p>
   );
 }
 

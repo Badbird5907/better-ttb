@@ -1,6 +1,6 @@
 import type { Course, DegreeProgram } from "@better-ttb/shared";
 import { formatDay, isSectionFull, millisofdayToHHMM, type MeetingTime } from "@better-ttb/shared";
-import { GitBranchPlus, Plus, Sparkles } from "lucide-react";
+import { GitBranchPlus, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import * as React from "react";
 
 import { WeekGrid } from "@/components/timetable/WeekGrid";
@@ -79,6 +79,8 @@ interface Suggestions extends PickerResult {
   message?: string;
 }
 
+const summaryClass = "w-fit cursor-pointer rounded-sm py-0.5 focus-visible:ring-2 focus-visible:ring-ring";
+
 const codesOf = (keys: readonly string[]) => keys.map((key) => key.split(":")[0]!);
 
 export function ElectiveSuggestions({ programs, selected, onAdded }: {
@@ -132,7 +134,7 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
     const next = run({ swapped, kept, count: current.picks.length });
     const other = next.picks[kept.length];
     setStored(other
-      ? { ...next, basis, swapped, picks: current.picks.map((old) => old === pick ? other : next.picks.find(({ course }) => course === old.course)!) }
+      ? { ...next, basis, swapped, message: `Swapped ${pick.course.code} for ${other.course.code}.`, picks: current.picks.map((old) => old === pick ? other : next.picks.find(({ course }) => course === old.course)!) }
       : { ...current, message: `Nothing else fits in place of ${pick.course.code}.` });
   }
 
@@ -161,14 +163,16 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
   }
 
   const { blocks } = buildTermBlocks(selectedSectionsFromPlan(withSections(plan, selections), coursesByKey), term);
+  const skipped = Object.values(current?.skipped ?? {}).flat().length;
   const muted = new Set(blocks.filter((block) => !keys.includes(block.courseKey)).map((block) => block.sectionKey));
 
   return (
     <div className="space-y-4 p-4 sm:p-5">
-      <p className="text-sm text-muted-foreground">
-        Picks electives that your program still needs, that you’re eligible for, and that have open seats
-        in {TERM_LABELS[term]}. Nothing is added until you say so.
-      </p>
+      {!stored && (
+        <p className="text-sm text-muted-foreground">
+          Find open {TERM_LABELS[term]} courses your program still needs. You choose what to add.
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-muted-foreground">
           Year of study
@@ -203,12 +207,12 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
       )}
       {stored && !current && (
         <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
-          Your plan changed, so the earlier suggestions no longer apply.
+          Your plan changed. Get new suggestions.
         </p>
       )}
       {removed.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-          You removed these, so they won’t be suggested:
+          Excluded
           {removed.map((key) => (
             <Button
               key={key} type="button" variant="outline" size="xs"
@@ -230,41 +234,54 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
               : !current.open.length
               ? "No open electives found for this term."
               : current.suggested === 0 && !count
-              ? `Your plan already has ${TERM_LOAD} or more courses this term. Choose how many to get suggestions anyway.`
-              : "Nothing fits right now. The reasons are below.")}
+              ? `You already have ${TERM_LOAD} or more courses this term. Set “How many” to get suggestions anyway.`
+              : "Nothing fits right now.")}
           </p>
+          {current.notes.length > 0 && (
+            <details className="text-xs" open={!current.picks.length}>
+              <summary className={`${summaryClass} font-medium text-amber-800 dark:text-amber-300`}>
+                Things to check ({current.notes.length})
+              </summary>
+              <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+                {current.notes.map((note) => <li key={note}>{note}</li>)}
+              </ul>
+            </details>
+          )}
           {current.picks.length > 0 && (
             <div className="grid gap-4 md:grid-cols-2">
               <ul aria-label="Suggested electives" className="divide-y rounded-md border">
-                {current.picks.map((pick) => (
-                  <li key={courseKey(pick.course)} className="space-y-1 p-3 text-xs">
-                    <p className="text-sm">
-                      <span className="font-semibold">{pick.course.code}</span> · {pick.course.name}
-                    </p>
-                    <p>
-                      For {pick.programName}: {pick.requirement}{pick.hss && " (HSS)"}
-                    </p>
-                    <p className="text-muted-foreground">{explainPick(pick, term)}</p>
-                    {pick.eligibility.reasons.map((reason) => <p key={reason} className="text-muted-foreground">{reason}</p>)}
-                    {pick.alsoListed.length > 0 && (
-                      <p className="text-muted-foreground">
-                        {pick.alsoListed.join(" and ")} could use it too. Confirm whether it counts for both.
+                {current.picks.map((pick, i) => (
+                  // Keyed by position, so focus stays on Swap when the course changes.
+                  <li key={i} className="space-y-1 p-3 text-xs">
+                    <div className="flex items-start gap-2">
+                      <p className="min-w-0 flex-1 text-sm">
+                        <span className="font-semibold">{pick.course.code}</span> · {pick.course.name}
                       </p>
-                    )}
-                    <SectionLines sections={pick.sections} term={term} />
-                    <div className="flex gap-1 pt-1">
                       <Button type="button" variant="outline" size="xs" aria-label={`Swap ${pick.course.code}`} onClick={() => swap(pick)}>
-                        Swap
+                        <RefreshCw /> Swap
                       </Button>
-                      <Button type="button" variant="ghost" size="xs" aria-label={`Leave out ${pick.course.code}`} onClick={() => drop(pick)}>
-                        Leave out
+                      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove suggestion ${pick.course.code}`} title="Remove suggestion" onClick={() => drop(pick)}>
+                        <X />
                       </Button>
                     </div>
+                    <p>
+                      {programs.length > 1 && `${pick.programName} · `}{pick.requirement}{pick.hss && " (HSS)"}
+                    </p>
+                    <SectionLines sections={pick.sections} term={term} />
+                    {pick.eligibility.reasons.map((reason) => (
+                      <p key={reason} className="text-amber-800 dark:text-amber-300">{reason}</p>
+                    ))}
+                    <p className="text-muted-foreground">{explainPick(pick, term)}</p>
+                    {pick.alsoListed.length > 0 && (
+                      <details key={courseKey(pick.course)} className="text-muted-foreground">
+                        <summary className={summaryClass}>Confirm credit sharing</summary>
+                        <p>{pick.alsoListed.join(" and ")} could use it too. Confirm whether it counts for both.</p>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>
               <div className="min-w-0 space-y-3">
-                <div inert><WeekGrid compact labelled blocks={blocks} mutedSectionKeys={muted} /></div>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" onClick={() => add(false)}>
                     <Plus /> Add {current.picks.length === 1 ? "it" : `all ${current.picks.length}`} to my plan
@@ -273,13 +290,16 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
                     <GitBranchPlus /> Add as new variation
                   </Button>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Check seats on ACORN, and confirm credit with your department.
+                </p>
+                <div inert><WeekGrid compact labelled blocks={blocks} mutedSectionKeys={muted} /></div>
               </div>
             </div>
           )}
-          {current.notes.map((note) => <p key={note} className="text-xs text-muted-foreground">{note}</p>)}
           {current.open.length > 0 && (
             <details className="text-xs">
-              <summary className="cursor-pointer font-medium">Still open after these ({current.open.length})</summary>
+              <summary className={`${summaryClass} font-medium`}>Still needed ({current.open.length})</summary>
               <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {current.open.map(({ programName, requirement, courses: need }, i) => (
                   <li key={i}>{programName}: {requirement}{need > 1 && ` (${need} courses)`}</li>
@@ -287,9 +307,9 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
               </ul>
             </details>
           )}
-          {Object.keys(current.skipped).length > 0 && (
+          {skipped > 0 && (
             <details className="text-xs" open={!current.picks.length}>
-              <summary className="cursor-pointer font-medium">Program courses not suggested, and why</summary>
+              <summary className={`${summaryClass} font-medium`}>Skipped courses ({skipped})</summary>
               <dl className="mt-1 space-y-1 text-muted-foreground">
                 {(Object.keys(SKIP_LABELS) as SkipReason[]).map((reason) => current.skipped[reason] && (
                   <div key={reason}>
@@ -300,9 +320,6 @@ export function ElectiveSuggestions({ programs, selected, onAdded }: {
               </dl>
             </details>
           )}
-          <p className="text-xs text-muted-foreground">
-            Seats change quickly. Check ACORN, and confirm with your department that an elective counts.
-          </p>
         </>
       )}
     </div>

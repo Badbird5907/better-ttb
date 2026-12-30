@@ -13,21 +13,20 @@ import {
 import {
   CURRENT_CALENDAR,
   calendarLabel,
+  facultyCatalog,
   focusCodes,
   programKey,
-  programFaculty,
   programYear,
   type CalendarYear,
 } from "@/lib/degree/calendar";
 import { loadProgramCatalog, useProgramCatalog } from "@/lib/degree/use-programs";
 import { useDegreePlanStore } from "@/stores/degree";
 import { FACULTY_LABELS, type Faculty } from "@/stores/term";
-import { facultyCatalog } from "@/lib/degree/calendar";
 import { CalendarSelect } from "./calendar-select";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatCredits, PROGRAM_TYPE_LABELS } from "./program-meta";
+import { formatCredits, PROGRAM_TYPE_LABELS, programKind } from "./program-meta";
 
 /** Rendering more than this many rows makes typing feel laggy. */
 const RESULT_LIMIT = 50;
@@ -64,6 +63,7 @@ export function ProgramPicker({
     [catalog],
   );
   const [query, setQuery] = React.useState("");
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const [type, setType] = React.useState<ProgramTypeFilter>("all");
 
   // Typing stays responsive even while the program scan re-runs.
@@ -110,6 +110,7 @@ export function ProgramPicker({
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={searchRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={engineering ? "Search Engineering programs" : "Search programs, like “cs major”"}
@@ -178,7 +179,22 @@ export function ProgramPicker({
 
         {status === "ready" && matches.length === 0 && (
           <p className="p-3 text-xs text-muted-foreground">
-            No programs match “{query}” in this calendar.
+            No {type === "all" ? "" : `${PROGRAM_TYPE_LABELS[type].toLowerCase()} `}programs
+            {deferredQuery.trim() && ` match “${deferredQuery.trim()}”`} in this calendar.{" "}
+            {(type !== "all" || query !== "") && (
+              <button
+                type="button"
+                className="underline underline-offset-2"
+                onClick={() => {
+                  setQuery("");
+                  setType("all");
+                  // This button goes away, and losing focus would close the popover.
+                  searchRef.current?.focus();
+                }}
+              >
+                Clear filters
+              </button>
+            )}
           </p>
         )}
 
@@ -220,14 +236,15 @@ function ProgramRow({
   onAdd: () => void;
 }): React.ReactElement {
   const totalCredits = program.completion?.totalCredits ?? null;
+  // UTM and UTSC publish Arts and Science versions of a program under one name.
+  const fullName = [program.name, programKind(program)].filter(Boolean).join(", ");
   const action = switching ? `Use ${calendarLabel(programYear(program.id))}` : "Add";
 
   return (
     <div className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-accent/50">
       <div className="min-w-0 flex-1">
-        <p className={cn("text-sm font-medium", programFaculty(program.id) !== "ERIN" && "truncate")}>
-          {program.name}
-        </p>
+        {/* Streams often differ only in the last words, so names wrap. */}
+        <p className="text-sm font-medium wrap-anywhere">{program.name}</p>
         <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           {admissionsSuspended(program) && (
             <span className="font-medium text-foreground">Admissions suspended</span>
@@ -257,7 +274,7 @@ function ProgramRow({
             onAdd();
           }
         }}
-        aria-label={added ? `${program.name} added` : `${action} ${program.name}`}
+        aria-label={added ? `${fullName} added` : `${action} ${fullName}`}
         className={cn(
           "inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
           added

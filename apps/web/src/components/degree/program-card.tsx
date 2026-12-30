@@ -15,6 +15,7 @@ import {
   isEngineeringProgram,
   programCatalogKey,
   programEdition,
+  programFaculty,
   programKey,
   programYear,
   type CalendarYear,
@@ -35,6 +36,7 @@ import { sanitizeHtml } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
 import { usePassedCourses } from "@/lib/use-passed-courses";
 import { NO_OVERRIDES, useDegreePlanStore } from "@/stores/degree";
+import { FACULTY_LABELS } from "@/stores/term";
 import { creditWeightsFromCompleted, useCreditWeights } from "@/components/completed-courses/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -235,6 +237,7 @@ export function ProgramCard({
           <button
             type="button"
             aria-expanded={expanded}
+            aria-label={`${program.name} requirements`}
             onClick={() => setExpanded((current) => !current)}
             className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
@@ -269,10 +272,10 @@ export function ProgramCard({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 font-mono hover:text-foreground hover:underline"
               >
-                {program.code ?? "calendar"}
-                {engineering && (
+                {program.code ?? (calendar === "artsci" && "calendar")}
+                {calendar !== "artsci" && (
                   <span className="font-sans">
-                    {calendarLabel(CURRENT_CALENDAR)} Engineering calendar
+                    {calendarLabel(CURRENT_CALENDAR)} {FACULTY_LABELS[programFaculty(program.id)]} calendar
                   </span>
                 )}
                 <ExternalLink className="size-3" />
@@ -390,16 +393,16 @@ export function ProgramCard({
             <>
               {engineering ? (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Use this checklist for planning only. Check electives, substitutions
-                  and other rules in the Engineering calendar before marking them done.
+                  For planning only. Check electives, substitutions and other rules in
+                  the Engineering calendar before marking them done.
                 </p>
               ) : completion.confidence !== "full" && (
                 <p className="flex items-start gap-1.5 rounded-md border border-dashed border-border bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
                   <Info className="mt-px size-3.5 shrink-0" />
                   <span>
                     {completion.confidence === "none"
-                      ? "Check these requirements manually against the original calendar text below."
-                      : "Some of these requirements couldn't be parsed. Check them against the original text and tick anything off by hand."}
+                      ? "We couldn't read these requirements. Check the calendar text below."
+                      : "We couldn't read some requirements. Check the original text, then mark them done yourself."}
                   </span>
                 </p>
               )}
@@ -531,7 +534,7 @@ export function ProgramProgressSummary({
           )}
         </span>
         <span className="text-muted-foreground">
-          we can&apos;t check this program automatically
+          Not checked automatically
         </span>
       </div>
     );
@@ -558,7 +561,7 @@ export function ProgramProgressSummary({
         </span>
         <span className="text-muted-foreground tabular-nums">
           {totalClauses === 0
-            ? "progress unavailable"
+            ? "Progress unavailable"
             : `${metClauses}/${totalClauses} requirements met`}
         </span>
       </div>

@@ -622,7 +622,7 @@ function PoolPill({
       )}
     >
       {met && <MetNote />}
-      {req.minCourses && `${req.minCourses} courses, `}
+      {!!req.minCourses && `${req.minCourses} ${req.minCourses === 1 ? "course" : "courses"}, `}
       {req.credits !== null && `${formatCredits(req.credits)} credits `}
       {description.length > 0 ? description : "unspecified courses"}
     </span>

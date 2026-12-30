@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import * as React from "react";
 import {
   Select,
   SelectContent,
@@ -16,80 +16,106 @@ import type { CreditCampus } from "@/lib/search";
 import { usePassedCourses } from "@/lib/use-passed-courses";
 import { useBreadthStore } from "@/stores/breadth";
 import { useCatalogStore } from "@/stores/catalog";
+import { FACULTY_LABELS } from "@/stores/term";
+import { jumpTo, Panel, panelDomId } from "./panel";
+import { formatCredits, ProgressBar } from "./program-meta";
 
-export function CampusCredits({ faculty }: { faculty: CreditCampus }) {
+const TITLES = { ERIN: "UTM distribution", SCAR: "UTSC breadth" } as const;
+
+const panelId = (faculty: CreditCampus) => `credits-${faculty}`;
+
+/** Undefined until the timetable loads: it decides which courses need the calendar fallback. */
+function useCampusProgress(faculty: CreditCampus) {
   const courses = useCatalogStore(s => s.catalog?.courses);
   const completed = usePassedCourses();
   const assignments = useBreadthStore(s => s.assignments);
-  const progress = useMemo(
-    () => courses && campusProgress(faculty, courses, Object.keys(completed), assignments),
-    [faculty, courses, completed, assignments],
-  );
-  // Wait for the timetable before deciding which courses need the calendar fallback.
+  return React.useMemo(() => {
+    if (!courses) return undefined;
+    const progress = campusProgress(faculty, courses, Object.keys(completed), assignments);
+    const full = progress.rows.filter(({ credits }) => credits >= progress.target).length;
+    return { ...progress, summary: `${full}/${progress.rows.length}` };
+  }, [faculty, courses, completed, assignments]);
+}
+
+export function CampusCredits({ faculty }: { faculty: CreditCampus }) {
+  const progress = useCampusProgress(faculty);
   if (!progress) return null;
 
-  const utm = faculty === "ERIN";
+  const campus = FACULTY_LABELS[faculty];
+  const { rows, target, unsettled, unassigned, uncounted } = progress;
   return (
-    <section className="space-y-3 rounded-lg border bg-card p-4">
-      <h2 className="font-semibold">{utm ? "UTM distribution" : "UTSC breadth"}</h2>
-      {progress.rows.map(({ label, credits, codes }) => (
-        <div key={label} className="text-sm">
-          <div className="flex items-baseline justify-between gap-2">
-            <span>{label}</span>
-            <span className="shrink-0 tabular-nums">{credits.toFixed(1)} / {progress.target.toFixed(1)} cr</span>
-          </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
-            <div className="h-full bg-primary" style={{ width: Math.min(100, credits / progress.target * 100) + "%" }} />
-          </div>
-          {!!codes.length && <p className="mt-1 text-xs text-muted-foreground">{codes.join(", ")}</p>}
-        </div>
-      ))}
-      <p className="text-xs text-muted-foreground">
-        Estimate based on completed courses, using the {utm ? "UTM" : "UTSC"} categories in the calendar and this year’s timetable.
-        Check your degree rules in the{" "}
-        <a className="underline" target="_blank" rel="noreferrer" href={utm ? "https://utm.calendar.utoronto.ca/" : "https://utsc.calendar.utoronto.ca/"}>academic calendar</a>.
+    <Panel
+      id={panelId(faculty)}
+      title={TITLES[faculty]}
+      summary={`${progress.summary} categories met${unassigned.length ? ` · ${unassigned.length} not counted yet` : ""}`}
+    >
+      <p className="mb-3 text-xs text-muted-foreground">
+        Estimate from completed courses and current {campus} categories. Check your degree rules in the{" "}
+        <a
+          className="underline underline-offset-2 hover:text-foreground"
+          target="_blank"
+          rel="noreferrer"
+          href={`https://${campus.toLowerCase()}.calendar.utoronto.ca/`}
+        >
+          {campus} calendar
+        </a>.
       </p>
-      {!!progress.unsettled.length && (
-        <div className="border-t pt-3">
-          <p className="text-xs text-muted-foreground">
-            Check the category for each course against the calendar.
-            {!!progress.unassigned.length && ` ${progress.unassigned.length} not counted yet.`}
-          </p>
-          <ul className="mt-2 space-y-1.5">
-            {progress.unsettled.map(course => <CategoryChoice key={course.code} faculty={faculty} course={course} />)}
+      <ul className="space-y-3">
+        {rows.map(({ label, credits, codes }) => (
+          <li key={label} className="text-sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <span>{label}</span>
+              <span className="shrink-0 text-xs tabular-nums">{formatCredits(credits)} / {formatCredits(target)} cr</span>
+            </div>
+            <ProgressBar className="mt-1.5" label={label} percent={credits / target * 100} />
+            {!!codes.length && <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">{codes.join(", ")}</p>}
+          </li>
+        ))}
+      </ul>
+      {!!unsettled.length && (
+        <div className="mt-4 border-t pt-3">
+          <h3 className="text-xs font-semibold">Check these against the calendar</h3>
+          <ul className="mt-2 space-y-2">
+            {unsettled.map(course => <CategoryChoice key={course.code} faculty={faculty} course={course} />)}
           </ul>
         </div>
       )}
-      {!!progress.uncounted.length && (
-        <p className="text-xs text-muted-foreground">No category: {progress.uncounted.join(", ")}</p>
+      {!!uncounted.length && (
+        <p className="mt-3 text-xs text-muted-foreground">No category credit: {uncounted.join(", ")}</p>
       )}
-    </section>
+    </Panel>
   );
 }
 
 function CategoryChoice({ faculty, course }: { faculty: CreditCampus; course: UnsettledCourse }) {
   const assign = useBreadthStore(s => s.assign);
+  const reasonId = React.useId();
   const { code, reason, options, assigned } = course;
-  const campus = faculty === "ERIN" ? "UTM" : "UTSC";
+  const campus = FACULTY_LABELS[faculty];
   const reasons: Record<UnsettledCourse["reason"], string> = {
-    several: "Listed in more than one category. Choose the one it counts toward.",
+    several: "Listed in more than one category. Counts toward one.",
     offerings: "Offerings have different categories. Choose the one you took.",
     unlisted: `No ${campus} category listed.`,
     missing: course.calendarLabel
-      ? `Using your saved choice. The current calendar lists ${course.calendarLabel}.`
+      ? `Using your choice. The current calendar lists ${course.calendarLabel}.`
       : "Missing from this year’s timetable.",
   };
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex-1 basis-32 text-xs">
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex-1 basis-40 text-xs">
         <span className="font-mono">{code}</span>
-        <p className="text-muted-foreground">{reasons[reason]}</p>
+        <p id={reasonId} className="text-muted-foreground">{reasons[reason]}</p>
       </div>
       <Select
         value={assigned?.toString() ?? ""}
         onValueChange={value => assign(campusAssignmentKey(faculty, code), Number(value) as BreadthCategory | 0)}
       >
-        <SelectTrigger size="sm" aria-label={`${campus} category for ${code}`} className="w-56 min-w-0 text-xs">
+        <SelectTrigger
+          size="sm"
+          aria-label={`${campus} category for ${code}`}
+          aria-describedby={reasonId}
+          className="w-56 max-w-full min-w-0 text-xs"
+        >
           <SelectValue placeholder="Choose a category" />
         </SelectTrigger>
         <SelectContent position="popper" align="end">
@@ -100,5 +126,20 @@ function CategoryChoice({ faculty, course }: { faculty: CreditCampus; course: Un
         </SelectContent>
       </Select>
     </li>
+  );
+}
+
+/** Jumps to the panel from the summary at the top of the page. */
+export function CampusJumpChip({ faculty, className }: { faculty: CreditCampus; className?: string }) {
+  const progress = useCampusProgress(faculty);
+  if (!progress) return null;
+
+  return (
+    <button type="button" className={className} onClick={() => jumpTo(panelDomId(panelId(faculty)))}>
+      <span>{TITLES[faculty]}</span>
+      <span className="font-medium text-muted-foreground tabular-nums">
+        {progress.summary}<span className="sr-only"> categories met</span>
+      </span>
+    </button>
   );
 }

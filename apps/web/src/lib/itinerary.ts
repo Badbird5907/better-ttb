@@ -82,19 +82,28 @@ export interface ItineraryTransfer {
 export function formatTransfer({ gapMin, graceGapMin, walkMin, severity }: ItineraryTransfer): string {
   if (gapMin < 0) {
     return walkMin === null
-      ? "These classes overlap. Campus change · Check transit times."
+      ? "These classes overlap on different campuses"
       : "These classes overlap";
-  }
-  if (walkMin === null) {
-    return `Campus change · ${gapMin} min between classes. Check transit times.`;
   }
 
   // Back-to-back listed times still leave the 10-min UofT grace window.
   const pause = Math.round(gapMin) === 0
     ? `${formatMinutes(graceGapMin)} break (UofT time)`
     : `${formatMinutes(gapMin)} break`;
+  if (walkMin === null) return `Campus change, ${pause} · check transit`;
   const suffix = severity === "tight" ? " · won't make it" : severity === "warn" ? " · tight" : "";
   return `${Math.round(walkMin)} min walk, ${pause}${suffix}`;
+}
+
+/** "3 stops · up to 12 min on foot · campus change". The minutes never include campus travel. */
+export function describeDay({ markers, transfers, totalWalkMinutes }: DayItinerary): string {
+  const alternates = markers.some((marker) => marker.stops.some((stop) => stop.alternateWeeks));
+  return [
+    `${markers.length} ${markers.length === 1 ? "stop" : "stops"}`,
+    transfers.some((transfer) => transfer.walkMin !== null) &&
+      `${alternates ? "up to " : ""}${Math.round(totalWalkMinutes)} min on foot`,
+    transfers.some((transfer) => transfer.walkMin === null) && "campus change",
+  ].filter(Boolean).join(" · ");
 }
 
 /** A meeting whose building code is not present in the buildings dataset. */

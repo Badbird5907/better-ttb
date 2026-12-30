@@ -5,6 +5,7 @@ import {
   buildDayItinerary,
   classifyTransfer,
   daysWithClasses,
+  describeDay,
   findTightTransferDay,
   formatTransfer,
   type BuildingIndex,
@@ -248,9 +249,9 @@ function hhmmToMillis(hhmm: string): number {
 }
 
 it.each([
-  ["11:00", "12:00", "Campus change · 0 min between classes. Check transit times."],
-  ["17:00", "18:00", "Campus change · 360 min between classes. Check transit times."],
-  ["10:30", "11:30", "These classes overlap. Campus change · Check transit times."],
+  ["11:00", "12:00", "Campus change, 10 min break (UofT time) · check transit"],
+  ["17:00", "18:00", "Campus change, 6 h break · check transit"],
+  ["10:30", "11:30", "These classes overlap on different campuses"],
 ])("warns about a campus change at %s without guessing transit time", (start, end, message) => {
   const itinerary = buildDayItinerary([
     section("CSC108H1", "F", "LEC", "LEC0101", meeting(1, "10:00", "11:00", "MN", "100")),
@@ -259,4 +260,23 @@ it.each([
   expect(itinerary.transfers[0]).toMatchObject({ severity: "warn", walkMin: null });
   expect(itinerary.totalWalkMinutes).toBe(0);
   expect(formatTransfer(itinerary.transfers[0]!)).toBe(message);
+  expect(describeDay(itinerary)).toBe("2 stops · campus change");
+});
+
+it("sums up a day without a walking time when there is nowhere to walk", () => {
+  const at = (code: string, start: string, end: string, building: string, alternateWeeks?: MeetingTime["alternateWeeks"]) =>
+    section(code, "F", "LEC", "LEC0101", {
+      ...meeting(1, start, end, building, "100"), ...(alternateWeeks && { alternateWeeks }),
+    });
+  const describe = (...selections: SelectedTimetableSection[]) =>
+    describeDay(buildDayItinerary(selections, BUILDING_INDEX, "fall", 1));
+  const first = at("MAT137Y1", "10:00", "11:00", "BA");
+  expect(describe()).toBe("0 stops");
+  expect(describe(first)).toBe("1 stop");
+  expect(describe(first, at("CSC108H1", "11:00", "12:00", "MP"))).toBe("2 stops · 4 min on foot");
+  expect(describe(
+    first,
+    at("CSC108H1", "11:00", "12:00", "MP", { start: "2026-09-14", weeks: null }),
+    at("CSC108H5", "17:00", "18:00", "UTM-MN"),
+  )).toBe("3 stops · up to 4 min on foot · campus change");
 });

@@ -343,7 +343,7 @@ export function pickElectives(input: PickerInput): PickerResult {
     if (!isEngineeringProgram(program.id) || !program.completion) continue;
     const conflict = isMinor(program) ? minorConflict(program, all.filter((other) => other !== program)) : null;
     if (conflict) {
-      notes.push(`${program.name}: ${conflict.toLowerCase()}, so nothing is suggested for it.`);
+      notes.push(`Skipped ${program.name}. ${conflict}.`);
       continue;
     }
     targets.push({
@@ -397,7 +397,7 @@ export function pickElectives(input: PickerInput): PickerResult {
     Object.assign(state, openGaps(target));
   }
   if (limited.size) {
-    notes.push(`Left out ${[...limited].join(", ")}. A course can count toward at most two programs. In general, only 0.5 core credit can count toward a minor or certificate.`);
+    notes.push(`Left out ${[...limited].join(", ")}. Each course counts toward at most two programs. Minors and certificates usually allow 0.5 core credit each.`);
   }
   const suggested = Math.min(
     start.reduce((sum, { gaps }) => sum + shareOf(gaps, term, year), 0),
@@ -410,7 +410,7 @@ export function pickElectives(input: PickerInput): PickerResult {
   const shared = [...counted].filter((code) =>
     Number(degreeMatches.has(code)) + credentials.filter(({ state }) => state.matched.has(code)).length > 1);
   if (shared.length) {
-    notes.push(`${shared.sort().join(", ")} ${shared.length === 1 ? "is" : "are"} counted in more than one program. Confirm sharing with the Faculty. Two credentials can share a course only if it is marked Extra on your transcript.`);
+    notes.push(`Confirm shared credit for ${shared.sort().join(", ")} with the Faculty. Sharing across two minors or certificates requires an Extra designation on your transcript.`);
   }
 
   // Everything that could count is judged once. What a pick changes is
@@ -634,11 +634,11 @@ export function pickElectives(input: PickerInput): PickerResult {
     notes.push("Add your Engineering program in Degree to include its technical and CS/HSS electives.");
   }
   if (!input.context.historyComplete) {
-    notes.push("Your course history is unconfirmed, so courses with prerequisites may be missing here.");
+    notes.push("Your course history is unconfirmed. Some courses with prerequisites may be missing.");
   }
   if (waiting.length) {
     notes.push(`${waiting.map((course) => course.code).join(", ")} ${waiting.length === 1 ? "still needs" : "still need"} sections. ${
-      placeable ? "These suggestions leave room for them." : "They don’t all fit together yet, so check them again after adding."}`);
+      placeable ? "These suggestions leave room for them." : "They don’t all fit yet. Recheck after adding."}`);
   }
 
   const reasons: PickerResult["skipped"] = {};
@@ -663,13 +663,13 @@ export const SKIP_LABELS: Record<SkipReason, string> = {
   conflict: "Don’t fit your timetable",
   seats: "No open seats in sections that fit",
   missing: "Missing prerequisites",
-  review: "Requisites need checking",
+  review: "Check requirements",
   restricted: "Restricted enrolment",
   excluded: "Excluded by a course you have",
-  approval: "Projects, theses and seminars, arranged separately",
-  economics: "Economics courses for other departments. Check which one is yours",
+  approval: "Arrange projects, theses and seminars separately",
+  economics: "Check which economics course your department accepts",
   core: "Already required by your degree",
-  unofficial: "On a Faculty list only. Ask whether they count",
+  unofficial: "Faculty list only. Confirm credit",
   removed: "Removed or swapped out",
 };
 

@@ -141,8 +141,8 @@ it("resets the program on faculty change and adds only the submitted choice", as
   const major = `[data-value="${programInYear("ASMAJ1689", CURRENT_CALENDAR)}"]`;
   await click(`[role="option"]${major}`);
   expect(submit().disabled).toBe(false);
-  expect(get('button[aria-label="Home"]').textContent).toBe("Home");
-  await click('button[aria-label="Home"]');
+  expect(get('button[aria-label="Campus"]').textContent).toBe("Campus");
+  await click('button[aria-label="Campus"]');
   await click('button[value="APSC"]');
   expect(submit()).toBeUndefined();
   expect(document.querySelector(major)).toBeNull();
@@ -310,7 +310,7 @@ it("finishes a plan-menu import once even if every storage write fails", async (
 });
 
 it("preserves the draft when revisiting the same program and saves only on Submit", async () => {
-  expect(get('[aria-current="step"] button').getAttribute("aria-label")).toBe("Home");
+  expect(get('[aria-current="step"] button').getAttribute("aria-label")).toBe("Campus");
   await click('button[value="APSC"]');
   expect(get('[aria-current="step"] button').getAttribute("aria-label")).toBe("Program");
   await click('[data-value="AECIVBASC"]');

@@ -7,7 +7,7 @@ import { csc108Course } from "@/server/__fixtures__/ttb-pageable-csc108";
 import { useBreadthStore } from "@/stores/breadth";
 import { useCatalogStore } from "@/stores/catalog";
 import { useCompletedCoursesStore } from "@/stores/completed-courses";
-import { CampusCredits } from "./campus-credits";
+import { CampusCredits, CampusJumpChip } from "./campus-credits";
 
 vi.mock("@/lib/demo/mode", () => ({
   workspaceStorage: () => ({ getItem: () => null, setItem: () => {} }),
@@ -58,7 +58,7 @@ it("uses the calendar for unoffered courses and still asks about dual and retire
 
   expect(container.textContent).toContain("Listed in more than one category.");
   expect(container.textContent).toContain("Missing from this year’s timetable.");
-  expect(container.textContent).toContain("2 not counted yet.");
+  expect(container.textContent).toContain("0/3 categories met · 2 not counted yet");
   expect(picker("WRI203H5")?.textContent).toBe("Choose a category");
   expect(picker("ITA499H5")).toBeNull();
   expect(container.textContent).toContain("Humanities0.5 / 1.0 crITA499H5");
@@ -70,7 +70,7 @@ it("uses the calendar for unoffered courses and still asks about dual and retire
 
   expect(picker("DTS201H5")?.textContent).toBe("Social Science");
   expect(container.textContent).toMatch(/Social Science0\.5 \/ 1\.0 cr/);
-  expect(container.textContent).toContain("1 not counted yet.");
+  expect(container.textContent).toContain("1 not counted yet");
 
   await React.act(() => useCompletedCoursesStore.getState().setCourse("DTS201H5", 49));
   expect(container.textContent).not.toContain("DTS201H5");
@@ -99,6 +99,27 @@ it.each([["ERIN", "ITA499H5"], ["SCAR", "PSYA01H3"]] as const)(
     }
   },
 );
+
+it("names each progress bar and jumps to the panel from the summary chip", async () => {
+  useCatalogStore.setState({
+    status: "ready",
+    catalog: { courses: [dts201], sessions: [], total: 1, scrapedAt: "" },
+  });
+  useCompletedCoursesStore.setState({ courses: { PSYA01H3: 80 } });
+  await React.act(() => root.render(
+    <><CampusJumpChip faculty="SCAR" /><CampusCredits faculty="SCAR" /></>,
+  ));
+  const bars = [...container.querySelectorAll('[role="progressbar"]')];
+  expect(bars).toHaveLength(5);
+  expect(bars.filter((bar) => bar.getAttribute("aria-valuenow") === "100")).toHaveLength(1);
+  expect(bars.every((bar) => bar.getAttribute("aria-label"))).toBe(true);
+
+  const chip = container.querySelector("button")!;
+  expect(chip.textContent).toBe("UTSC breadth1/5 categories met");
+  await React.act(() => chip.click());
+  expect(document.activeElement?.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.textContent).toContain("UTSC breadth");
+});
 
 it("waits for the timetable before asking about any course", async () => {
   useCompletedCoursesStore.setState({ courses: { DTS201H5: null } });

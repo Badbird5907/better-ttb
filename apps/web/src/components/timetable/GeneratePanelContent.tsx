@@ -112,13 +112,12 @@ export function GeneratePanelBody({
             </div>
             {allClash && (
               <p className="text-xs text-muted-foreground">
-                Every option here has a clash. Select one to see what clashes and how to fix it.
+                Every option has a clash. Select one to see fixes.
               </p>
             )}
             {!result.stats.exhaustive && (
               <p className="text-xs text-muted-foreground">
-                The search stopped at its limit, so there may be better options. Pick a section or
-                require a rule to narrow it.
+                Not every combination was checked. Pick a section or require a rule to narrow the search.
               </p>
             )}
             {result.unavoidableOverlaps && (
@@ -219,7 +218,7 @@ function NothingFits({
       <p className="text-muted-foreground">
         {stats.exhaustive
           ? (infeasible?.reason ?? "Your courses, picked sections and required rules don't leave a combination that works.")
-          : `One may still exist. The generator reached its limit after ${stats.enumerated.toLocaleString()} checks. Pick a section or two yourself, then generate again.`}
+          : "One may still exist. Pick a section or two yourself, then generate again."}
       </p>
       {courses.length > 0 && (
         <p className="text-muted-foreground">Start with {courses.join(" and ")}.</p>

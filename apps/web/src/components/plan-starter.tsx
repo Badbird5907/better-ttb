@@ -335,8 +335,8 @@ function PlanReview({ entries, warnings, curriculum, welcome, onSave }: {
           <>
             <p className="text-xs text-muted-foreground">
               {curriculum
-                ? "Review the required courses. Generate fills in sections left on Auto."
-                : "Check these against ACORN. Generate keeps matched sections fixed and fills in Auto choices."}
+                ? "Generate picks the sections left on Auto."
+                : "Check these against ACORN. Generate only picks sections left on Auto."}
             </p>
             {split.length > 0 && <CohortReview lectures={[...assignments.values()]} onChange={setLecture} />}
             {!curriculum && <CohortReview lectures={cohortLectures(pins, courses)} />}

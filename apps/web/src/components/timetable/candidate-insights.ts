@@ -7,7 +7,6 @@ import {
   selectionSatisfiesLinkage,
   sortedMeetingTimes,
   type Course,
-  type MeetingTime,
   type Section,
 } from "@better-ttb/shared";
 
@@ -94,7 +93,7 @@ export function candidateFigures(view: CandidateView, term: Term): CandidateFigu
   };
 }
 
-/** The one-line summary of an option. */
+/** The figures of an option in words, for screen readers. */
 export function describeFigures(figures: CandidateFigures): string[] {
   return [
     figures.days > 0 && `${plural(figures.days, "day")} on campus`,
@@ -124,39 +123,70 @@ export function describeTradeoffs(from: CandidateFigures, to: CandidateFigures):
   ].filter((part) => part !== false);
 }
 
-/** Each section that changes between two options, and what is different about it. */
-export function describeSectionChanges(
-  from: CandidateView,
-  to: CandidateView,
-  term: Term,
-): string[] {
-  return [...to.slots].flatMap(([slot, entry]) => {
-    const previous = from.slots.get(slot);
-    if (!previous || previous.section.name === entry.section.name) return [];
+/** One option's section in a row of a side-by-side comparison. */
+export interface ComparedSection {
+  sectionName: string;
+  times: string[];
+  /** Only what sets this section apart from the others in the row. */
+  details: string[];
+}
 
-    const before = sectionTraits(previous, term);
-    const after = sectionTraits(entry, term);
-    const details = [
-      before.time !== after.time && after.time,
-      before.topic !== after.topic && after.topic,
-      before.delivery !== after.delivery && after.delivery,
-      before.instructor !== after.instructor && after.instructor,
+export interface SectionComparison {
+  slot: string;
+  label: string;
+  /** In the order of the options given. Null when an option has no such section. */
+  sections: (ComparedSection | null)[];
+}
+
+/** The sections that are not the same in every option. */
+export function compareSections(
+  views: readonly CandidateView[],
+  term: Term,
+): SectionComparison[] {
+  const slots = new Map(views.flatMap((view) => [...view.slots]));
+
+  return [...slots].flatMap(([slot, { course, teachMethod }]) => {
+    const entries = views.map((view) => view.slots.get(slot));
+    if (new Set(entries.map((entry) => entry?.section.name)).size < 2) return [];
+
+    const traits = entries.map((entry) => entry && sectionTraits(entry, term));
+    const differs = (trait: keyof ReturnType<typeof sectionTraits>) =>
+      new Set(traits.flatMap((values) => (values ? [values[trait]] : []))).size > 1;
+    const shown = (["instructor", "topic", "delivery", "room", "weeks", "otherTerm"] as const).filter(
       // A new time nearly always means a new room, which only adds noise.
-      before.time === after.time && before.room !== after.room && after.room,
-      before.weeks !== after.weeks && after.weeks,
-      before.otherTerm !== after.otherTerm && after.otherTerm,
-    ].filter(Boolean);
+      (trait) => differs(trait) && !(trait === "room" && differs("time")),
+    );
 
     return [
-      `${entry.course.code} ${entry.section.name} instead of ${previous.section.name}${
-        details.length ? ` (${details.join(", ")})` : ""
-      }`,
+      {
+        slot,
+        label: `${course.code} ${teachMethod}`,
+        sections: entries.map((entry, index) =>
+          entry
+            ? {
+                sectionName: entry.section.name,
+                times: meetingTimesList(entry.section, term),
+                details: shown.map((trait) => traits[index]![trait]).filter(Boolean),
+              }
+            : null,
+        ),
+      },
     ];
   });
 }
 
-export function meetingTimesLabel(section: Section, term: Term): string {
-  return timesLabel(activeMeetingsForTerm(section, term)) || "No set time";
+function meetingTimesList(section: Section, term: Term): string[] {
+  const times = sortedMeetingTimes({
+    meetingTimes: activeMeetingsForTerm(section, term),
+  } as Section).map(
+    ({ start, end }) =>
+      `${formatDay(start.day)} ${millisofdayToHHMM(start.millisofday)}–${millisofdayToHHMM(end.millisofday)}`,
+  );
+  return times.length ? [...new Set(times)] : ["No set time"];
+}
+
+function meetingTimesLabel(section: Section, term: Term): string {
+  return meetingTimesList(section, term).join(", ");
 }
 
 export interface SlotChoice {
@@ -166,6 +196,8 @@ export interface SlotChoice {
   current: boolean;
   /** Only what sets this section apart from the others in the list. */
   details: string[];
+  /** Other sections that have to change with this one. */
+  moves: string[];
 }
 
 export interface SlotChoices {
@@ -205,7 +237,7 @@ export function swappableSections(
     return [
       {
         slot,
-        label: `${entry.course.code} ${entry.teachMethod}`,
+        label: entry.course.code,
         current: entry.section.name,
         choices: views.map(([sectionName, view], index) => {
           const walk = Math.round(
@@ -221,8 +253,8 @@ export function swappableSections(
               ...distinct.map((trait) => traits[index]![trait]),
               walk !== 0 &&
                 `${formatMinutes(Math.abs(walk))} ${walk > 0 ? "more" : "less"} walking`,
-              ...movesWith(slot, entry, current, view),
             ].filter((detail): detail is string => Boolean(detail)),
+            moves: movesWith(slot, entry, current, view),
           };
         }),
       },
@@ -249,8 +281,8 @@ function movesWith(
     if (otherSlot === slot || other.section.name === now) return [];
     return [
       other.courseKey === entry.courseKey
-        ? `also switches to ${other.section.name}`
-        : `also switches ${other.course.code} to ${other.section.name}`,
+        ? `Also switches to ${other.section.name}`
+        : `Also switches ${other.course.code} to ${other.section.name}`,
     ];
   });
 }
@@ -289,15 +321,9 @@ function seatsLabel(section: Section): string {
   return `${plural(section.maxEnrolment - section.currentEnrolment, "seat")} left`;
 }
 
-function timesLabel(meetings: MeetingTime[]): string {
-  const times = sortedMeetingTimes({ meetingTimes: meetings } as Section).map(
-    ({ start, end }) => `${formatDay(start.day)} ${millisofdayToHHMM(start.millisofday)}–${millisofdayToHHMM(end.millisofday)}`,
-  );
-  return [...new Set(times)].join(", ");
-}
-
 export interface ClashNote {
-  clash: string;
+  sections: string;
+  when: string;
   suggestion: string;
 }
 
@@ -318,17 +344,17 @@ export function describeClashes(
     const first = find(conflict.first);
     const second = find(conflict.second);
     const outside = conflict.term && conflict.term !== term;
-    const clash = `${name(first, conflict.first)} and ${name(second, conflict.second)} clash ${formatDay(
-      conflict.day,
-    )} ${millisofdayToHHMM(conflict.startMillis)} to ${millisofdayToHHMM(conflict.endMillis)}${
-      outside ? ` in ${TERM_LABELS[otherTerm(term)].toLowerCase()}` : ""
-    }.`;
+    const sections = `${name(first, conflict.first)} and ${name(second, conflict.second)}`;
+    const when = `${formatDay(conflict.day)} ${millisofdayToHHMM(conflict.startMillis)}–${millisofdayToHHMM(
+      conflict.endMillis,
+    )}${outside ? ` in ${TERM_LABELS[otherTerm(term)].toLowerCase()}` : ""}`;
+    const key = `${sections} ${when}`;
 
-    if (!notes.has(clash)) {
+    if (!notes.has(key)) {
       const suggestion = outside
         ? `Choose a different full-year section or change the conflicting class in ${TERM_LABELS[otherTerm(term)]}.`
         : suggestFix(first, second, entries, plan);
-      notes.set(clash, { clash, suggestion });
+      notes.set(key, { sections, when, suggestion });
     }
   }
 
@@ -361,13 +387,13 @@ function suggestFix(
 
   if (unlock) {
     return unlock.alternative
-      ? `You picked ${unlock.entry.section.name}. Set ${unlock.label} to Auto, since ${unlock.alternative} avoids this clash.`
-      : `You picked ${unlock.entry.section.name}. Set ${unlock.label} to Auto so the generator can try other sections.`;
+      ? `Set ${unlock.label} to Auto. ${unlock.alternative} avoids this clash.`
+      : `Set ${unlock.label} to Auto so the generator can try other sections.`;
   }
 
   const swap = sides.find((side) => side.alternative);
   if (swap) {
-    return `${swap.entry.course.code} ${swap.alternative} avoids this clash. Check whether a required rule or an other-term choice rules it out.`;
+    return `${swap.entry.course.code} ${swap.alternative} avoids this clash, unless a required rule or your other term rules it out.`;
   }
 
   return first.courseKey === second.courseKey

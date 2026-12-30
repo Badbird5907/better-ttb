@@ -100,8 +100,14 @@ it("uses only a reported cumulative GPA and forgets it when the transcript is cl
   expect(context.cumulativeGpa).toBeUndefined();
   await change("4.5");
   expect(context.cumulativeGpa).toBeUndefined();
+  // Say why it isn't used, instead of clearing what was typed.
+  expect(field.value).toBe("4.5");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent)
+    .toContain("Enter a GPA from 0 to 4.0");
   await change("0");
   expect(context.cumulativeGpa).toBe(0);
+  expect(field.getAttribute("aria-invalid")).toBe("false");
   await act(() => useCompletedCoursesStore.getState().setCourse("CSC148H1", 80));
   await act(() => useCompletedCoursesStore.getState().clearAll());
   expect(context.cumulativeGpa).toBeUndefined();

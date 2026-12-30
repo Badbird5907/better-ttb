@@ -37,6 +37,21 @@ function choiceKey(entry: ImportEntry): string {
     : `${entry.code}:${entry.previousGrade}:${entry.grade}`;
 }
 
+/** "Added 2 courses. Replaced 1 grade." */
+function importSummary(saved: readonly ImportEntry[]): string {
+  const added = saved.filter((entry) => entry.kind === "new").length;
+  const replaced = saved.filter((entry) => entry.previousGrade !== undefined).length;
+  const filled = saved.length - added - replaced;
+
+  return [
+    added > 0 && `Added ${pluralize(added, "course")}.`,
+    filled > 0 && `Added ${pluralize(filled, "grade")}.`,
+    replaced > 0 && `Replaced ${pluralize(replaced, "grade")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * Self-contained completed-courses editor. One box both searches and accepts a
  * pasted list or transcript; the space below shows matches, what was found in
@@ -131,11 +146,7 @@ export function CompletedCoursesManager({ className }: { className?: string }) {
     selected.forEach((entry) => setCourse(entry.code, entry.grade));
     showAdded(
       selected.map((entry) => entry.code),
-      selected.some((entry) => entry.previousGrade !== undefined)
-        ? "Saved changes to completed courses."
-        : selected.every((entry) => entry.kind === "grade")
-          ? `Added ${pluralize(selected.length, "grade")}.`
-          : `Added ${pluralize(selected.length, "course")}.`,
+      importSummary(selected),
     );
   }
 

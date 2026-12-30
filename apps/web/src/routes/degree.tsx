@@ -12,7 +12,7 @@ import {
   CompletedCoursesTotal,
 } from "@/components/completed-courses/manager";
 import { formatCredits as formatCompletedCredits, totalCredits, useCreditWeights } from "@/components/completed-courses/utils";
-import { CampusCredits } from "@/components/degree/campus-credits";
+import { CampusCredits, CampusJumpChip } from "@/components/degree/campus-credits";
 import { BreadthJumpChip, BreadthPanel } from "@/components/degree/breadth-panel";
 import { CoursePathView } from "@/components/degree/course-path-view";
 import { NextCoursesPanel } from "@/components/degree/next-courses";
@@ -23,7 +23,8 @@ import {
 } from "@/components/degree/program-card";
 import { ProgramYearDialog } from "@/components/degree/program-year-dialog";
 import { ProgramPicker } from "@/components/degree/program-picker";
-import { formatCredits } from "@/components/degree/program-meta";
+import { jumpTo } from "@/components/degree/panel";
+import { formatCredits, programKind } from "@/components/degree/program-meta";
 import { useInProgressCourseCodes } from "@/lib/degree/in-progress";
 import { Button } from "@/components/ui/button";
 import {
@@ -74,7 +75,6 @@ function DegreeRoute() {
 function DegreePlanner({ home }: { home: Faculty }) {
   const setupPending = useSetupPending();
   const [faculty, setView] = React.useState(home);
-
   const posthog = usePostHog();
   const search = Route.useSearch();
 
@@ -252,17 +252,19 @@ function DegreePlanner({ home }: { home: Faculty }) {
                 const year = programCatalogKey(id);
                 const state = catalogs.get(year)?.status;
                 if (!state || state === "loading") return null;
+                const key = programKey(id);
+                const calendar = `${faculty === "ARTSC" ? calendarLabel(programYear(id)) : FACULTY_LABELS[faculty]} calendar`;
                 return (
-                  <div key={id} className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  <div key={id} className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <span>
-                      {programKey(id)} is unavailable in the {year === "engineering" ? "Engineering" : year === "utm" || year === "utsc" ? year.toUpperCase() : calendarLabel(year)} calendar.
+                      {state === "error" ? `Couldn’t load the ${calendar} for ${key}.` : `${key} isn’t in the ${calendar}.`}
                     </span>
                     {state === "error" && (
                       <button type="button" className="underline" onClick={() => void loadProgramCatalog(year).catch(() => {})}>
                         Retry
                       </button>
                     )}
-                    <button type="button" className="underline" onClick={() => removeProgram(id)}>
+                    <button type="button" className="underline" aria-label={`Remove ${key}`} onClick={() => removeProgram(id)}>
                       Remove
                     </button>
                   </div>
@@ -272,7 +274,7 @@ function DegreePlanner({ home }: { home: Faculty }) {
 
             {/* Ordered after the requirements on mobile, sticky beside them on
                 desktop — one instance either way, so no duplicated state. */}
-            <aside className="min-w-0 md:sticky md:top-4">
+            <aside id={COMPLETED_ID} className="min-w-0 scroll-mt-4 md:sticky md:top-4">
               <div className="flex flex-col rounded-lg border bg-card p-3 text-card-foreground shadow-sm md:max-h-[calc(100dvh-5.5rem)]">
                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
                   <h2 className="text-sm font-semibold">Completed courses</h2>
@@ -313,6 +315,8 @@ function DegreePlanner({ home }: { home: Faculty }) {
 // Onboarding
 // ---------------------------------------------------------------------------
 
+const COMPLETED_ID = "completed-courses";
+
 function LoadingHero(): React.ReactElement {
   return (
     <div className="space-y-3 rounded-lg border bg-card p-4 shadow-sm">
@@ -338,8 +342,8 @@ function EmptyHero({
       <h1 className="text-base font-semibold">Plan your {FACULTY_LABELS[faculty]} degree</h1>
       <p className="mt-1 mb-3 max-w-prose text-sm text-muted-foreground">
         {faculty === "APSC"
-          ? "Choose a program and add any majors, minors or certificates. We check required courses against your completed courses. Review electives and other rules in the Engineering Calendar."
-          : "Add the specialists, majors, minors, focuses and certificates you’re working towards. We check each requirement against your completed courses. Anything we can’t verify, you can tick off yourself."}
+          ? "Add your program and any majors, minors or certificates. We check required courses. Check electives and other rules in the Engineering Calendar."
+          : "Add every program you’re working towards. We check requirements against your completed courses. For anything we can’t check, tick it off yourself."}
       </p>
 
       <ProgramPicker
@@ -351,9 +355,14 @@ function EmptyHero({
       />
 
       <p className="mt-3 text-xs text-muted-foreground">
-        Already have a transcript? Paste it into{" "}
-        <span className="font-medium text-foreground">Completed courses</span> to
-        fill in your progress in one go.
+        Have a transcript?{" "}
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2"
+          onClick={() => jumpTo(COMPLETED_ID, "input")}
+        >
+          Paste it into Completed courses
+        </button>
       </p>
     </div>
   );
@@ -417,21 +426,32 @@ function SummaryStrip({
           combined "earned across all programs" figure would be a lie. */}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {programs.map((program) => (
-          <ProgramJumpChip key={program.id} program={program} graph={graph} />
+          <ProgramJumpChip
+            key={program.id}
+            program={program}
+            graph={graph}
+            sharesName={programs.some((other) => other !== program && other.name === program.name)}
+          />
         ))}
         {faculty === "ARTSC" && <BreadthJumpChip className={JUMP_CHIP_CLASSES} />}
+        {(faculty === "ERIN" || faculty === "SCAR") && (
+          <CampusJumpChip faculty={faculty} className={JUMP_CHIP_CLASSES} />
+        )}
       </div>
     </div>
   );
 }
 
 const JUMP_CHIP_CLASSES =
-  "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[11px] transition-colors hover:border-ring hover:text-foreground";
+  "inline-flex max-w-full items-center gap-1.5 rounded-xl border border-border px-2 py-0.5 text-left text-[11px] transition-colors hover:border-ring hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-8";
 
 function ProgramJumpChip({
   program,
   graph,
+  sharesName,
 }: {
+  /** UTM and UTSC publish Arts and Science versions of a program under one name. */
+  sharesName: boolean;
   graph: ReturnType<typeof useRequisiteGraph>;
   program: DegreeProgram;
 }): React.ReactElement {
@@ -440,17 +460,14 @@ function ProgramJumpChip({
   return (
     <button
       type="button"
-      onClick={() =>
-        document
-          .getElementById(programCardDomId(program.id))
-          ?.scrollIntoView({ behavior: "smooth", block: "start" })
-      }
+      onClick={() => jumpTo(programCardDomId(program.id))}
       className={JUMP_CHIP_CLASSES}
     >
-      <span className={programFaculty(program.id) === "ERIN" ? "text-left text-wrap" : "truncate"}>
+      <span className="min-w-0 wrap-anywhere">
         {program.name}
+        {sharesName && ` · ${programKind(program)}`}
       </span>
-      <span className="font-medium tabular-nums text-muted-foreground">
+      <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
         {isEngineeringProgram(program.id)
           ? `${progress.metClauses}/${progress.totalClauses} checked`
           : progress.percent === null

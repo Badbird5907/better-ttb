@@ -401,22 +401,26 @@ export function CourseDetailBody({
         <CourseHistoryPanel key={courseKeyValue} course={course} />
       )}
 
-      {breadths.map(({ title, codes }) => (
-        <section key={title} className="space-y-2">
-          <h3 className="text-sm font-semibold">{title}</h3>
-          <div className="flex flex-wrap gap-1.5">
-            {codes.length > 0 ? (
-              codes.map((breadth) => (
-                <Badge key={breadth} variant="secondary">
-                  {formatBreadth(breadth)}
-                </Badge>
-              ))
-            ) : (
-              <span className="text-sm text-muted-foreground">No category listed</span>
-            )}
-          </div>
-        </section>
-      ))}
+      {breadths.length > 0 && (
+        <div className="flex flex-wrap gap-x-10 gap-y-4">
+          {breadths.map(({ title, codes }) => (
+            <section key={title} className="min-w-0 space-y-2">
+              <h3 className="text-sm font-semibold">{title}</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {codes.length > 0 ? (
+                  codes.map((breadth) => (
+                    <Badge key={breadth} variant="secondary" className="whitespace-normal">
+                      {formatBreadth(breadth)}
+                    </Badge>
+                  ))
+                ) : (
+                  <span className="text-sm text-muted-foreground">No category listed</span>
+                )}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
 
       {electives.length > 0 && (
         <section className="space-y-2">
@@ -676,12 +680,12 @@ function SectionRow({
             >
               {chosen ? <PinOff /> : <Pin />}
               <span className="sr-only">
-                {chosen ? "Clear choice (back to Auto)" : "Pin this section"}
+                {chosen ? `Unpin ${section.name}, back to Auto` : `Pin ${section.name}`}
               </span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {chosen ? "Clear choice — back to Auto" : "Pin course and choose this section"}
+            {chosen ? "Unpin, back to Auto" : "Pin this section"}
           </TooltipContent>
         </Tooltip>
       </td>
@@ -743,12 +747,12 @@ function SectionRow({
                 <BuildingLocation meeting={meeting} section={section} />
                 {meeting.reservedTest && (
                   <div className="text-xs text-muted-foreground">
-                    Check the syllabus for test dates. Omitted from the weekly grid and calendar export.
+                    Omitted from the weekly grid and calendar export. Check the syllabus for dates.
                   </div>
                 )}
                 {(isManualMeeting(meeting) || meeting.weeklyStart === null) && (
                   <div className="text-xs text-muted-foreground">
-                    Check {isManualMeeting(meeting) ? "ACORN" : "the syllabus"} for dates. Omitted from calendar export.
+                    Omitted from calendar export. Check {isManualMeeting(meeting) ? "ACORN" : "the syllabus"} for dates.
                   </div>
                 )}
                 {meeting.alternateWeeks?.start === null || noConfirmedCampusDates(meeting, term) ? (
@@ -761,7 +765,7 @@ function SectionRow({
                   <div className="text-xs text-muted-foreground">
                     {firstWeekOnly(meeting)
                       ? "Only the first meeting is exported. Check the syllabus for later dates."
-                      : "The course note gives only the first week. Calendar export stops at reading week."}
+                      : "Only the first week is given. Calendar export stops at reading week."}
                   </div>
                 )}
               </div>

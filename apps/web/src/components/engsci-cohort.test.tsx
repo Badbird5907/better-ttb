@@ -101,10 +101,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+const cohortMenu = () => Array.from(document.querySelectorAll("select")).find(
+  (element) => element.getAttribute("aria-label") === "EngSci lecture cohort",
+)!;
+
 async function selectLecture(name: string) {
-  const select = Array.from(document.querySelectorAll("select")).find(
-    (element) => element.getAttribute("aria-label") === "EngSci lecture cohort",
-  )!;
+  const select = cohortMenu();
   await React.act(() => {
     select.value = name;
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -157,9 +159,14 @@ it("updates manual pins in one undoable change for the visible term only", async
   expect(plan().pinned.map((pin) => pin.chosen)).toEqual([
     { LEC: "LEC0102" }, { LEC: "LEC0102", TUT: "TUT0107" }, { LEC: "LEC0101" },
   ]);
-  expect(document.body.textContent).toContain("match Cohort 2");
+  expect(cohortMenu().value).toBe("LEC0102");
+  // The menu says it all, so the match isn't repeated below it.
+  expect(document.querySelector('[role="status"]')?.textContent).toBe("");
   await React.act(() => { store.undo(); });
   expect(plan().pinned).toEqual(original);
+  expect(document.body.textContent).toContain("1 of 2 selected. Auto may mix cohorts.");
   await React.act(() => store.choose("ESC103H1", "F", "LEC", "LEC0101"));
-  expect(document.body.textContent).toContain("match Cohort 1");
+  expect(cohortMenu().value).toBe("LEC0101");
+  await React.act(() => store.choose("ESC103H1", "F", "LEC", "LEC0102"));
+  expect(document.body.textContent).toContain("Mixed EngSci lectures. Check your sections against ACORN.");
 });

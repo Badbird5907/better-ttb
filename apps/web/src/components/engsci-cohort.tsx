@@ -17,16 +17,18 @@ export function CohortReview({ lectures, onChange }: {
   const selected = lectures.filter((pin) => pin.chosen.LEC).length;
   const partial = selected > 0 && selected < lectures.length;
   const current = match === "mixed" ? "mixed" : partial ? "partial" : match ?? "";
-  const summary = (match === "mixed"
+  const matched = match && match !== "mixed" && `EngSci lectures match ${COHORT_LECTURES[match]} (${match}).`;
+  const summary = match === "mixed"
     ? "Mixed EngSci lectures. Check your sections against ACORN."
-    : match
-      ? `EngSci lectures match ${COHORT_LECTURES[match]} (${match}).`
-      : "Two matching EngSci lectures are needed to identify a cohort.") +
-    (partial ? ` ${selected} of ${lectures.length} selected. Auto may mix cohorts.` : "");
+    : partial
+      ? `${matched ? `${matched} ` : ""}${selected} of ${lectures.length} selected. Auto may mix cohorts.`
+      : matched || (selected ? "EngSci cohort not identified." : "EngSci lectures are on Auto and may mix cohorts.");
 
   if (!onChange) {
     return <p role="status" className="text-sm">{summary}</p>;
   }
+  // The menu already names a full match, or Auto.
+  const note = match === "mixed" || partial || (selected > 0 && !match) ? summary : "";
 
   return (
     <div className="grid gap-1">
@@ -50,9 +52,8 @@ export function CohortReview({ lectures, onChange }: {
           )}
         </select>
       </label>
-      <p role="status" className="text-xs text-muted-foreground">
-        {selected > 0 && summary + " "}Only paired lectures change. Shared lectures, tutorials and labs stay as they are.
-      </p>
+      <p role="status" className="text-xs text-amber-800 dark:text-amber-300">{note}</p>
+      <p className="text-xs text-muted-foreground">Shared lectures, tutorials and labs stay the same.</p>
     </div>
   );
 }

@@ -1,6 +1,15 @@
 import type { CandidateTimetable } from "@better-ttb/generator";
 import { millisofdayToHHMM, type Course } from "@better-ttb/shared";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, GitBranch, Star, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
+  Star,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
@@ -13,17 +22,17 @@ import {
   candidateFigures,
   candidateKey,
   combinationsOf,
+  compareSections,
   describeClashes,
   describeFigures,
-  describeSectionChanges,
   describeTradeoffs,
-  meetingTimesLabel,
   plural,
   scoreBreakdown,
   swappableSections,
   viewCandidate,
   type CandidateFigures,
   type CandidateView,
+  type ComparedSection,
 } from "./candidate-insights";
 
 const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
@@ -32,7 +41,7 @@ const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
   muted: "text-muted-foreground",
 };
 const WARNING_CLASS = "text-amber-700 dark:text-amber-400";
-const FOCUS_CLASS = "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-foreground";
 
 /** Keeps the rules within reach below the options. */
 const INITIAL_OPTIONS = 5;
@@ -45,6 +54,14 @@ interface Option {
   /** The combination being previewed, or else the one last picked. */
   view: CandidateView;
   figures: CandidateFigures;
+}
+
+/** Doubts about an option that the student has to settle themselves. */
+function warningsFor(candidate: CandidateTimetable): string[] {
+  return [
+    ...(candidate.pairingAdvice ?? []),
+    ...(candidate.possibleConflicts ?? []).map((pair) => `${pair} may overlap. Check the dates.`),
+  ];
 }
 
 /** The option a preview belongs to, as the option itself or one of its combinations. */
@@ -79,6 +96,8 @@ export function CandidateResults({
 }) {
   const [showAll, setShowAll] = React.useState(false);
   const [comparing, setComparing] = React.useState(false);
+  /** Kept here so it stays open while moving down the list. */
+  const [changesOpen, setChangesOpen] = React.useState(false);
   const listRef = React.useRef<HTMLOListElement>(null);
   const [starred, setStarred] = React.useState<readonly string[]>([]);
   /** Option key to the key of the combination last picked for it. */
@@ -124,7 +143,7 @@ export function CandidateResults({
       [index]?.focus();
   }
 
-  function details(option: Option) {
+  function details(option: Option, previous: Option | null) {
     return (
       <OptionDetails
         key={option.key}
@@ -132,6 +151,9 @@ export function CandidateResults({
         coursesByKey={coursesByKey}
         term={term}
         option={option}
+        previous={previous}
+        changesOpen={changesOpen}
+        onToggleChanges={() => setChangesOpen((open) => !open)}
         onPick={(combination) => {
           setPicked((keys) => ({ ...keys, [option.key]: candidateKey(combination) }));
           onPreviewCandidate(combination);
@@ -161,7 +183,9 @@ export function CandidateResults({
             Star another option to see them side by side.
           </p>
         )}
-        {selected && <div className="rounded-md border">{details(selected)}</div>}
+        {selected && (
+          <div className="rounded-md border *:border-t-0 has-[>:empty]:hidden">{details(selected, null)}</div>
+        )}
       </div>
     );
   }
@@ -188,8 +212,6 @@ export function CandidateResults({
           <OptionRow
             key={option.key}
             option={option}
-            previous={visible[index - 1] ?? null}
-            term={term}
             selected={index === previewed}
             starred={starred.includes(option.key)}
             onPreview={() => onPreviewCandidate(option.view.candidate)}
@@ -206,7 +228,7 @@ export function CandidateResults({
               if (target !== index) moveTo(target);
             }}
           >
-            {index === previewed && details(option)}
+            {index === previewed && details(option, visible[index - 1] ?? null)}
           </OptionRow>
         ))}
       </ol>
@@ -227,8 +249,6 @@ export function CandidateResults({
 
 function OptionRow({
   option,
-  previous,
-  term,
   selected,
   starred,
   onPreview,
@@ -237,9 +257,6 @@ function OptionRow({
   children,
 }: {
   option: Option;
-  /** The option above, which this one is explained against. */
-  previous: Option | null;
-  term: Term;
   selected: boolean;
   starred: boolean;
   onPreview: () => void;
@@ -248,19 +265,16 @@ function OptionRow({
   children: React.ReactNode;
 }) {
   const descriptionId = React.useId();
+  const { figures } = option;
   const { candidate } = option.view;
-  const { clashes } = option.figures;
+  const { clashes, waitlisted } = figures;
   const score = Math.round(candidate.score);
-  const tradeoffs = previous ? describeTradeoffs(previous.figures, option.figures) : [];
-  const changes = previous ? describeSectionChanges(previous.view, option.view, term) : [];
-  const warnings = [
-    ...(candidate.pairingAdvice ?? []),
-    ...(candidate.possibleConflicts ?? []).map((pair) => `${pair} may overlap. Check the dates.`),
-  ];
+  const warnings = warningsFor(candidate);
+  const summary = describeFigures(figures).join(", ") || "No set class times";
 
   return (
     <li className={cn("first:rounded-t-md last:rounded-b-md", selected && "bg-muted/40")}>
-      <div className="flex items-start">
+      <div className="flex items-start rounded-[inherit] transition-colors hover:bg-muted/30">
         <button
           type="button"
           data-option=""
@@ -270,46 +284,43 @@ function OptionRow({
           }`}
           aria-describedby={descriptionId}
           className={cn(
-            "min-w-0 flex-1 rounded-md py-2.5 pl-3 text-left text-xs text-muted-foreground transition-colors hover:text-foreground",
+            "min-w-0 flex-1 rounded-md py-2.5 pl-3 text-left text-xs text-muted-foreground",
             FOCUS_CLASS,
           )}
           onClick={onPreview}
           onKeyDown={onKeyDown}
         >
-          <span className="flex items-baseline gap-2 text-sm">
-            <span className="font-medium text-foreground">Option {option.number}</span>
-            {clashes > 0 && (
-              <span className="text-xs font-medium text-destructive">
-                {plural(clashes, "clash")}
-              </span>
-            )}
-            <span
-              className={cn(
-                "ml-auto font-medium tabular-nums",
-                SCORE_TONE_CLASS[scoreTone(candidate.score)],
+          <span className="flex items-baseline gap-2">
+            <span className="shrink-0 text-sm font-medium text-foreground">
+              Option {option.number}
+            </span>
+            <span className="flex min-w-0 flex-wrap gap-x-2">
+              {clashes > 0 && (
+                <span className="font-medium text-destructive">{plural(clashes, "clash")}</span>
               )}
-            >
-              {score}
+              {waitlisted > 0 && <span>{waitlisted} waitlisted</span>}
+              {warnings.length > 0 && (
+                <span className={cn("inline-flex items-center gap-1", WARNING_CLASS)}>
+                  <TriangleAlert aria-hidden="true" className="size-3" />
+                  Check
+                </span>
+              )}
+            </span>
+            <span className="ml-auto shrink-0">
+              Score{" "}
+              <span
+                className={cn(
+                  "text-sm font-medium tabular-nums",
+                  SCORE_TONE_CLASS[scoreTone(candidate.score)],
+                )}
+              >
+                {score}
+              </span>
             </span>
           </span>
-          <span id={descriptionId} className="mt-0.5 block space-y-0.5">
-            <span className="block tabular-nums">
-              {describeFigures(option.figures).join(" · ") || "No set class times"}
-            </span>
-            {previous && (
-              <span className={cn("block", !selected && "line-clamp-2")}>
-                <span className="text-foreground">Compared with option {previous.number}: </span>
-                {[...tradeoffs, ...changes].join("; ") || "same classes at the same times"}
-              </span>
-            )}
-            {warnings.map((warning) => (
-              <span
-                key={warning}
-                className={cn("block", WARNING_CLASS, !selected && "line-clamp-2")}
-              >
-                {warning}
-              </span>
-            ))}
+          <OptionFigures figures={figures} />
+          <span id={descriptionId} className="sr-only">
+            {[`${summary}.`, ...warnings].join(" ")}
           </span>
         </button>
         <Button
@@ -329,17 +340,49 @@ function OptionRow({
   );
 }
 
+/** Fixed columns, so one figure can be read straight down the list. */
+function OptionFigures({ figures }: { figures: CandidateFigures }) {
+  if (figures.start === null) {
+    return <span className="mt-1 block">No set class times</span>;
+  }
+
+  const columns: [string, React.ReactNode][] = [
+    [figures.days === 1 ? "day" : "days", figures.days],
+    ["start", millisofdayToHHMM(figures.start)],
+    ["walking", formatMinutes(figures.walk)],
+    ["longest gap", formatMinutes(figures.gap)],
+  ];
+
+  return (
+    <span className="mt-1 grid grid-cols-[2rem_2.5rem_1fr_1fr] gap-x-1.5">
+      {columns.map(([label, value]) => (
+        <span key={label}>
+          <span className="block font-medium tabular-nums text-foreground">{value}</span>
+          <span className="block leading-tight">{label}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function OptionDetails({
   plan,
   coursesByKey,
   term,
   option,
+  previous,
+  changesOpen,
+  onToggleChanges,
   onPick,
 }: {
   plan: Plan;
   coursesByKey: Map<string, Course>;
   term: Term;
   option: Option;
+  /** The option above, which this one is explained against. */
+  previous: Option | null;
+  changesOpen: boolean;
+  onToggleChanges: () => void;
   onPick: (combination: CandidateTimetable) => void;
 }) {
   const [scoreOpen, setScoreOpen] = React.useState(false);
@@ -353,20 +396,40 @@ function OptionDetails({
   );
   const current = option.view;
   const clashes = describeClashes(current, plan, term);
+  const warnings = warningsFor(current.candidate);
   const breakdown = scoreBreakdown(current.candidate, plan);
   const rules = plan.prefs.generator?.rules ?? [];
 
   return (
-    <div className="space-y-3 px-3 pt-1 pb-3 text-xs">
+    <div className="mx-3 divide-y border-t text-xs empty:hidden">
       {clashes.length > 0 && (
-        <ul aria-label="Clashes" className="space-y-2 rounded-md bg-destructive/10 p-2.5">
-          {clashes.map(({ clash, suggestion }) => (
-            <li key={clash}>
-              <p className="font-medium">{clash}</p>
+        <ul aria-label="Clashes" className="space-y-2.5 py-2.5">
+          {clashes.map(({ sections, when, suggestion }) => (
+            <li key={`${sections} ${when}`}>
+              <p className="font-medium">{sections}</p>
+              <p className="text-destructive">{when}</p>
               <p className="text-muted-foreground">{suggestion}</p>
             </li>
           ))}
         </ul>
+      )}
+
+      {warnings.length > 0 && (
+        <ul aria-label="Things to check" className={cn("space-y-1 py-2.5", WARNING_CLASS)}>
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+
+      {previous && (
+        <ChangesFromPrevious
+          previous={previous}
+          option={option}
+          term={term}
+          open={changesOpen}
+          onToggle={onToggleChanges}
+        />
       )}
 
       {combinations.length > 1 && (
@@ -386,10 +449,10 @@ function OptionDetails({
             controls={scoreId}
             onToggle={() => setScoreOpen((open) => !open)}
           >
-            Why it scores {Math.round(current.candidate.score)}
+            <span className="font-medium">Why it scores {Math.round(current.candidate.score)}</span>
           </DisclosureButton>
           {scoreOpen && (
-            <dl id={scoreId} className="space-y-1.5 pt-1">
+            <dl id={scoreId} className="space-y-1.5 pt-1 pb-3">
               {breakdown.map((line) => {
                 const kind = rules.find((rule) => rule.id === line.ruleId)?.kind;
 
@@ -413,6 +476,95 @@ function OptionDetails({
         </div>
       )}
     </div>
+  );
+}
+
+/** What the student gains, gives up and swaps by moving one option down the list. */
+function ChangesFromPrevious({
+  previous,
+  option,
+  term,
+  open,
+  onToggle,
+}: {
+  previous: Option;
+  option: Option;
+  term: Term;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const id = React.useId();
+  const tradeoffs = describeTradeoffs(previous.figures, option.figures);
+  const changes = compareSections([previous.view, option.view], term);
+
+  return (
+    <div>
+      <DisclosureButton open={open} controls={id} onToggle={onToggle}>
+        <span className="font-medium">Compare with option {previous.number}</span>{" "}
+        <span className="text-muted-foreground">
+          · {changes.length > 0 ? plural(changes.length, "section change") : "same sections"}
+        </span>
+      </DisclosureButton>
+      {open && (
+        <div id={id} className="space-y-2 pb-3">
+          {tradeoffs.length > 0 && (
+            <ul aria-label="Trade-offs" className="space-y-0.5">
+              {tradeoffs.map((tradeoff) => (
+                <li key={tradeoff} className="first-letter:uppercase">
+                  {tradeoff}
+                </li>
+              ))}
+            </ul>
+          )}
+          {changes.length > 0 && (
+            <table className="w-full table-fixed text-left tabular-nums">
+              <caption className="sr-only">
+                Section changes from option {previous.number} to option {option.number}
+              </caption>
+              <thead>
+                <tr className="text-muted-foreground">
+                  <td className="w-18" />
+                  {[previous, option].map(({ key, number }) => (
+                    <th key={key} scope="col" className="py-1 pl-2 font-normal">
+                      Option {number}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y border-t">
+                {changes.map(({ slot, label, sections }) => (
+                  <tr key={slot}>
+                    <th scope="row" className="py-1.5 align-top font-medium">
+                      {label}
+                    </th>
+                    {sections.map((section, index) => (
+                      <td key={index} className="py-1.5 pl-2 align-top">
+                        <SectionCell section={section} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionCell({ section }: { section: ComparedSection | null }) {
+  if (!section) return "None";
+
+  return (
+    <>
+      <span className="font-medium">{section.sectionName}</span>
+      {[...section.times, ...section.details].map((line) => (
+        <span key={line} className="block break-words text-muted-foreground">
+          {line}
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -442,9 +594,9 @@ function SectionChoices({
 
   return (
     <section aria-label="Section choices">
-      <div className="flex items-center justify-between gap-2">
-        <h4 className="font-medium">Same week, other sections</h4>
-        <div className="flex items-center text-muted-foreground">
+      <div className="flex min-h-9 items-center justify-between gap-2">
+        <h4 className="font-medium">Same times, other sections</h4>
+        <div className="flex shrink-0 items-center whitespace-nowrap text-muted-foreground">
           <Button
             type="button"
             variant="ghost"
@@ -469,12 +621,11 @@ function SectionChoices({
         </div>
       </div>
       {total > combinations.length && (
-        <p className="mb-1 text-muted-foreground">
-          {total.toLocaleString()} combinations give this week. These are the first{" "}
-          {combinations.length}.
+        <p className="pb-1 text-muted-foreground">
+          First {combinations.length} of {total.toLocaleString()} combinations
         </p>
       )}
-      <ul className="divide-y border-y">
+      <ul className="divide-y border-t">
         {slots.map((slot, index) => {
           const open = slot.slot === openSlot;
           const listId = `${id}-${index}`;
@@ -486,10 +637,8 @@ function SectionChoices({
                 controls={listId}
                 onToggle={() => setOpenSlot(open ? null : slot.slot)}
               >
-                <span className="font-medium">{slot.label}</span>{" "}
-                <span className="text-muted-foreground">
-                  {slot.current}, {slot.choices.length} choices
-                </span>
+                <span className="font-medium">{slot.label} {slot.current}</span>{" "}
+                <span className="text-muted-foreground">· {slot.choices.length} choices</span>
               </DisclosureButton>
               {open && (
                 <ul id={listId} className="max-h-44 overflow-y-auto pb-2">
@@ -501,7 +650,7 @@ function SectionChoices({
                         className={cn(
                           "flex min-h-9 w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted",
                           FOCUS_CLASS,
-                          "focus-visible:ring-inset",
+                          "focus-visible:-outline-offset-2",
                         )}
                         onClick={() => onPick(choice.candidate)}
                       >
@@ -511,9 +660,18 @@ function SectionChoices({
                         />
                         <span className="min-w-0">
                           <span className="block font-medium">{choice.sectionName}</span>
-                          <span className="block text-muted-foreground">
-                            {choice.details.join(" · ") || "Only the section number differs"}
+                          <span className="flex flex-wrap gap-x-3 text-muted-foreground">
+                            {choice.details.map((detail) => (
+                              <span key={detail}>{detail}</span>
+                            ))}
+                            {choice.details.length + choice.moves.length === 0 &&
+                              "Only the section number differs"}
                           </span>
+                          {choice.moves.map((move) => (
+                            <span key={move} className="block">
+                              {move}
+                            </span>
+                          ))}
                         </span>
                       </button>
                     </li>
@@ -554,7 +712,7 @@ function DisclosureButton({
       <ChevronDown
         aria-hidden="true"
         className={cn(
-          "size-3.5 shrink-0 text-muted-foreground transition-transform",
+          "size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform",
           open && "rotate-180",
         )}
       />
@@ -588,11 +746,9 @@ function Comparison({
   if (options.some((option) => option.figures.clashes > 0)) {
     figures.push(["Clashes", (option) => option.figures.clashes]);
   }
-  const differing = [...(options[0]?.view.slots ?? [])].filter(
-    ([slot]) => new Set(options.map(({ view }) => view.slots.get(slot)?.section.name)).size > 1,
-  );
+  const differing = compareSections(options.map(({ view }) => view), term);
   const columnClass = (option: Option) =>
-    cn("min-w-24 px-2 py-1.5 text-left align-top", option === selected && "bg-muted/40");
+    cn("min-w-32 px-2 py-1.5 text-left align-top", option === selected && "bg-muted/40");
   const headingClass =
     "sticky left-0 z-[1] w-24 bg-background py-1.5 pr-2 text-left align-top font-normal text-muted-foreground";
 
@@ -643,25 +799,16 @@ function Comparison({
               ))}
             </tr>
           ))}
-          {differing.map(([slot, entry]) => (
+          {differing.map(({ slot, label, sections }) => (
             <tr key={slot}>
               <th scope="row" className={headingClass}>
-                {entry.course.code} {entry.teachMethod}
+                {label}
               </th>
-              {options.map((option) => {
-                const section = option.view.slots.get(slot)?.section;
-
-                return (
-                  <td key={option.key} className={columnClass(option)}>
-                    {section?.name ?? "None"}
-                    {section && (
-                      <span className="block text-muted-foreground">
-                        {meetingTimesLabel(section, term)}
-                      </span>
-                    )}
-                  </td>
-                );
-              })}
+              {options.map((option, index) => (
+                <td key={option.key} className={columnClass(option)}>
+                  <SectionCell section={sections[index] ?? null} />
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>

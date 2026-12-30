@@ -12,6 +12,7 @@ import { BUILDING_INDEX } from "@/lib/buildings";
 import {
   buildDayItinerary,
   daysWithClasses,
+  describeDay,
   formatTransfer,
   type DayItinerary,
   type ItineraryTransfer,
@@ -136,9 +137,9 @@ function MapRoute() {
 
       <div className="border-b px-4 py-2">
         <Tabs value={String(day)} onValueChange={(value) => setDay(Number(value) as DayNumber)}>
-          <TabsList>
+          <TabsList className="max-w-full">
             {dayOptions.map((option) => (
-              <TabsTrigger key={option} value={String(option)}>
+              <TabsTrigger key={option} value={String(option)} className="px-1 sm:px-2">
                 {formatDay(option)}
               </TabsTrigger>
             ))}
@@ -225,11 +226,7 @@ function WalkPanel({
     <aside className="min-h-0 overflow-y-auto border-t bg-background md:border-t-0 md:border-l">
       <div className="sticky top-0 z-10 bg-background px-4 pt-5 pb-2">
         <h2 className="text-sm font-semibold">{formatDay(itinerary.day)} walks</h2>
-        <p className="text-xs text-muted-foreground">
-          {itinerary.markers.length} {itinerary.markers.length === 1 ? "stop" : "stops"} ·{" "}
-          {itinerary.markers.some((marker) => marker.stops.some((stop) => stop.alternateWeeks)) && "Up to "}
-          {Math.round(itinerary.totalWalkMinutes)} min on foot
-        </p>
+        <p className="text-xs text-muted-foreground">{describeDay(itinerary)}</p>
       </div>
 
       {itinerary.transfers.length === 0 ? (

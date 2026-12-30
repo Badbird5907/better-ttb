@@ -187,7 +187,7 @@ it("offers an elective that overlaps itself in the official timetable, with a wa
     elective("MIE410H1", section("LEC0101", 9), section("PRA0101", 13), section("TUT0101", 13)),
   ]);
   expect(dialog.textContent).toContain("MIE410H1 title");
-  expect(dialog.textContent).toContain("sections of MIE410H1 always overlap each other");
+  expect(dialog.textContent).toContain("Its own sections always overlap");
 });
 
 function button(dialog: HTMLElement, name: string) {
@@ -352,4 +352,44 @@ it("only offers to remove the exact offerings it added", async () => {
   expect(activePlanFromState(usePlanStore.getState()).pinned.map((p) => `${p.courseCode}:${p.sectionCode}`))
     .toEqual(["APS100H1:F", "HIS100H1:S"]);
   expect(removals()).toHaveLength(0);
+});
+
+it("keeps suggestions short, and swaps or removes them without losing focus", async () => {
+  useDegreePlanStore.setState({ selectedPrograms: ["AEMINBUS"] });
+  const clause = business.completion.sections[0]!.clauses[0]!;
+  const codes = ["JRE300H1", "JRE410H1", "JRE420H1"];
+  stubPrograms({ ...business, completion: { ...business.completion, sections: [{
+    label: "Course requirements", credits: null, clauses: codes.map((code) => ({
+      ...clause, text: code, req: { kind: "course", code }, courses: [code],
+    })),
+  }] } });
+  const dialog = await openFinder(codes.map((code, i) => elective(code, {
+    ...section("LEC0101", 10 + i), currentEnrolment: 0, maxEnrolment: 50, enrolmentInd: "", enrolmentControls: [],
+  })));
+  await vi.waitFor(() => expect(button(dialog, "Change minor")).toBeTruthy());
+  await press(dialog, "Suggest for me");
+  const count = Array.from(dialog.querySelectorAll("select")).find((s) => s.textContent?.includes("What’s needed"))!;
+  await React.act(() => {
+    count.value = "2";
+    count.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await press(dialog, "Suggest electives");
+  const rows = () => Array.from(dialog.querySelectorAll('[aria-label="Suggested electives"] > li'), (row) => row.textContent);
+  expect(rows()).toEqual([expect.stringContaining("JRE300H1"), expect.stringContaining("JRE410H1")]);
+  // The credit caveats wait behind one line until asked for.
+  const checks = Array.from(dialog.querySelectorAll("details")).find((d) => d.textContent?.includes("Things to check"))!;
+  expect(checks.open).toBe(false);
+  expect(checks.textContent).toContain("Your course history is unconfirmed");
+  expect(dialog.textContent).toContain("confirm credit with your department");
+
+  button(dialog, "Swap JRE300H1").focus();
+  await press(dialog, "Swap JRE300H1");
+  expect(rows()).toEqual([expect.stringContaining("JRE420H1"), expect.stringContaining("JRE410H1")]);
+  expect(dialog.textContent).toContain("Swapped JRE300H1 for JRE420H1.");
+  expect(document.activeElement).toBe(button(dialog, "Swap JRE420H1"));
+
+  await press(dialog, "Remove suggestion JRE420H1");
+  expect(rows()).toEqual([expect.stringContaining("JRE410H1")]);
+  await press(dialog, "Add it to my plan");
+  expect(pinnedCodes()).toEqual(["JRE410H1"]);
 });

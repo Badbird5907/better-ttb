@@ -22,7 +22,7 @@ import { electivePrefs, finderElectives, rememberAdded, setNoMinor } from "@/lib
 import { isMinor, minorConditions } from "@/lib/degree/minors";
 import { useProgramCatalogs } from "@/lib/degree/use-programs";
 import { sectionTitle } from "@/lib/meeting-notes";
-import { createScheduleFitFinder, unavoidableOverlapNote } from "@/lib/schedule-fit";
+import { createScheduleFitFinder } from "@/lib/schedule-fit";
 import { TERM_LABELS, TERMS } from "@/lib/term";
 import {
   activeMeetingsForTerm,
@@ -131,14 +131,14 @@ function FinderContent({ onAdded }: { onAdded: () => void }) {
         {!choosing && courses.size > 0 && (!assigned || incomplete || unknownTimes) && (
           <p className="text-xs text-amber-800 dark:text-amber-300">
             {!assigned
-              ? `No sections chosen for ${TERM_LABELS[term]} yet. Choose sections in Build to check for conflicts.`
-              : "Only known times are checked. Auto, TBA and missing sections may still conflict."}
+              ? `No sections chosen for ${TERM_LABELS[term]}. Choose them in Build to check conflicts.`
+              : "Auto, TBA and missing sections may still conflict."}
           </p>
         )}
         {failed && <p className="text-xs text-muted-foreground">Couldn’t load your programs, so their electives aren’t marked.</p>}
         {added.length > 0 && (
           <ul aria-label="Added from here" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            <li>Added from here:</li>
+            <li>Added:</li>
             {plan.pinned.filter((pin) => added.includes(pinnedKey(pin))).map((pin) => (
               <li key={pinnedKey(pin)}>
                 <Button
@@ -301,7 +301,7 @@ function Browse({ initialCategory, programs, planned, loading, failed, onAdded }
           <details key={program.id} className="mt-2 text-xs text-muted-foreground">
             <summary className="cursor-pointer">Conditions for {program.name}</summary>
             <ul className="mt-1 list-disc space-y-1 pl-4">
-              {missing.length > 0 && <li>The Faculty also lists {missing.join(", ")}. Check availability separately for these courses.</li>}
+              {missing.length > 0 && <li>Also on the Faculty’s list, but not in this timetable: {missing.join(", ")}.</li>}
               {notes.map((note) => <li key={note}>{note}</li>)}
               <li>
                 <a className="underline underline-offset-2" href={url} target="_blank" rel="noreferrer">Official requirements</a>
@@ -399,7 +399,7 @@ function CourseHeading({ option: { course, lists } }: { option: ElectiveOption }
       {lists.map(({ id, name, unofficial }) => (
         <p key={id} className="text-xs text-muted-foreground">
           {name}
-          {unofficial?.has(course.code) && ": on the Faculty’s page but not in the calendar. Ask the program whether it counts."}
+          {unofficial?.has(course.code) && ": on the Faculty’s list, not in the calendar. Ask if it counts."}
         </p>
       ))}
     </div>
@@ -428,7 +428,7 @@ function BlockedPreview({ option, term, onAdded }: {
       <p className="text-sm">{blocked}</p>
       {pins.length > removable.length && (
         <p className="text-xs text-muted-foreground">
-          {removable.length ? "Another offering" : "It"} wasn’t added from here. You can remove it in your timetable.
+          Remove {removable.length ? "the other offering" : "it"} in your timetable.
         </p>
       )}
       {removable.map((entry) => (
@@ -444,7 +444,7 @@ function BlockedPreview({ option, term, onAdded }: {
       ))}
       {canPin && (
         <>
-          <p className="text-xs text-muted-foreground">You can add it without sections and sort them out in Build.</p>
+          <p className="text-xs text-muted-foreground">You can choose its sections later in Build.</p>
           <Button
             type="button" size="sm" variant="outline"
             onClick={() => {
@@ -507,7 +507,7 @@ function SectionPreview({ option, find, term, onAdded }: {
       <CourseHeading option={option} />
       {overlapsItself && (
         <p className="text-xs text-amber-800 dark:text-amber-300">
-          {unavoidableOverlapNote([course.code])}
+          Its own sections always overlap in the official timetable.
         </p>
       )}
       {options.length > 1 && (
@@ -549,19 +549,17 @@ function SectionPreview({ option, find, term, onAdded }: {
       <div aria-live="polite" className="space-y-1 text-xs">
         <SectionLines sections={sections} term={previewTerm} />
       </div>
-      <div inert>
-        <WeekGrid compact labelled blocks={blocks} mutedSectionKeys={muted} />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-40 flex-1 text-xs text-muted-foreground">
-          Check eligibility and seats on ACORN.
-        </p>
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" onClick={add}>
           <Plus /> Add to my plan
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={addVariation}>
           <GitBranchPlus /> Add as new variation
         </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Check eligibility and seats on ACORN.</p>
+      <div inert>
+        <WeekGrid compact labelled blocks={blocks} mutedSectionKeys={muted} />
       </div>
     </section>
   );

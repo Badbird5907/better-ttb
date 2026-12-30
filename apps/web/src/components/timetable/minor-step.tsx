@@ -31,9 +31,9 @@ export function MinorStep({ faculty, programs, onDone }: {
   return (
     <div className="space-y-3 p-4 sm:p-5">
       <div>
-        <h3 className="text-sm font-medium">Are you doing a minor or certificate?</h3>
+        <h3 className="text-sm font-medium">Doing a minor or certificate?</h3>
         <p className="text-xs text-muted-foreground">
-          Optional. Its courses are added to your options, and it’s saved to your degree plan.
+          Optional. Saved to your degree plan.
         </p>
       </div>
       {minors.length > 0 && (
@@ -90,7 +90,7 @@ export function MinorStep({ faculty, programs, onDone }: {
                 </li>
               );
             })}
-            {!matches.length && <li className="px-3 py-2 text-xs text-muted-foreground">No minors match “{query}”.</li>}
+            {!matches.length && <li className="px-3 py-2 text-xs wrap-anywhere text-muted-foreground">No minors or certificates match “{query}”.</li>}
           </ul>
         ) : status === "error" ? (
           <p className="p-3 text-xs text-muted-foreground">

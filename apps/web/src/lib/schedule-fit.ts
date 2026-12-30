@@ -121,7 +121,7 @@ function* combinations(
 
 /** Why a course that overlaps itself is offered anyway. */
 export function unavoidableOverlapNote(courseCodes: readonly string[]): string {
-  return `In the official timetable, sections of ${courseCodes.join(" and ")} always overlap each other, so every option includes that overlap.`;
+  return `In the official timetable, sections of ${courseCodes.join(" and ")} always overlap each other.`;
 }
 
 /** Test for a complete course schedule without moving any existing choices. */

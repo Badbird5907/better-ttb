@@ -84,8 +84,10 @@ it("previews on mobile, saves the exact alternate, and applies only to this term
   expect(worker.request.config).toMatchObject({ term: "fall", allowConflicts: false });
   await act(() => worker.finish());
   expect(document.body.textContent).toContain("Previewing an option");
+  expect(document.body.textContent).not.toContain("Changed since the last preview");
   await click("Next combination");
   expect(document.body.textContent).toContain("Changed section.");
+  expect(document.body.textContent).toContain("Changed since the last preview");
   await act(() => document.querySelector<HTMLButtonElement>("[data-option]")!.click());
   expect(document.body.textContent).toContain("Changed section.");
   await click("View full week");

@@ -204,15 +204,76 @@ const lateStart: RuleConfig[] = [
   { id: "early", kind: "earliest-start", mode: "soft", weight: 1, millisofday: 11 * HOUR },
 ];
 
-it("lists compact options without a grid each, and explains each against the one above", async () => {
+it("lists figures only, with a full description for screen readers", async () => {
   await mount(threeDays, generate([{ course: threeDays[0]! }], { term: "winter", rules: [] }));
 
   expect(options()).toHaveLength(3);
   expect(host.querySelectorAll('[role="grid"], [data-slot="week-grid"]')).toHaveLength(0);
-  expect(options()[0]!.textContent).not.toContain("Compared with");
-  expect(options()[1]!.textContent).toMatch(
-    /Compared with option 1: starts .+ (later|earlier); CSC209H1 LEC0\d01 instead of LEC0\d01/,
-  );
+  for (const row of options()) {
+    const description = document.getElementById(row.getAttribute("aria-describedby")!)!;
+    expect(description.textContent).toMatch(/^1 day on campus, starts \d\d:00\.$/);
+    expect(row.textContent).toMatch(/1day\d\d:00start0 minwalking0 minlongest gap/);
+    expect(row.textContent).not.toMatch(/Compare|instead of|LEC0/);
+  }
+});
+
+it("shows waitlists on the row and gives a warning in full only once selected", async () => {
+  const warning = "CSC209H1 LEC0101 and MAT246H1 LEC0101 may overlap. Check the dates.";
+  const result = generate([{ course: threeDays[0]! }], { term: "winter", rules: [] });
+  const waitlisted = [
+    course("CSC209H1", threeDays[0]!.sections.map((entry) => ({
+      ...entry, currentEnrolment: 30, waitlistInd: "Y", currentWaitlist: 2,
+    }))),
+  ];
+  result.candidates[1]!.possibleConflicts = ["CSC209H1 LEC0101 and MAT246H1 LEC0101"];
+  await mount(waitlisted, result);
+
+  const row = options()[1]!;
+  const visible = () => [...row.children].filter((child) => !child.classList.contains("sr-only"))
+    .map((child) => child.textContent).join(" ");
+  expect(visible()).toContain("1 waitlisted");
+  expect(visible()).toContain("Check");
+  expect(visible()).not.toContain("may overlap");
+  expect(document.getElementById(row.getAttribute("aria-describedby")!)!.textContent).toContain(warning);
+  expect(host.querySelector('[aria-label="Things to check"]')).toBeNull();
+  await React.act(() => row.click());
+  expect(host.querySelector('[aria-label="Things to check"]')!.textContent).toBe(warning);
+});
+
+it("compares the selected option with the one above, and stays open down the list", async () => {
+  const taught = [
+    course("CSC209H1", threeDays[0]!.sections.map((entry, index) => ({
+      ...entry, instructors: [{ firstName: "Prof", lastName: ["Park", "Vale", "Reid"][index]! }],
+    }))),
+  ];
+  const result = generate([{ course: taught[0]! }], { term: "winter", rules: [] });
+  await mount(taught, result);
+  // Nothing ranks above the first option.
+  expect(host.textContent).not.toContain("Compare with");
+
+  await React.act(() => options()[1]!.click());
+  const toggle = button("Compare with option 1");
+  expect(toggle.textContent).toContain("1 section change");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector("table")).toBeNull();
+  await React.act(() => toggle.click());
+  expect(host.querySelector('[aria-label="Trade-offs"]')!.textContent).toMatch(/starts .+ (later|earlier)/);
+
+  const cells = () => [...host.querySelectorAll("table tbody td")].map((cell) => cell.textContent);
+  const expected = (index: number) => {
+    const name = result.candidates[index]!.selections[0]!.sectionName;
+    const { meetingTimes: [meeting], instructors: [teacher] } =
+      taught[0]!.sections.find((entry) => entry.name === name)!;
+    const hour = meeting!.start.millisofday / HOUR;
+    const day = ["", "Mon", "Tue", "Wed", "Thu", "Fri"][meeting!.start.day];
+    return `${name}${day} ${hour}:00–${hour + 1}:00Prof ${teacher!.lastName}`;
+  };
+  expect(host.querySelector("table tbody th")!.textContent).toBe("CSC209H1 LEC");
+  expect(cells()).toEqual([expected(0), expected(1)]);
+
+  await React.act(() => options()[2]!.click());
+  expect(button("Compare with option 2").getAttribute("aria-expanded")).toBe("true");
+  expect(cells()).toEqual([expected(1), expected(2)]);
 });
 
 it("previews with the arrow keys and applies the option on screen", async () => {
@@ -254,7 +315,7 @@ it("switches to an exact combination and says when a linked section moves too", 
   expect(host.textContent).toContain("1 of 2");
   await click("CSC209H1 LEC");
   expect(button("LEC0201").textContent).toContain("Morgan Vale");
-  expect(button("LEC0201").textContent).toContain("also switches to TUT0201");
+  expect(button("LEC0201").textContent).toContain("Also switches to TUT0201");
   await React.act(() =>
     [...host.querySelectorAll("button")]
       .find((entry) => entry.textContent?.startsWith("LEC0201"))!
@@ -337,8 +398,8 @@ it("names each clash in a fallback option and suggests a way out", async () => {
   });
 
   const clashes = host.querySelector('[aria-label="Clashes"]')!;
-  expect(clashes.textContent).toContain("CSC209H1 LEC0101 and MAT246H1 LEC0101 clash Mon 10:00 to 11:00.");
-  expect(clashes.textContent).toContain("Set CSC209H1 LEC to Auto, since LEC0201 avoids this clash.");
+  expect(clashes.textContent).toContain("CSC209H1 LEC0101 and MAT246H1 LEC0101Mon 10:00–11:00");
+  expect(clashes.textContent).toContain("Set CSC209H1 LEC to Auto. LEC0201 avoids this clash.");
   expect(options()[0]!.getAttribute("aria-label")).toContain("1 clash");
   expect(host.textContent).toContain("Applying keeps 1 clash in your plan.");
 });

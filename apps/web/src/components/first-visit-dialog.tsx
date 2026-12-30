@@ -31,7 +31,7 @@ import { FACULTY_LABELS, type Faculty, useTermStore } from "@/stores/term";
 const FACULTIES = Object.keys(FACULTY_LABELS) as Faculty[];
 
 const STEPS = [
-  { id: "faculty", label: "Home" },
+  { id: "faculty", label: "Campus" },
   { id: "program", label: "Program" },
   { id: "timetable", label: "Timetable" },
 ];
